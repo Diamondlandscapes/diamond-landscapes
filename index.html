@@ -1787,18 +1787,19 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-11-19-v79'; // auto-synced to Firestore on load — do not need to change manually
+var APP_VERSION='2026-12-02-v80'; // auto-synced to Firestore on load — do not need to change manually
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
-// ?fixture=calls, ?fixture=jobcost, or ?fixture=bills. Never set on the live
-// GitHub Pages host, so a test cannot publish a version or write production Firestore.
+// ?fixture=calls, ?fixture=jobcost, ?fixture=bills, or ?fixture=headsup.
+// Never set on the live GitHub Pages host, so a test cannot publish a version
+// or write production Firestore.
 window._dlFixture = false;
 window._dlFixtureName = '';
 try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -6408,6 +6409,11 @@ window.sca_submit = async function() {
   save();
   closeStopCompletion();
 
+  // The route re-render would otherwise also try to announce the upcoming
+  // stop. The completion popup below is the one that should show.
+  window._skipUpcomingHeadsUp = true;
+  window._upcomingHeadsUpToken = (window._upcomingHeadsUpToken || 0) + 1;
+
   // Refresh whichever route view is open
   if (document.getElementById('route-panel')?.classList.contains('open')) {
     openRouteDetail(c.routeId);
@@ -6419,56 +6425,370 @@ window.sca_submit = async function() {
   if (c.newFlags.length) summary += ', ' + c.newFlags.length + ' flag' + (c.newFlags.length!==1?'s':'') + ' created';
   toast('✓ Job complete — ' + summary);
 
-  // Show next property's checklist instructions if it has any
-  setTimeout(function() { showNextStopInstructions(c.routeId, c.propId); }, 600);
+  // Local state is already updated, including when the photo upload or
+  // Firestore write is still pending (offline). The heads-up does not wait
+  // on the network.
+  setTimeout(function() {
+    showNextStopInstructions(c.routeId, c.propId);
+    window._skipUpcomingHeadsUp = false;
+  }, 600);
 };
 
-function showNextStopInstructions(routeId, justCompletedPropId) {
-  var route = (state.routes||[]).find(function(r){return r.id===routeId;});
-  if (!route) return;
+// Stops the crew is actually working today. Date routes store that list on
+// the route. Older weekday templates keep today's due stops (and their
+// completed flags) on the week instance — properties that are not due are
+// already left out, which is what the route screen calls "skipped".
+function stopsOnCrewRoute(route) {
+  if (!route) return [];
+  if (route.date) return route.stops || [];
+  var inst = state.routeWeeks && state.routeWeeks[getWeekKey(route.id, new Date())];
+  if (inst && inst.stops) return inst.stops;
+  return route.stops || [];
+}
 
-  var stops = route.stops || [];
-  var currentIdx = stops.findIndex(function(s){return s.propId===justCompletedPropId;});
-  if (currentIdx === -1 || currentIdx >= stops.length - 1) return; // no next stop
+function checklistTexts(prop) {
+  if (!prop || !Array.isArray(prop.checklist)) return [];
+  return prop.checklist.map(function(item) {
+    if (item == null) return '';
+    if (typeof item === 'string') return item.trim();
+    return String(item.text || '').trim();
+  }).filter(Boolean);
+}
 
-  // Find the next incomplete stop
-  var nextStop = null;
-  for (var i = currentIdx + 1; i < stops.length; i++) {
-    if (!stops[i].completed) { nextStop = stops[i]; break; }
+function streetLine(address) {
+  var raw = String(address || '').trim();
+  if (!raw) return '';
+  var street = raw.split(',')[0].trim();
+  return street || raw;
+}
+
+// The next stop the crew has not finished, after the one they just completed.
+// Stops already marked done are skipped. A stop that is not on today's list
+// cannot come back as "next".
+function findNextChecklistStop(stops, properties, justCompletedPropId) {
+  if (!stops || !stops.length) return null;
+  var currentIdx = -1;
+  for (var i = 0; i < stops.length; i++) {
+    if (stops[i] && stops[i].propId === justCompletedPropId) { currentIdx = i; break; }
   }
-  if (!nextStop) return;
+  if (currentIdx === -1) return null;
+  for (var j = currentIdx + 1; j < stops.length; j++) {
+    if (stops[j] && !stops[j].completed) {
+      var prop = (properties || []).find(function(p) { return p && p.id === stops[j].propId; });
+      var notes = checklistTexts(prop);
+      if (!notes.length) return null;
+      return { stop: stops[j], prop: prop, notes: notes };
+    }
+  }
+  return null;
+}
 
-  var nextProp = (state.properties||[]).find(function(p){return p.id===nextStop.propId;});
-  if (!nextProp || !nextProp.checklist || !nextProp.checklist.length) return;
+function headsUpSentence(prop, kind) {
+  var notes = checklistTexts(prop);
+  var name = (prop && prop.name) ? String(prop.name) : 'this property';
+  var street = streetLine(prop && prop.address);
+  var place = street ? (name + ' (' + street + ')') : name;
+  var lead = kind === 'first'
+    ? ('Heads up: your first stop is ' + place + '.')
+    : ('Heads up: next stop is ' + place + '.');
+  if (!notes.length) return lead;
+  return lead + ' ' + notes.join(' ');
+}
 
-  // Show the next property's instructions as a popup
-  var ex = document.getElementById('next-stop-instructions'); if(ex) ex.remove();
+function headsUpLead(prop, kind) {
+  var name = (prop && prop.name) ? String(prop.name) : t('this property');
+  var street = streetLine(prop && prop.address);
+  var place = street ? (name + ' (' + street + ')') : name;
+  var prefix = kind === 'first' ? t('Heads up: your first stop is') : t('Heads up: next stop is');
+  return prefix + ' ' + place + '.';
+}
+
+function headsUpAckKey(routeId, propId) {
+  return 'dl_headsup_' + routeId + '_' + propId + '_' + new Date().toISOString().slice(0, 10);
+}
+
+function headsUpAlreadyAcked(routeId, propId) {
+  try { return sessionStorage.getItem(headsUpAckKey(routeId, propId)) === '1'; }
+  catch (e) { return false; }
+}
+
+function ackHeadsUp(routeId, propId) {
+  if (!routeId || !propId) return;
+  try { sessionStorage.setItem(headsUpAckKey(routeId, propId), '1'); } catch (e) {}
+}
+
+function dismissHeadsUp() {
+  var modal = document.getElementById('next-stop-instructions');
+  if (!modal) return;
+  ackHeadsUp(modal.dataset.routeId, modal.dataset.propId);
+  modal.remove();
+}
+
+// Notification only. OK dismisses it. It does not record that the crew
+// followed the instruction — that still happens in the completion checklist.
+function showPropertyHeadsUp(prop, opts) {
+  opts = opts || {};
+  if (state.role === 'manager') return;
+  if (!prop) return;
+  var notes = checklistTexts(prop);
+  if (!notes.length) return;
+  if (opts.once && headsUpAlreadyAcked(opts.routeId, prop.id)) return;
+  var existing = document.getElementById('next-stop-instructions');
+  if (existing && !opts.replace && existing.dataset.propId === String(prop.id) && existing.dataset.routeId === String(opts.routeId || '')) return;
+  if (existing) existing.remove();
+
+  var kind = opts.kind === 'first' ? 'first' : 'next';
+  var lead = headsUpLead(prop, kind);
+  var noteHtml = notes.map(function(text) {
+    return '<div style="font-size:16px;font-weight:800;line-height:1.45;color:var(--text);padding:8px 0;border-bottom:1px solid rgba(250,204,21,.18);">' + escHtml(tf(text)) + '</div>';
+  }).join('');
+
   var modal = document.createElement('div');
   modal.id = 'next-stop-instructions';
   modal.className = 'custom-sheet-backdrop';
-  modal.style.cssText = 'position:fixed;inset:0;z-index:5500;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center;';
-
-  var items = nextProp.checklist.map(function(item){
-    return '<div style="display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid rgba(250,204,21,.15);">'
-      + '<span style="font-size:18px;flex-shrink:0;">' + (item.requiresPhoto?'📷':'✓') + '</span>'
-      + '<div style="font-size:14px;color:var(--text);line-height:1.5;">' + tf(item.text) + '</div>'
-    + '</div>';
-  }).join('');
-
-  modal.innerHTML = '<div class="custom-sheet" style="width:100%;max-width:480px;background:var(--bg2);border-radius:20px 20px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));border-top:3px solid var(--yellow);">'
-    + '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">'
-      + '<span style="font-size:22px;">⚠️</span>'
-      + '<div>'
-        + '<div style="font-size:16px;font-weight:800;color:var(--yellow);">' + t('Next Stop Instructions') + '</div>'
-        + '<div style="font-size:13px;color:var(--text3);margin-top:2px;">' + nextProp.name + ' — ' + t('read before you arrive') + '</div>'
-      + '</div>'
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.dataset.routeId = String(opts.routeId || '');
+  modal.dataset.propId = String(prop.id || '');
+  modal.dataset.kind = kind;
+  modal.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center;';
+  modal.innerHTML = '<div class="custom-sheet" style="width:100%;max-width:480px;background:var(--bg2);border-radius:20px 20px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));border-top:4px solid var(--yellow);max-height:85vh;overflow-y:auto;">'
+    + '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px;">'
+      + '<div style="font-size:12px;font-weight:800;letter-spacing:.6px;color:var(--yellow);">⚠ HEADS UP</div>'
+      + '<button type="button" onclick="dismissHeadsUp()" aria-label="' + t('OK') + '" style="background:var(--bg3);border:1px solid var(--border2);border-radius:8px;width:32px;height:32px;color:var(--text);cursor:pointer;font-size:16px;">✕</button>'
     + '</div>'
-    + '<div style="margin:12px 0;">' + items + '</div>'
-    + '<button onclick="document.getElementById(\'next-stop-instructions\').remove()" class="btn btn-green" style="width:100%;font-size:15px;padding:14px;">' + t('Got it ✓') + '</button>'
+    + '<div id="heads-up-text" style="font-size:18px;font-weight:800;line-height:1.35;color:var(--text);">' + escHtml(lead) + '</div>'
+    + '<div style="background:rgba(250,204,21,.1);border:1px solid rgba(250,204,21,.4);border-radius:12px;padding:4px 14px;margin-top:12px;">' + noteHtml + '</div>'
+    + '<div style="font-size:12px;color:var(--text3);line-height:1.4;margin:12px 0 14px;">' + t('Reminder only. You will still confirm this when you complete that stop.') + '</div>'
+    + '<button type="button" id="heads-up-ok" onclick="dismissHeadsUp()" class="btn btn-green" style="width:100%;font-size:16px;padding:14px;">' + t('OK') + '</button>'
   + '</div>';
-
-  modal.addEventListener('click', function(e){ if(e.target===modal) modal.remove(); });
+  modal.addEventListener('click', function(e) { if (e.target === modal) dismissHeadsUp(); });
   document.body.appendChild(modal);
+  var ok = document.getElementById('heads-up-ok');
+  if (ok) { try { ok.focus(); } catch (e2) {} }
+}
+
+function showNextStopInstructions(routeId, justCompletedPropId) {
+  if (state.role === 'manager') return;
+  var route = (state.routes || []).find(function(r) { return r.id === routeId; });
+  if (!route) return;
+  var found = findNextChecklistStop(stopsOnCrewRoute(route), state.properties, justCompletedPropId);
+  if (!found) return;
+  showPropertyHeadsUp(found.prop, { routeId: routeId, kind: 'next', replace: true });
+}
+
+// When today's route is opened and the stop they would work next already
+// has instructions. Covers the first stop of the day (nothing was just
+// completed) and a phone that did not complete the previous stop itself.
+// Once they tap OK it stays dismissed for this tab, for this route and day.
+function maybeShowUpcomingStopHeadsUp(route, stops) {
+  if (state.role === 'manager') return;
+  if (window._skipUpcomingHeadsUp) return;
+  if (!route || !stops || !stops.length) return;
+  var idx = -1;
+  for (var i = 0; i < stops.length; i++) {
+    if (stops[i] && !stops[i].completed) { idx = i; break; }
+  }
+  if (idx === -1) return;
+  var prop = (state.properties || []).find(function(p) { return p && p.id === stops[idx].propId; });
+  if (!checklistTexts(prop).length) return;
+  if (headsUpAlreadyAcked(route.id, prop.id)) return;
+  var token = (window._upcomingHeadsUpToken = (window._upcomingHeadsUpToken || 0) + 1);
+  var routeId = route.id;
+  var propId = prop.id;
+  var kind = idx === 0 ? 'first' : 'next';
+  function showWhenReady(attempt) {
+    if (token !== window._upcomingHeadsUpToken) return;
+    if (window._skipUpcomingHeadsUp) return;
+    if (state.role === 'manager') return;
+    if (headsUpAlreadyAcked(routeId, propId)) return;
+    if (document.getElementById('stop-completion-sheet')) return;
+    var screen = document.getElementById('login-screen');
+    if (screen && screen.style.display !== 'none' && attempt < 4) {
+      setTimeout(function() { showWhenReady(attempt + 1); }, 300);
+      return;
+    }
+    var liveProp = (state.properties || []).find(function(p) { return p && p.id === propId; });
+    showPropertyHeadsUp(liveProp, { routeId: routeId, kind: kind, once: true });
+  }
+  setTimeout(function() { showWhenReady(0); }, 450);
+}
+
+function headsUpSelfCheck() {
+  var failures = [];
+  function eq(name, actual, expected) {
+    var a = JSON.stringify(actual);
+    var e = JSON.stringify(expected);
+    if (a !== e) failures.push(name + ' expected ' + e + ' got ' + a);
+  }
+  var savedRoutes = state.routes;
+  var savedProps = state.properties;
+  var savedWeeks = state.routeWeeks;
+  var savedRole = state.role;
+  var savedLang = getCrewLang();
+  try {
+    setCrewLang('en');
+    var mike = { id: '177688211756715u2x', name: 'Mike', address: '4875 Sanctuary Ln, Boca Raton, FL', checklist: [{ id: '1796220000000mkcl01', text: 'Do not trim the Clusia. This applies every visit until March 2, 2027.', requiresPhoto: false }] };
+    var jean = { id: '17768766143303emsp', name: 'Jean-Marie', address: '611 Eldorado Ln, Delray Beach, FL', checklist: [{ id: '1796220000000jmnc01', text: 'Do not cut the grass this week.', requiresPhoto: false }] };
+    var palm = { id: 'palm', name: 'Palm', address: '100 Palm Ave, Boca Raton', checklist: [] };
+    var plain = { id: 'plain', name: 'Plain', address: '1 Plain St', checklist: [] };
+    var joint = { id: 'joint', name: 'Joint', address: '1915 Lavers Cir, Delray Beach', checklist: [{ id: 'j1', text: 'Stay off the new sod.', requiresPhoto: false }] };
+    state.properties = [palm, mike, jean, plain, joint, { id: 'skipme', name: 'Not Due', address: '9 Skip Rd', checklist: [{ id: 's1', text: 'Should not warn', requiresPhoto: false }] }];
+
+    var afterPalm = findNextChecklistStop([
+      { propId: 'palm', completed: true },
+      { propId: '177688211756715u2x', completed: false },
+      { propId: 'plain', completed: false },
+      { propId: '17768766143303emsp', completed: false }
+    ], state.properties, 'palm');
+    eq('after palm is mike', afterPalm && afterPalm.prop.name, 'Mike');
+    eq('mike text', afterPalm && afterPalm.notes[0], 'Do not trim the Clusia. This applies every visit until March 2, 2027.');
+
+    var plainNext = findNextChecklistStop([
+      { propId: 'palm', completed: true },
+      { propId: 'plain', completed: false },
+      { propId: '17768766143303emsp', completed: false }
+    ], state.properties, 'palm');
+    eq('no warning when next has no checklist', plainNext, null);
+
+    var skippedDone = findNextChecklistStop([
+      { propId: 'palm', completed: true },
+      { propId: 'plain', completed: true },
+      { propId: '17768766143303emsp', completed: false }
+    ], state.properties, 'palm');
+    eq('skip already completed', skippedDone && skippedDone.prop.name, 'Jean-Marie');
+
+    eq('last stop has no next', findNextChecklistStop([
+      { propId: 'palm', completed: true },
+      { propId: '177688211756715u2x', completed: true }
+    ], state.properties, '177688211756715u2x'), null);
+
+    eq('blank checklist text', findNextChecklistStop([
+      { propId: 'palm', completed: true },
+      { propId: 'emptyc', completed: false }
+    ], [palm, { id: 'emptyc', name: 'E', checklist: [{ id: 'x', text: '   ', requiresPhoto: false }] }], 'palm'), null);
+
+    state.routes = [{ id: 'legacy', day: 'Wednesday', stops: [
+      { propId: 'palm', completed: false },
+      { propId: 'skipme', completed: false },
+      { propId: '177688211756715u2x', completed: false }
+    ]}];
+    state.routeWeeks = {};
+    state.routeWeeks[getWeekKey('legacy', new Date())] = { stops: [
+      { propId: 'palm', completed: true },
+      { propId: '177688211756715u2x', completed: false }
+    ]};
+    var legacyStops = stopsOnCrewRoute(state.routes[0]);
+    eq('legacy day list drops not-due stop', legacyStops.map(function(s) { return s.propId; }), ['palm', '177688211756715u2x']);
+    eq('legacy next is mike', findNextChecklistStop(legacyStops, state.properties, 'palm').prop.id, '177688211756715u2x');
+
+    state.routes = [
+      { id: 'crewA', date: '2026-12-02', stops: [
+        { propId: 'plain', completed: true },
+        { propId: 'joint', completed: false }
+      ]},
+      { id: 'crewB', date: '2026-12-02', stops: [
+        { propId: 'palm', completed: false },
+        { propId: 'joint', completed: false }
+      ]}
+    ];
+    state.routeWeeks = {};
+    eq('joint warns the crew that just finished', findNextChecklistStop(stopsOnCrewRoute(state.routes[0]), state.properties, 'plain').prop.id, 'joint');
+    state.routes[0].stops[1].completed = true;
+    eq('other crew joint stays open', state.routes[1].stops[1].completed, false);
+    eq('other crew still warned from their own order', findNextChecklistStop(stopsOnCrewRoute(state.routes[1]), state.properties, 'palm').prop.id, 'joint');
+
+    eq('mike sentence', headsUpSentence(mike, 'next'), 'Heads up: next stop is Mike (4875 Sanctuary Ln). Do not trim the Clusia. This applies every visit until March 2, 2027.');
+    eq('first sentence', headsUpSentence(mike, 'first'), 'Heads up: your first stop is Mike (4875 Sanctuary Ln). Do not trim the Clusia. This applies every visit until March 2, 2027.');
+    eq('jean sentence', headsUpSentence(jean, 'next'), 'Heads up: next stop is Jean-Marie (611 Eldorado Ln). Do not cut the grass this week.');
+
+    state.role = 'manager';
+    state.properties = [plain, joint];
+    state.routes = [{ id: 'crewA', date: '2026-12-02', stops: [
+      { propId: 'plain', completed: true },
+      { propId: 'joint', completed: false }
+    ]}];
+    var prior = document.getElementById('next-stop-instructions');
+    if (prior) prior.remove();
+    showNextStopInstructions('crewA', 'plain');
+    eq('manager gets no popup', !!document.getElementById('next-stop-instructions'), false);
+
+    state.role = 'field';
+    showNextStopInstructions('crewA', 'plain');
+    var modal = document.getElementById('next-stop-instructions');
+    eq('crew popup names the instruction', !!(modal && modal.textContent.indexOf('Stay off the new sod.') !== -1), true);
+    eq('crew popup is OK not a work confirm', !!(modal && modal.textContent.indexOf('OK') !== -1 && modal.textContent.indexOf('Tap to confirm') === -1), true);
+    if (modal) modal.remove();
+  } catch (err) {
+    failures.push(String(err && err.message || err));
+  } finally {
+    state.routes = savedRoutes;
+    state.properties = savedProps;
+    state.routeWeeks = savedWeeks;
+    state.role = savedRole;
+    setCrewLang(savedLang);
+    var leftover = document.getElementById('next-stop-instructions');
+    if (leftover) leftover.remove();
+  }
+  return { ok: failures.length === 0, failures: failures };
+}
+window.headsUpSelfCheck = headsUpSelfCheck;
+
+// Localhost-only stand-in for the live Mike and Jean-Marie instructions.
+// gsSave is a no-op while a fixture is on, so this cannot write Firestore.
+function startHeadsUpFixture() {
+  if (window._dlFixtureName !== 'headsup') return;
+  var check = { ok: false, failures: ['not run'] };
+  try { check = headsUpSelfCheck(); } catch (e) { check = { ok: false, failures: [String(e && e.message || e)] }; }
+  window._headsUpSelfCheck = check;
+  if (!check.ok) console.warn('heads-up self-check failed', check.failures);
+  else console.log('heads-up self-check ok');
+
+  var todayISO = new Date().toISOString().slice(0, 10);
+  var dayName = new Date().toLocaleDateString('en-US', { weekday: 'long' });
+  state.flags = [];
+  state.workOrders = [];
+  state.equipment = [];
+  state.inventory = [];
+  state.routeWeeks = {};
+  state.properties = [
+    { id: 'palm', name: 'Palm House', address: '100 Palm Ave, Boca Raton, FL', frequency: 'Weekly', services: ['Mow'], checklist: [] },
+    { id: '177688211756715u2x', name: 'Mike', address: '4875 Sanctuary Ln, Boca Raton, FL', frequency: 'Weekly', services: ['Mow'], checklist: [{ id: '1796220000000mkcl01', text: 'Do not trim the Clusia. This applies every visit until March 2, 2027.', requiresPhoto: false }] },
+    { id: 'other', name: 'Other House', address: '200 Oak St, Delray Beach, FL', frequency: 'Weekly', services: ['Mow'], checklist: [] },
+    { id: '17768766143303emsp', name: 'Jean-Marie', address: '611 Eldorado Ln, Delray Beach, FL', frequency: 'Weekly', services: ['Mow'], checklist: [{ id: '1796220000000jmnc01', text: 'Do not cut the grass this week.', requiresPhoto: false }] },
+    { id: 'shop', name: 'Shop Stop', address: '10 First St, Delray Beach, FL', frequency: 'Weekly', services: ['Mow'], checklist: [] },
+    { id: 'yard', name: 'Yard Stop', address: '20 Second St, Delray Beach, FL', frequency: 'Weekly', services: ['Mow'], checklist: [] },
+    { id: 'joint', name: 'Lavers Circle', address: '1915 Lavers Cir, Delray Beach, FL', frequency: 'Weekly', services: ['Mow'], checklist: [{ id: 'joint01', text: 'Both crews: stay off the new sod.', requiresPhoto: false }] }
+  ];
+  state.crew = [
+    { id: 'efrain', name: 'Efrain', role: 'Crew Lead' },
+    { id: 'rudy', name: 'Rudy', role: 'Crew Lead' },
+    { id: 'luis', name: 'Luis', role: 'Crew Lead' },
+    { id: 'ana', name: 'Ana', role: 'Crew Lead' }
+  ];
+  state.routes = [
+    { id: 'route-efrain', name: 'Efrain Today', date: todayISO, day: dayName, crewId: 'efrain', status: 'In Progress', stops: [
+      { propId: 'palm', completed: false },
+      { propId: '177688211756715u2x', completed: false },
+      { propId: 'other', completed: false },
+      { propId: '17768766143303emsp', completed: false }
+    ]},
+    { id: 'route-rudy', name: 'Rudy Today', date: todayISO, day: dayName, crewId: 'rudy', status: 'Scheduled', stops: [
+      { propId: '177688211756715u2x', completed: false },
+      { propId: 'palm', completed: false }
+    ]},
+    { id: 'route-luis', name: 'Luis Today', date: todayISO, day: dayName, crewId: 'luis', status: 'Scheduled', stops: [
+      { propId: 'shop', completed: false },
+      { propId: 'joint', completed: false }
+    ]},
+    { id: 'route-ana', name: 'Ana Today', date: todayISO, day: dayName, crewId: 'ana', status: 'Scheduled', stops: [
+      { propId: 'yard', completed: false },
+      { propId: 'joint', completed: false }
+    ]}
+  ];
+  state.loggedInCrewId = 'efrain';
+  try { dismissLoginScreen('field'); } catch (e2) { console.warn(e2); }
+  window._headsUpFixtureReady = true;
 }
 
 function markStopDone(routeId, propId) {
@@ -6792,6 +7112,11 @@ var UI_ES = {
   'Next Stop Instructions':      'Instrucciones de la Próxima Parada',
   'read before you arrive':      'lee antes de llegar',
   'Got it ✓':                    'Entendido ✓',
+  'Heads up: next stop is':      'Aviso: la próxima parada es',
+  'Heads up: your first stop is':'Aviso: tu primera parada es',
+  'this property':               'esta propiedad',
+  'Reminder only. You will still confirm this when you complete that stop.': 'Solo un aviso. Igual lo confirmarás cuando completes esa parada.',
+  'OK':                          'OK',
   // Stop completion flow
   'OPEN FLAG':                    'BANDERA ABIERTA',
   'OF':                           'DE',
@@ -9948,6 +10273,7 @@ function loadFieldView() {
       </div>`;
     }).join('')}`;
   setTimeout(function() { patchFirebaseImages(el); }, 150);
+  maybeShowUpcomingStopHeadsUp(route, stops);
 }
 
 
@@ -14570,6 +14896,7 @@ function renderCwDayContent() {
   }
 
   el.innerHTML = html;
+  if (isToday) maybeShowUpcomingStopHeadsUp(route, stops);
 }
 
 
@@ -22028,6 +22355,7 @@ load().then(function() {
   if (window._dlFixtureName === 'calls') startCallsFixture();
   else if (window._dlFixtureName === 'jobcost') startJobCostFixture();
   else if (window._dlFixtureName === 'bills') startBillsFixture();
+  else if (window._dlFixtureName === 'headsup') startHeadsUpFixture();
   else if (window._dlFixture) startLexingtonFixture();
 });
 // load live data from Google Sheets
