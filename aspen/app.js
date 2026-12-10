@@ -94,12 +94,25 @@ async function doSignIn() {
   }
 }
 
+function streetLine(fullAddress, label) {
+  var full = String(fullAddress || '').trim();
+  var comma = full.indexOf(',');
+  var line = (comma === -1 ? full : full.slice(0, comma)).trim();
+  return line || String(label || '').trim() || full;
+}
+
 async function loadAddresses() {
   var res = await fetch('addresses.json');
   var json = await res.json();
   if (json.propertyId) portalPropertyId = json.propertyId;
   addresses = (json.addresses || []).map(function(a) {
-    return { addressId: a.id, label: a.label || a.fullAddress, fullAddress: a.fullAddress || a.label };
+    var full = a.fullAddress || a.label || '';
+    return {
+      addressId: a.id,
+      label: a.label || full,
+      fullAddress: full,
+      street: streetLine(full, a.label)
+    };
   });
 }
 
@@ -107,7 +120,7 @@ function renderForm(err) {
   view = 'form';
   var addrHtml = '';
   if (selectedAddress) {
-    addrHtml = '<button type="button" class="addr on" id="addr-clear">' + escapeHtml(selectedAddress.label) + '</button>';
+    addrHtml = '<button type="button" class="addr on" id="addr-clear">' + escapeHtml(selectedAddress.street) + '</button>';
   }
   shell(
     '<div class="wrap">'
@@ -154,10 +167,12 @@ function renderForm(err) {
     var paint = function() {
       var needle = q.value.trim().toLowerCase();
       var rows = addresses.filter(function(a) {
-        return !needle || a.label.toLowerCase().indexOf(needle) !== -1 || a.fullAddress.toLowerCase().indexOf(needle) !== -1;
+        if (!needle) return true;
+        var hay = (a.street + ' ' + a.label + ' ' + a.fullAddress).toLowerCase();
+        return hay.indexOf(needle) !== -1;
       }).slice(0, 30);
       document.getElementById('addr-list').innerHTML = rows.map(function(a) {
-        return '<button type="button" class="addr" data-id="' + escapeHtml(a.addressId) + '">' + escapeHtml(a.label) + '</button>';
+        return '<button type="button" class="addr" data-id="' + escapeHtml(a.addressId) + '">' + escapeHtml(a.street) + '</button>';
       }).join('') || '<div style="font-size:13px;color:var(--text4);padding:8px;">No matching Aspen Ridge address.</div>';
     };
     q.oninput = paint;
