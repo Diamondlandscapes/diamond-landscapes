@@ -8,7 +8,7 @@ import {
   crewWorkOrder, completionEmail, slotPlans, dayKey, validDescription,
   validResidentName, photoPath, ASPEN_COMMUNITY,   streetLine, streetName,
   managerBuckets, activityFeed, filterManagerRows, requestsByDay, managerStatus,
-  pendingResidentCount, workOrderCommunities
+  pendingResidentCount, workOrderCommunities, streetsWithCounts, matchCatalogAddresses
 } from './resident-portal-model.mjs';
 
 test('flat Aspen address list and village lists both flatten', function() {
@@ -124,15 +124,15 @@ test('portal assets are versioned and the service worker does not keep a stale A
   var app = fs.readFileSync(path.join(root, 'aspen/app.js'), 'utf8');
   var sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
   var main = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.match(html, /app\.js\?v=20261210wo/);
-  assert.match(html, /tabler-icons\.min\.css\?v=20261210wo/);
-  assert.match(app, /addresses\.json\?v=20261210wo/);
-  assert.match(app, /resident-portal-model\.mjs\?v=20261210wo/);
+  assert.match(html, /app\.js\?v=20261210c/);
+  assert.match(html, /tabler-icons\.min\.css\?v=20261210c/);
+  assert.match(app, /addresses\.json\?v=20261210c/);
+  assert.match(app, /resident-portal-model\.mjs\?v=20261210c/);
   assert.match(sw, /diamond-static-v5/);
   assert.match(sw, /\/aspen\//);
   assert.match(sw, /req\.mode === 'navigate'/);
-  assert.match(main, /resident-portal-ui\.js\?v=20261210wo/);
-  assert.match(main, /2026-12-10-v81/);
+  assert.match(main, /resident-portal-ui\.js\?v=20261210c/);
+  assert.match(main, /2026-12-10-v82/);
   assert.equal(main.includes('data-tab="aspenrequests"'), false);
 });
 
@@ -154,6 +154,35 @@ test('pending resident requests belong on the Aspen work-order community', funct
     ['The Lexington Club', ASPEN_COMMUNITY]
   );
   assert.deepEqual(workOrderCommunities(['The Lexington Club'], 0), ['The Lexington Club']);
+});
+
+test('manager streets always include every catalog street, even with zero requests', function() {
+  var root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  var catalog = JSON.parse(fs.readFileSync(path.join(root, 'aspen/addresses.json'), 'utf8'));
+  var streets = streetsWithCounts(catalog.addresses, [
+    { addressLabel: '5554 Aspen Ridge Cir, Delray Beach, FL 33484' },
+    { addressLabel: '5558 Aspen Ridge Cir, Delray Beach, FL 33484' }
+  ]);
+  var by = {};
+  streets.forEach(function(s) { by[s.label] = s; });
+  assert.equal(streets.length, 4);
+  assert.equal(by['Aspen Ridge Cir'].homes, 77);
+  assert.equal(by['Aspen Ridge Cir'].count, 2);
+  assert.equal(by['Aspen Ridge Ct'].homes, 8);
+  assert.equal(by['Aspen Ridge Ct'].count, 0);
+  assert.equal(by['Aspen Green Ct'].homes, 4);
+  assert.equal(by['Aspen Green Ct'].count, 0);
+  assert.equal(by['Parker Ridge Ct'].homes, 6);
+  assert.equal(by['Parker Ridge Ct'].count, 0);
+  var house = matchCatalogAddresses(catalog.addresses, '5734');
+  assert.equal(house.length, 1);
+  assert.match(house[0].fullAddress, /^5734 Aspen Ridge Cir/);
+  assert.equal(matchCatalogAddresses(catalog.addresses, 'aspen green').length, 4);
+  assert.equal(matchCatalogAddresses(catalog.addresses, '99999').length, 0);
+  var greenOnly = filterManagerRows([
+    { status: 'pending', kind: 'maintenance', requestType: 'weeds', addressLabel: '5554 Aspen Ridge Cir, Delray Beach, FL', residentName: 'Pat', createdAt: '2026-12-10T12:00:00' }
+  ], { status: 'all', type: 'all', street: 'Aspen Green Ct', when: 'all', q: '' }, new Date(2026, 11, 10));
+  assert.equal(greenOnly.length, 0);
 });
 
 test('onsite dashboard groups requests and never includes prices', function() {

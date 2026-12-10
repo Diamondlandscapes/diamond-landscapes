@@ -1795,7 +1795,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-10-v81'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-10-v82'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, or ?fixture=headsup.
@@ -23190,7 +23190,7 @@ var todayDay = new Date().toLocaleDateString('en-US',{weekday:'long'});
 if (window.DAYS_OF_WEEK) state.routeDay = window.DAYS_OF_WEEK.includes(todayDay) ? todayDay : 'Monday';
 renderDashboard();
 </script>
-<script type="module" src="scripts/resident-portal-ui.js?v=20261210wo"></script>
+<script type="module" src="scripts/resident-portal-ui.js?v=20261210c"></script>
 
 <script>
 // ── Register Service Worker ───────────────────────────────────────────────

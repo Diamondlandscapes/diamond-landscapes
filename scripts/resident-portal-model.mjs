@@ -350,6 +350,50 @@ export function streetName(fullAddress) {
   return name || line || 'Address';
 }
 
+// Every street in the published address file, even when it has no requests.
+export function catalogStreets(addresses) {
+  var map = {};
+  (addresses || []).forEach(function(a) {
+    if (!a) return;
+    var full = a.fullAddress || '';
+    var name = streetName(full);
+    if (!name || name === 'Address') return;
+    if (!map[name]) map[name] = { label: name, homes: 0, count: 0 };
+    map[name].homes += 1;
+  });
+  return Object.keys(map).map(function(k) { return map[k]; })
+    .sort(function(a, b) { return a.label.localeCompare(b.label); });
+}
+
+export function streetsWithCounts(addresses, rows) {
+  var streets = catalogStreets(addresses);
+  var by = {};
+  streets.forEach(function(s) { by[s.label] = s; });
+  (rows || []).forEach(function(r) {
+    if (!r) return;
+    var name = streetName(r.addressLabel);
+    if (!name || name === 'Address') return;
+    if (!by[name]) {
+      by[name] = { label: name, homes: 0, count: 0 };
+      streets.push(by[name]);
+    }
+    by[name].count += 1;
+  });
+  streets.sort(function(a, b) { return a.label.localeCompare(b.label); });
+  return streets;
+}
+
+export function matchCatalogAddresses(addresses, query) {
+  var q = String(query || '').trim().toLowerCase();
+  if (q.length < 2) return [];
+  return (addresses || []).filter(function(a) {
+    if (!a) return false;
+    var full = String(a.fullAddress || '');
+    var hay = (streetLine(full, a.label) + ' ' + streetName(full) + ' ' + String(a.label || '') + ' ' + full).toLowerCase();
+    return hay.indexOf(q) !== -1;
+  });
+}
+
 export function requestTime(value) {
   if (!value) return 0;
   if (value instanceof Date) return value.getTime();
