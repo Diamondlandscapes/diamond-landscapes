@@ -1027,7 +1027,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
       <div class="card" id="dash-aspen-card" style="display:none;border:1px solid rgba(63,185,80,.35);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <div class="sec-title" style="margin-bottom:0;">Aspen Ridge requests</div>
-          <button class="btn-sm" onclick="switchTab('aspenrequests')" style="background:rgba(63,185,80,.12);color:var(--green);border:1px solid rgba(63,185,80,.3);">Review →</button>
+          <button class="btn-sm" onclick="switchTab('aspenrequests')" style="background:rgba(63,185,80,.12);color:var(--green);border:1px solid rgba(63,185,80,.3);">Work orders →</button>
         </div>
         <div id="dash-aspen-alerts"></div>
       </div>
@@ -1395,13 +1395,6 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
       </div>
       <!-- Community list -->
       <div id="wo-community-list"></div>
-    </div>
-
-    <!-- ══════ ASPEN RIDGE RESIDENT REQUESTS — MANAGER ══════ -->
-    <div id="screen-aspenrequests" class="screen">
-      <div style="font-size:20px;font-weight:800;margin-bottom:6px;">Aspen Ridge</div>
-      <div style="font-size:13px;color:var(--text3);margin-bottom:14px;line-height:1.45;">Homeowner requests stay pending until you approve them. Approval creates a General Team work order for the Friday visit. Estimate requests stay on their own list until you convert one.</div>
-      <div id="aspen-owner-root"></div>
     </div>
 
     <!-- ══════ ATTENDANCE ══════ -->
@@ -1802,7 +1795,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-02-v80'; // auto-synced to Firestore on load — do not need to change manually
+var APP_VERSION='2026-12-10-v81'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, or ?fixture=headsup.
@@ -2062,9 +2055,11 @@ function toast(msg='✓ Saved') {
 
 // ─── TABS ─────────────────────────────────────────────────────────────────
 function switchTab(tab) {
-  // Aspen requests include homeowner emails. Crew never get this tab.
-  if (tab === 'aspenrequests' && state.role !== 'manager') {
-    tab = state.role === 'field' ? 'field' : 'dashboard';
+  // The old Aspen tab is gone. Homeowner requests open under Work Orders → Aspen Ridge.
+  // Crew never get that list (it includes notice emails).
+  if (tab === 'aspenrequests') {
+    if (state.role !== 'manager') tab = state.role === 'field' ? 'field' : 'dashboard';
+    else { window._openAspenCommunity = true; tab = 'workorders'; }
   }
   // Calls is manager-only. A crew session that reaches this tab is sent home.
   if (tab === 'calls' && state.role !== 'manager') {
@@ -2122,7 +2117,7 @@ function switchTab(tab) {
     equipment: renderEquipment, reports: renderReports,
     schedule: renderSchedule, 'crew-week': renderCrewWeek, field: renderFieldView,
     workorders: renderWorkOrders, 'wo-crew': renderCrewWorkOrders, attendance: renderAttendance,
-    customerrequests: renderCustomerRequests, aspenrequests: window.renderAspenRequests, calls: renderReceptionistCalls, calendar: renderCalendar,
+    customerrequests: renderCustomerRequests, calls: renderReceptionistCalls, calendar: renderCalendar,
     jobcost: renderJobCost, bills: renderBills };
   renders[tab]?.();
 }
@@ -2344,7 +2339,6 @@ function applyRole(r) {
     <button class="nb" onclick="switchTab('schedule')" data-tab="schedule"><span class="ni"><i class="ti ti-calendar-week"></i></span><span class="nl">Schedule</span></button>
     <button class="nb" onclick="switchTab('workorders')" data-tab="workorders"><span class="ni"><i class="ti ti-clipboard-list"></i></span><span class="nl">Work Orders</span></button>
     <button class="nb" onclick="switchTab('customerrequests')" data-tab="customerrequests"><span class="ni"><i class="ti ti-message-circle-2"></i></span><span class="nl">Customer Requests</span><span class="n-count" id="nav-creq-count"></span></button>
-    <button class="nb" onclick="switchTab('aspenrequests')" data-tab="aspenrequests"><span class="ni"><i class="ti ti-home-plus"></i></span><span class="nl">Aspen Ridge</span></button>
     <button class="nb" onclick="switchTab('calls')" data-tab="calls"><span class="ni"><i class="ti ti-phone-incoming"></i></span><span class="nl">Calls</span><span class="n-badge" id="nav-calls-count" style="display:none;"></span></button>
     <button class="nb" onclick="switchTab('calendar')" data-tab="calendar"><span class="ni"><i class="ti ti-calendar"></i></span><span class="nl">Calendar</span></button>
     <div class="nav-group-label" style="margin-top:10px;">Data</div>
@@ -11916,12 +11910,16 @@ function _renderActiveTab() {
     schedule:   renderSchedule,
     calendar:   renderCalendar, // so externalEvents snapshots re-render the checklist from doc.done
     calls:      renderReceptionistCalls,
-    aspenrequests: window.renderAspenRequests,
     jobcost:    renderJobCost,
     bills:      renderBills,
   };
   try { if (renders[tab]) renders[tab](); } catch(e) { console.warn('render error:', e); }
   if (tab !== 'dashboard') try { renderDashboard(); } catch(e) {}
+  // The Aspen community drawer keeps its own request list. Refresh it when
+  // homeowner requests arrive, without rebuilding the work-order filters.
+  try {
+    if (window.renderAspenRequests && document.querySelector('#wo-community-panel [data-aspen-root]')) renderAspenRequests();
+  } catch (eAspenPanel) {}
 }
 
 // ── iCloud externalEvents (manager-only) ─────────────────────────────────
@@ -12437,7 +12435,7 @@ function _listenCollection(name) {
       if (name === 'residentRequests' || name === 'residentPortalAddresses') {
         window._aspenPortalUnreadable = true;
         if (!Array.isArray(state[name])) state[name] = [];
-        try { if (state.currentTab === 'aspenrequests' && window.renderAspenRequests) renderAspenRequests(); } catch (eAspen) {}
+        try { if (window.renderAspenRequests) renderAspenRequests(); } catch (eAspen) {}
         return;
       }
       if (name === 'receptionistCalls') {
@@ -13499,7 +13497,6 @@ const MANAGER_MENU = [
   { tab:'schedule',  icon:'📅', label:'Schedule' },
   { tab:'workorders', icon:'📋', label:'Work Orders' },
   { tab:'customerrequests', icon:'💬', label:'Customer Requests' },
-  { tab:'aspenrequests', icon:'🏡', label:'Aspen Ridge' },
   { tab:'calls', icon:'📞', label:'Calls' },
   { tab:'calendar', icon:'🗓️', label:'Calendar' },
   { tab:'attendance',  icon:'📅', label:'Attendance' },
@@ -13572,7 +13569,7 @@ function buildDrawerItems(menuItems, activeTab) {
     // so the mobile drawer and desktop nav look consistent, not like two different apps.
     var groups = [
       { label: 'Overview',  tabs: ['dashboard','bills'] },
-      { label: 'Operations',tabs: ['routes','schedule','workorders','customerrequests','aspenrequests','calls','calendar'] },
+      { label: 'Operations',tabs: ['routes','schedule','workorders','customerrequests','calls','calendar'] },
       { label: 'Data',      tabs: ['properties','propmap','crew','inventory','equipment'] },
       { label: 'Reporting', tabs: ['reports','jobcost','attendance'] },
     ];
@@ -19166,7 +19163,13 @@ function renderWorkOrders() {
   // Previously .filter(Boolean) hid them from this list entirely, meaning
   // there was no way to even see, let alone archive or delete, a work
   // order that ended up with an empty community field.
-  let communities = [...new Set(wos.map(w => w.community || 'No Community Set'))].sort(function(a,b){
+  let communities = [...new Set(wos.map(w => w.community || 'No Community Set'))];
+  // Pending homeowner requests belong under Aspen Ridge even before a work order exists.
+  if (state.role === 'manager' && typeof window.aspenPendingCount === 'function' && window.aspenPendingCount() > 0) {
+    var aspenName = window.aspenCommunityName || 'Aspen Ridge';
+    if (communities.indexOf(aspenName) === -1) communities.push(aspenName);
+  }
+  communities.sort(function(a,b){
     if (a === 'No Community Set') return 1; // always sort last, it's a cleanup bucket not a real community
     if (b === 'No Community Set') return -1;
     return a.localeCompare(b);
@@ -19180,6 +19183,10 @@ function renderWorkOrders() {
       '<div style="color:var(--text3);font-size:13px;margin-bottom:20px;">Upload work order lists to get started</div>' +
       '<button class="btn btn-green" onclick="openAddCommunityWO()">+ Add Community</button>' +
       '</div>';
+    if (window._openAspenCommunity && state.role === 'manager') {
+      window._openAspenCommunity = false;
+      openCommunityWO(window.aspenCommunityName || 'Aspen Ridge');
+    }
     return;
   }
 
@@ -19208,6 +19215,10 @@ function renderWorkOrders() {
     var archived = commWOs.filter(function(w) { return w.status === 'archived'; }).length;
     var landscape = commWOs.filter(function(w) { return w.type === 'landscape' && w.status !== 'archived'; }).length;
     var irrigation = commWOs.filter(function(w) { return w.type === 'irrigation' && w.status !== 'archived'; }).length;
+    var pendingReqs = 0;
+    if (state.role === 'manager' && comm === (window.aspenCommunityName || 'Aspen Ridge') && typeof window.aspenPendingCount === 'function') {
+      pendingReqs = window.aspenPendingCount();
+    }
 
     html += '<div class="card" style="cursor:pointer;margin-bottom:12px;" onclick="openCommunityWO(\'' + comm.replace(/'/g,"\\'") + '\')">' +
       '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;">' +
@@ -19222,6 +19233,7 @@ function renderWorkOrders() {
         '<span style="font-size:11px;color:var(--text3);">›</span>' +
       '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        (pendingReqs ? '<span class="badge badge-yellow">' + pendingReqs + ' pending request' + (pendingReqs === 1 ? '' : 's') + '</span>' : '') +
         (open ? '<span class="badge badge-red">' + open + ' open</span>' : '') +
         (inProgress ? '<span class="badge badge-yellow">' + inProgress + ' in progress</span>' : '') +
         (completed ? '<span class="badge badge-green">' + completed + ' completed</span>' : '') +
@@ -19231,6 +19243,10 @@ function renderWorkOrders() {
   });
 
   el.innerHTML = html;
+  if (window._openAspenCommunity && state.role === 'manager') {
+    window._openAspenCommunity = false;
+    openCommunityWO(window.aspenCommunityName || 'Aspen Ridge');
+  }
 }
 
 // ── Open community detail ─────────────────────────────────────────────────────
@@ -19392,6 +19408,12 @@ function openCommunityWO(community) {
       +(hasF?'<div style="font-size:11px;color:var(--teal);margin-top:4px;font-weight:700;">'+filtered.length+' result'+(filtered.length!==1?'s':'')+' matching filters</div>':'')
       +'</div>'
       +'<div style="flex:1;overflow-y:auto;padding:14px;" id="wo-comm-body">'
+      +(state.role==='manager' && community===(window.aspenCommunityName||'Aspen Ridge')
+        ?'<div style="margin-bottom:16px;padding-bottom:8px;border-bottom:1px solid var(--border);">'
+          +'<div class="sec-title">Resident requests</div>'
+          +'<div style="font-size:12px;color:var(--text3);line-height:1.45;margin:-4px 0 10px;">Homeowner requests for this community. Approving one adds a General Team work order to the list below. Photos, decline, and completion emails stay here. Prices are not shown.</div>'
+          +'<div id="aspen-owner-root" data-aspen-root="1"></div></div>'
+        :'')
       +(filtered.length?woRows:'<div style="text-align:center;color:var(--text4);font-size:13px;padding:32px;">'
         +(hasF?'No WOs match these filters.<br><button id="wo-filter-clear2" class="btn btn-outline" style="margin-top:12px;font-size:13px;">Clear Filters</button>'
         :'No work orders yet.<br><button id="wop-upload2" class="btn btn-green" style="margin-top:12px;">&#x2B06; Upload List</button>')+'</div>')
@@ -19429,6 +19451,9 @@ function openCommunityWO(community) {
       +bulkBar
       +'</div>';
     window._woCommunity=community; window._woType=type;
+    if (state.role==='manager' && community===(window.aspenCommunityName||'Aspen Ridge') && window.renderAspenRequests) {
+      try { renderAspenRequests(); } catch (eAspen) {}
+    }
     function q(id){return document.getElementById(id);}
     if(q('wop-close'))  q('wop-close').onclick=function(){panel.remove();renderWorkOrders();};
     if(q('wop-all'))    q('wop-all').onclick=function(){window._woType='all';build();};
@@ -23165,7 +23190,7 @@ var todayDay = new Date().toLocaleDateString('en-US',{weekday:'long'});
 if (window.DAYS_OF_WEEK) state.routeDay = window.DAYS_OF_WEEK.includes(todayDay) ? todayDay : 'Monday';
 renderDashboard();
 </script>
-<script type="module" src="scripts/resident-portal-ui.js"></script>
+<script type="module" src="scripts/resident-portal-ui.js?v=20261210wo"></script>
 
 <script>
 // ── Register Service Worker ───────────────────────────────────────────────

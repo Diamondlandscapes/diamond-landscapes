@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   flattenCommunityAddresses, findAspenProperty, hasMoney, nextAspenFriday,
   crewWorkOrder, completionEmail, slotPlans, dayKey, validDescription,
   validResidentName, photoPath, ASPEN_COMMUNITY,   streetLine, streetName,
-  managerBuckets, activityFeed, filterManagerRows, requestsByDay, managerStatus
+  managerBuckets, activityFeed, filterManagerRows, requestsByDay, managerStatus,
+  pendingResidentCount, workOrderCommunities
 } from './resident-portal-model.mjs';
 
 test('flat Aspen address list and village lists both flatten', function() {
@@ -112,6 +116,44 @@ test('rate-limit slot ids are UTC and bounded', function() {
   assert.equal(plans[0].addrSlotId, 'a_20261210_ar_100_1');
   assert.equal(plans[0].hourSlotId, 'h_2026121015_1');
   assert.equal(photoPath('ar_abc12345', 0), 'residentRequests/ar_abc12345/0.jpg');
+});
+
+test('portal assets are versioned and the service worker does not keep a stale Aspen copy', function() {
+  var root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  var html = fs.readFileSync(path.join(root, 'aspen/index.html'), 'utf8');
+  var app = fs.readFileSync(path.join(root, 'aspen/app.js'), 'utf8');
+  var sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  var main = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /app\.js\?v=20261210wo/);
+  assert.match(html, /tabler-icons\.min\.css\?v=20261210wo/);
+  assert.match(app, /addresses\.json\?v=20261210wo/);
+  assert.match(app, /resident-portal-model\.mjs\?v=20261210wo/);
+  assert.match(sw, /diamond-static-v5/);
+  assert.match(sw, /\/aspen\//);
+  assert.match(sw, /req\.mode === 'navigate'/);
+  assert.match(main, /resident-portal-ui\.js\?v=20261210wo/);
+  assert.match(main, /2026-12-10-v81/);
+  assert.equal(main.includes('data-tab="aspenrequests"'), false);
+});
+
+test('pending resident requests belong on the Aspen work-order community', function() {
+  assert.equal(pendingResidentCount([
+    { status: 'pending' },
+    { status: 'pending', kind: 'estimate' },
+    { status: 'approved' },
+    { status: 'completed' },
+    null
+  ]), 2);
+  assert.equal(pendingResidentCount(null), 0);
+  assert.deepEqual(
+    workOrderCommunities(['The Lexington Club', 'Aspen Ridge'], 3),
+    ['The Lexington Club', 'Aspen Ridge']
+  );
+  assert.deepEqual(
+    workOrderCommunities(['The Lexington Club'], 3),
+    ['The Lexington Club', ASPEN_COMMUNITY]
+  );
+  assert.deepEqual(workOrderCommunities(['The Lexington Club'], 0), ['The Lexington Club']);
 });
 
 test('onsite dashboard groups requests and never includes prices', function() {
