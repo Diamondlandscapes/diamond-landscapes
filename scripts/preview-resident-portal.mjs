@@ -168,11 +168,20 @@ await setDoc(doc(owner.db, 'propertyPrivate', catalog.propertyId), { monthlyRate
 
 const resident = client('resident');
 const residentCred = await signInWithEmailAndPassword(resident.auth, model.ASPEN_RESIDENT_EMAIL, 'Aspen-resident-test-1');
+function findAddr(re) {
+  var found = catalog.addresses.find(function(a) { return re.test(a.fullAddress || ''); });
+  if (!found) throw new Error('missing sample address ' + re);
+  return found;
+}
+const cir = findAddr(/Aspen Ridge Cir/);
+const ct = findAddr(/Aspen Ridge Ct/);
+const green = findAddr(/Aspen Green Ct/);
+const parker = findAddr(/Parker Ridge Ct/);
 const samples = [
-  { addressId: 'ridge_100', fullAddress: '100 Ridgeview Ln', type: 'weeds', name: 'Pat Homeowner', desc: 'Weeds along the back fence by the air conditioner', email: 'pat@example.com', photo: true },
-  { addressId: 'ridge_102', fullAddress: '102 Ridgeview Ln', type: 'estimate', name: 'Jordan Lee', desc: 'The side yard needs new plants and mulch. Please come look.', email: 'jordan@example.com', photo: false },
-  { addressId: 'cape_15', fullAddress: '15 Cape Coral Ct', type: 'trimming', name: 'Sam Rivera', desc: 'Hedge along the driveway is covering the walk.', email: 'sam@example.com', photo: false },
-  { addressId: 'palm_8', fullAddress: '8 Palm Court', type: 'irrigation', name: 'Alex Nguyen', desc: 'Two sprinkler heads by the mailbox are not popping up.', email: 'alex@example.com', photo: false }
+  { addressId: cir.id, fullAddress: cir.fullAddress, type: 'weeds', name: 'Pat Homeowner', desc: 'Weeds along the back fence by the air conditioner', email: 'pat@example.com', photo: true },
+  { addressId: ct.id, fullAddress: ct.fullAddress, type: 'estimate', name: 'Jordan Lee', desc: 'The side yard needs new plants and mulch. Please come look.', email: 'jordan@example.com', photo: false },
+  { addressId: green.id, fullAddress: green.fullAddress, type: 'trimming', name: 'Sam Rivera', desc: 'Hedge along the driveway is covering the walk.', email: 'sam@example.com', photo: false },
+  { addressId: parker.id, fullAddress: parker.fullAddress, type: 'irrigation', name: 'Alex Nguyen', desc: 'Two sprinkler heads by the mailbox are not popping up.', email: 'alex@example.com', photo: true }
 ];
 
 async function createRequest(sample, slotIndex) {
@@ -221,12 +230,14 @@ const jpg = path.join(os.tmpdir(), 'aspen-yard.jpg');
 if (!fs.existsSync(jpg)) {
   spawnSync('ffmpeg', ['-y', '-f', 'lavfi', '-i', 'testsrc=size=640x480:rate=1', '-frames:v', '1', jpg], { stdio: 'ignore' });
 }
-if (fs.existsSync(jpg) && created[0].paths[0]) {
+const token = await residentCred.user.getIdToken();
+for (const item of created) {
+  if (!item.paths[0] || !fs.existsSync(jpg)) continue;
   const up = await fetch(
-    'http://' + stName + ':' + stPort + '/v0/b/' + bucket + '/o?uploadType=media&name=' + encodeURIComponent(created[0].paths[0]),
+    'http://' + stName + ':' + stPort + '/v0/b/' + bucket + '/o?uploadType=media&name=' + encodeURIComponent(item.paths[0]),
     {
       method: 'POST',
-      headers: { Authorization: 'Firebase ' + await residentCred.user.getIdToken(), 'Content-Type': 'image/jpeg' },
+      headers: { Authorization: 'Firebase ' + token, 'Content-Type': 'image/jpeg' },
       body: fs.readFileSync(jpg)
     }
   );
@@ -238,27 +249,74 @@ await updateDoc(doc(owner.db, 'residentRequests', created[2].id), {
   workOrderId: 'arwo_seeded01',
   decidedAt: serverTimestamp()
 });
-await setDoc(doc(owner.db, 'workOrders', 'arwo_seeded01'), {
-  id: 'arwo_seeded01',
-  type: 'landscape',
-  community: 'Aspen Ridge',
-  address: '15 Cape Coral Ct',
-  ownerName: 'Sam Rivera',
-  requestType: 'Trimming / pruning',
-  details: 'Hedge along the driveway is covering the walk.',
-  assignedTo: '__team__',
-  status: 'open',
-  woNumber: '',
-  residentRequestId: created[2].id,
-  source: 'aspen-resident'
+await updateDoc(doc(owner.db, 'residentRequests', created[3].id), {
+  status: 'approved',
+  workOrderId: 'arwo_seeded02',
+  decidedAt: serverTimestamp()
 });
 const crew = client('crew');
 await signInAnonymously(crew.auth);
-await updateDoc(doc(crew.db, 'residentRequests', created[2].id), {
+await updateDoc(doc(crew.db, 'residentRequests', created[3].id), {
   status: 'completed',
   completedAt: serverTimestamp(),
-  completedPhoto: '',
+  completedPhoto: 'https://picsum.photos/id/1015/800/500',
   completedBy: 'Sam'
+});
+
+function fsField(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number' && Number.isInteger(v)) return { integerValue: String(v) };
+  if (typeof v === 'number') return { doubleValue: v };
+  if (v instanceof Date) return { timestampValue: v.toISOString() };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(fsField) } };
+  return { stringValue: String(v) };
+}
+function daysAgo(n) {
+  var d = new Date();
+  d.setDate(d.getDate() - n);
+  d.setHours(11, 0, 0, 0);
+  return d;
+}
+async function adminRequest(id, data) {
+  var fields = {};
+  Object.keys(data).forEach(function(k) { fields[k] = fsField(data[k]); });
+  var url = 'http://' + fsName + ':' + fsPort + '/v1/projects/demo-aspen/databases/(default)/documents/residentRequests?documentId=' + encodeURIComponent(id);
+  var res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: fields })
+  });
+  if (!res.ok) console.warn('history seed', id, res.status, await res.text());
+}
+var cirs = catalog.addresses.filter(function(a) { return /Aspen Ridge Cir/.test(a.fullAddress); });
+var greens = catalog.addresses.filter(function(a) { return /Aspen Green Ct/.test(a.fullAddress); });
+var parkers = catalog.addresses.filter(function(a) { return /Parker Ridge Ct/.test(a.fullAddress); });
+await adminRequest('ar_hist_done_a', {
+  propertyId: catalog.propertyId, addressId: cirs[8].id, addressLabel: cirs[8].fullAddress,
+  residentName: 'Riley Chen', requestType: 'weeds', kind: 'maintenance',
+  description: 'Weeds in the front bed along the walk.', notifyEmail: '',
+  photoPaths: [], photoCount: 0, status: 'completed', createdAt: daysAgo(6), createdBy: 'seed',
+  addrSlot: '1', hourSlot: '1', workOrderId: '', decidedAt: daysAgo(6), declineReason: '',
+  completedAt: daysAgo(5), completedPhoto: 'https://picsum.photos/id/1015/800/500', completedBy: 'General Team',
+  notifyStatus: 'none', notifySentAt: null
+});
+await adminRequest('ar_hist_done_b', {
+  propertyId: catalog.propertyId, addressId: greens[2].id, addressLabel: greens[2].fullAddress,
+  residentName: 'Morgan Hale', requestType: 'trimming', kind: 'maintenance',
+  description: 'Trim the shrubs along the front walkway.', notifyEmail: '',
+  photoPaths: [], photoCount: 0, status: 'completed', createdAt: daysAgo(3), createdBy: 'seed',
+  addrSlot: '1', hourSlot: '1', workOrderId: '', decidedAt: daysAgo(3), declineReason: '',
+  completedAt: daysAgo(2), completedPhoto: 'https://picsum.photos/id/1016/800/500', completedBy: 'General Team',
+  notifyStatus: 'none', notifySentAt: null
+});
+await adminRequest('ar_hist_no', {
+  propertyId: catalog.propertyId, addressId: parkers[2].id, addressLabel: parkers[2].fullAddress,
+  residentName: 'Casey Brooks', requestType: 'plants', kind: 'maintenance',
+  description: 'Asked about plants that are already on the weekly visit.', notifyEmail: '',
+  photoPaths: [], photoCount: 0, status: 'declined', createdAt: daysAgo(4), createdBy: 'seed',
+  addrSlot: '1', hourSlot: '1', workOrderId: '', decidedAt: daysAgo(4), declineReason: 'Already covered on the Friday visit.',
+  completedAt: null, completedPhoto: '', completedBy: '', notifyStatus: 'none', notifySentAt: null
 });
 
 const server = spawn('python3', ['-m', 'http.server', '4173', '--bind', '127.0.0.1'], { cwd: root, stdio: 'inherit' });

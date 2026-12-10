@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   flattenCommunityAddresses, findAspenProperty, hasMoney, nextAspenFriday,
   crewWorkOrder, completionEmail, slotPlans, dayKey, validDescription,
-  validResidentName, photoPath, ASPEN_COMMUNITY
+  validResidentName, photoPath, ASPEN_COMMUNITY,   streetLine, streetName,
+  managerBuckets, activityFeed, filterManagerRows, requestsByDay, managerStatus
 } from './resident-portal-model.mjs';
 
 test('flat Aspen address list and village lists both flatten', function() {
@@ -111,4 +112,40 @@ test('rate-limit slot ids are UTC and bounded', function() {
   assert.equal(plans[0].addrSlotId, 'a_20261210_ar_100_1');
   assert.equal(plans[0].hourSlotId, 'h_2026121015_1');
   assert.equal(photoPath('ar_abc12345', 0), 'residentRequests/ar_abc12345/0.jpg');
+});
+
+test('onsite dashboard groups requests and never includes prices', function() {
+  assert.equal(streetLine('5554 Aspen Ridge Cir, Delray Beach, FL 33484'), '5554 Aspen Ridge Cir');
+  assert.equal(streetName('5554 Aspen Ridge Cir, Delray Beach, FL 33484'), 'Aspen Ridge Cir');
+  assert.equal(streetName('14445 Parker Ridge Ct, Delray Beach, FL 33484'), 'Parker Ridge Ct');
+  var now = new Date(2026, 11, 10, 15, 0, 0);
+  var rows = [
+    { id: 'a', kind: 'maintenance', status: 'pending', requestType: 'weeds', addressLabel: '5554 Aspen Ridge Cir, Delray Beach, FL', residentName: 'Pat', description: 'Quote for $40 of mulch', createdAt: now.toISOString() },
+    { id: 'b', kind: 'estimate', status: 'pending', requestType: 'estimate', addressLabel: '5600 Aspen Ridge Ct, Delray Beach, FL', residentName: 'Jordan', description: 'Please look at the side yard', createdAt: now.toISOString() },
+    { id: 'c', kind: 'maintenance', status: 'approved', requestType: 'trimming', addressLabel: '5725 Aspen Green Ct, Delray Beach, FL', residentName: 'Sam', description: 'Trim the hedge', createdAt: now.toISOString(), decidedAt: now.toISOString() },
+    { id: 'd', kind: 'maintenance', status: 'completed', requestType: 'irrigation', addressLabel: '14445 Parker Ridge Ct, Delray Beach, FL', residentName: 'Alex', description: 'Fix two heads', createdAt: '2026-11-02T12:00:00', decidedAt: '2026-11-03T12:00:00', completedAt: now.toISOString() }
+  ];
+  var buckets = managerBuckets(rows, now);
+  assert.equal(buckets.open.length, 1);
+  assert.equal(buckets.estimates.length, 1);
+  assert.equal(buckets.scheduled.length, 1);
+  assert.equal(buckets.completedMonth.length, 1);
+  assert.equal(buckets.completed[0].id, 'd');
+  var feed = activityFeed(rows);
+  assert.ok(feed.some(function(e) { return e.kind === 'completed' && e.where.indexOf('Parker Ridge') !== -1; }));
+  assert.equal(JSON.stringify(feed).indexOf('$'), -1);
+  assert.equal(JSON.stringify(feed).indexOf('40'), -1);
+  var openOnly = filterManagerRows(rows, { status: 'open', type: 'all', street: 'all', when: 'all', q: '5554' }, now);
+  assert.equal(openOnly.length, 1);
+  assert.equal(openOnly[0].id, 'a');
+  var byStreet = filterManagerRows(rows, { status: 'all', type: 'all', street: 'Aspen Green Ct', when: 'all' }, now);
+  assert.equal(byStreet.length, 1);
+  assert.equal(byStreet[0].id, 'c');
+  assert.equal(managerStatus(rows[0]).label, 'Pending');
+  assert.equal(managerStatus(rows[2]).label, 'Approved');
+  assert.equal(managerStatus(rows[3]).label, 'Completed');
+  var days = requestsByDay(rows, now, 14);
+  assert.equal(days.length, 14);
+  assert.equal(days[days.length - 1].count, 3);
+  assert.equal(JSON.stringify(days).indexOf('$'), -1);
 });

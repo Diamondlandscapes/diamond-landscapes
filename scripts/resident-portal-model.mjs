@@ -266,6 +266,7 @@ export function displayDate(value) {
   if (!value) return '';
   var d = null;
   if (value instanceof Date) d = value;
+  else if (typeof value === 'number') d = new Date(value);
   else if (typeof value === 'string') d = new Date(value);
   else if (typeof value.toDate === 'function') d = value.toDate();
   else if (typeof value.seconds === 'number') d = new Date(value.seconds * 1000);
@@ -314,4 +315,157 @@ export function statusLabel(status) {
   if (status === 'declined') return 'Declined';
   if (status === 'completed') return 'Completed';
   return 'Pending';
+}
+
+// Street line shown in the resident picker: "5554 Aspen Ridge Cir".
+export function streetLine(fullAddress, label) {
+  var full = String(fullAddress || '').trim();
+  var comma = full.indexOf(',');
+  var line = (comma === -1 ? full : full.slice(0, comma)).trim();
+  return line || String(label || '').trim() || full;
+}
+
+export function streetName(fullAddress) {
+  var line = streetLine(fullAddress, '');
+  var name = line.replace(/^\d+[A-Za-z]?\s+/, '').trim();
+  return name || line || 'Address';
+}
+
+export function requestTime(value) {
+  if (!value) return 0;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value.toDate === 'function') {
+    var d = value.toDate();
+    return d && !isNaN(d.getTime()) ? d.getTime() : 0;
+  }
+  if (typeof value.seconds === 'number') return value.seconds * 1000;
+  var parsed = new Date(value);
+  return isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+}
+
+function sameMonth(ms, now) {
+  if (!ms) return false;
+  var a = new Date(ms);
+  var b = now instanceof Date ? now : new Date(now || Date.now());
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
+}
+
+function inLastDays(ms, now, days) {
+  if (!ms) return false;
+  var end = now instanceof Date ? now.getTime() : new Date(now || Date.now()).getTime();
+  return ms >= end - days * 86400000 && ms <= end + 86400000;
+}
+
+export function managerStatus(row) {
+  var status = row && row.status;
+  if (status === 'approved') return { key: 'approved', label: 'Approved' };
+  if (status === 'completed') return { key: 'completed', label: 'Completed' };
+  if (status === 'declined') return { key: 'declined', label: 'Declined' };
+  return { key: 'pending', label: 'Pending' };
+}
+
+export function requestsByDay(rows, now, days) {
+  var span = days || 14;
+  var end = now instanceof Date ? new Date(now.getTime()) : new Date(now || Date.now());
+  end.setHours(0, 0, 0, 0);
+  var out = [];
+  for (var i = span - 1; i >= 0; i--) {
+    var day = new Date(end.getTime() - i * 86400000);
+    var count = 0;
+    (rows || []).forEach(function(r) {
+      var t = requestTime(r && r.createdAt);
+      if (!t) return;
+      var rd = new Date(t);
+      rd.setHours(0, 0, 0, 0);
+      if (rd.getTime() === day.getTime()) count += 1;
+    });
+    out.push({
+      at: day.getTime(),
+      label: (day.getMonth() + 1) + '/' + day.getDate(),
+      count: count
+    });
+  }
+  return out;
+}
+
+export function managerBuckets(rows, now) {
+  var open = [];
+  var scheduled = [];
+  var estimates = [];
+  var completed = [];
+  var completedMonth = [];
+  (rows || []).forEach(function(r) {
+    if (!r) return;
+    if (r.kind === 'estimate' && r.status === 'pending') estimates.push(r);
+    if (r.status === 'pending' && r.kind !== 'estimate') open.push(r);
+    if (r.status === 'approved') scheduled.push(r);
+    if (r.status === 'completed') {
+      completed.push(r);
+      var when = requestTime(r.completedAt) || requestTime(r.createdAt);
+      if (sameMonth(when, now)) completedMonth.push(r);
+    }
+  });
+  completed.sort(function(a, b) { return requestTime(b.completedAt) - requestTime(a.completedAt); });
+  return { open: open, scheduled: scheduled, estimates: estimates, completed: completed, completedMonth: completedMonth };
+}
+
+export function countGroups(rows, labelOf) {
+  var map = {};
+  (rows || []).forEach(function(r) {
+    var label = labelOf(r) || 'Other';
+    if (!map[label]) map[label] = 0;
+    map[label] += 1;
+  });
+  return Object.keys(map).map(function(label) {
+    return { label: label, count: map[label] };
+  }).sort(function(a, b) { return b.count - a.count || a.label.localeCompare(b.label); });
+}
+
+export function activityFeed(rows) {
+  var events = [];
+  (rows || []).forEach(function(r) {
+    if (!r) return;
+    var where = streetLine(r.addressLabel, '');
+    var created = requestTime(r.createdAt);
+    if (created) events.push({ at: created, id: r.id, kind: 'submitted', where: where, label: 'Request submitted' });
+    var decided = requestTime(r.decidedAt);
+    if (decided && (r.status === 'approved' || r.status === 'completed')) {
+      events.push({ at: decided, id: r.id, kind: 'scheduled', where: where, label: 'Scheduled for the Friday visit' });
+    }
+    if (decided && r.status === 'declined') {
+      events.push({ at: decided, id: r.id, kind: 'declined', where: where, label: 'Declined' });
+    }
+    if (r.status === 'completed') {
+      var done = requestTime(r.completedAt) || decided;
+      if (done) events.push({ at: done, id: r.id, kind: 'completed', where: where, label: 'Completed' });
+    }
+  });
+  events.sort(function(a, b) { return b.at - a.at; });
+  return events.slice(0, 8);
+}
+
+export function filterManagerRows(rows, filter, now) {
+  var f = filter || {};
+  var q = String(f.q || '').trim().toLowerCase();
+  return (rows || []).filter(function(r) {
+    if (!r) return false;
+    if (f.status === 'pending' && r.status !== 'pending') return false;
+    if (f.status === 'open' && !(r.status === 'pending' && r.kind !== 'estimate')) return false;
+    if (f.status === 'approved' && r.status !== 'approved') return false;
+    if (f.status === 'scheduled' && r.status !== 'approved') return false;
+    if (f.status === 'completed' && r.status !== 'completed') return false;
+    if (f.status === 'declined' && r.status !== 'declined') return false;
+    if (f.status === 'estimates' && !(r.kind === 'estimate' && r.status === 'pending')) return false;
+    if (f.status === 'active' && r.status !== 'pending' && r.status !== 'approved') return false;
+    if (f.type && f.type !== 'all' && r.requestType !== f.type) return false;
+    if (f.street && f.street !== 'all' && streetName(r.addressLabel) !== f.street) return false;
+    var created = requestTime(r.createdAt);
+    if (f.when === 'month' && !sameMonth(created, now)) return false;
+    if (f.when === 'week' && !inLastDays(created, now, 7)) return false;
+    if (q) {
+      var hay = (streetLine(r.addressLabel, '') + ' ' + streetName(r.addressLabel) + ' ' + (r.residentName || '')).toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  });
 }

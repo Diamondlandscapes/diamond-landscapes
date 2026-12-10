@@ -13,7 +13,9 @@ import {
 import {
   ASPEN_RESIDENT_EMAIL, ASPEN_ONSITE_EMAIL, REQUEST_TYPES, firebaseWebConfig,
   useEmulator, slotPlans, newRequestId, photoPath, validDescription, validResidentName,
-  validEmail, hasMoney, escapeHtml, displayDate, statusLabel, requestType
+  validEmail, hasMoney, escapeHtml, displayDate, requestType, streetLine, streetName,
+  managerBuckets, managerStatus, countGroups, activityFeed, filterManagerRows, requestTime,
+  requestsByDay
 } from '../scripts/resident-portal-model.mjs';
 
 var emu = useEmulator();
@@ -53,6 +55,7 @@ function shell(inner) {
 
 function renderLogin(err) {
   view = 'login';
+  document.body.classList.remove('is-dash');
   shell(
     '<div class="center-wrap">'
     + '<div style="text-align:center;margin-bottom:28px;">'
@@ -94,13 +97,6 @@ async function doSignIn() {
   }
 }
 
-function streetLine(fullAddress, label) {
-  var full = String(fullAddress || '').trim();
-  var comma = full.indexOf(',');
-  var line = (comma === -1 ? full : full.slice(0, comma)).trim();
-  return line || String(label || '').trim() || full;
-}
-
 async function loadAddresses() {
   var res = await fetch('addresses.json');
   var json = await res.json();
@@ -118,6 +114,7 @@ async function loadAddresses() {
 
 function renderForm(err) {
   view = 'form';
+  document.body.classList.remove('is-dash');
   var addrHtml = '';
   if (selectedAddress) {
     addrHtml = '<button type="button" class="addr on" id="addr-clear">' + escapeHtml(selectedAddress.street) + '</button>';
@@ -333,6 +330,7 @@ async function submitForm() {
 
 function renderThanks() {
   view = 'thanks';
+  document.body.classList.remove('is-dash');
   shell(
     '<div class="center-wrap" style="text-align:center;">'
     + '<div style="font-size:40px;margin-bottom:8px;">✓</div>'
@@ -346,25 +344,75 @@ function renderThanks() {
   document.getElementById('signout').onclick = function() { signOut(auth).then(function() { renderLogin(); }); };
 }
 
+function dashState() {
+  if (!window._aspenDash) {
+    window._aspenDash = { status: 'all', type: 'all', street: 'all', when: 'all', q: '', detail: '' };
+  }
+  return window._aspenDash;
+}
+
+var CHART_COLORS = ['#3fb950', '#58a6ff', '#d29922', '#f85149', '#bc8cff', '#79c0ff'];
+
+function donutSvg(groups) {
+  var total = groups.reduce(function(n, g) { return n + g.count; }, 0);
+  var r = 46;
+  var c = 2 * Math.PI * r;
+  var acc = 0;
+  var rings = total ? groups.map(function(g, i) {
+    var len = (g.count / total) * c;
+    var dash = len.toFixed(2) + ' ' + (c - len).toFixed(2);
+    var node = '<circle cx="70" cy="70" r="46" fill="none" stroke="' + CHART_COLORS[i % CHART_COLORS.length] + '" stroke-width="14" stroke-linecap="butt" stroke-dasharray="' + dash + '" stroke-dashoffset="' + (-acc).toFixed(2) + '" transform="rotate(-90 70 70)"/>';
+    acc += len;
+    return node;
+  }).join('') : '<circle cx="70" cy="70" r="46" fill="none" stroke="#243041" stroke-width="14"/>';
+  return '<svg class="chart-svg" viewBox="0 0 140 140" role="img" aria-label="Requests by type">' + rings
+    + '<text x="70" y="66" text-anchor="middle" fill="#e6edf3" font-size="26" font-weight="800">' + total + '</text>'
+    + '<text x="70" y="84" text-anchor="middle" fill="#8b9aab" font-size="10" font-weight="700">REQUESTS</text></svg>';
+}
+
+function columnSvg(days) {
+  var max = days.reduce(function(n, d) { return Math.max(n, d.count); }, 1);
+  var w = 320;
+  var h = 150;
+  var n = days.length || 1;
+  var gap = 6;
+  var bw = Math.max(4, (w - 8 - gap * (n - 1)) / n);
+  var bars = days.map(function(d, i) {
+    var bh = d.count ? Math.max(6, (d.count / max) * 110) : 3;
+    var x = 4 + i * (bw + gap);
+    var y = 124 - bh;
+    var fill = d.count ? '#3fb950' : '#1c2836';
+    return '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="3" fill="' + fill + '"><title>' + escapeHtml(d.label) + ': ' + d.count + '</title></rect>';
+  }).join('');
+  return '<svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Requests over time">' + bars
+    + '<text x="4" y="144" fill="#6d7c8d" font-size="10">' + escapeHtml(days[0] ? days[0].label : '') + '</text>'
+    + '<text x="' + (w - 36) + '" y="144" fill="#6d7c8d" font-size="10">' + escapeHtml(days.length ? days[days.length - 1].label : '') + '</text></svg>';
+}
+
+function streetBars(groups) {
+  var max = groups.reduce(function(n, g) { return Math.max(n, g.count); }, 1);
+  if (!groups.length) return '<div style="color:#6d7c8d;font-size:13px;">No streets yet.</div>';
+  return groups.slice(0, 6).map(function(g, i) {
+    var width = Math.max(6, Math.round(100 * g.count / max));
+    return '<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;"><span>' + safeText(g.label) + '</span><b>' + g.count + '</b></div>'
+      + '<div style="height:8px;border-radius:99px;background:#1c2836;overflow:hidden;"><div style="height:8px;width:' + width + '%;border-radius:99px;background:' + CHART_COLORS[i % CHART_COLORS.length] + ';"></div></div></div>';
+  }).join('');
+}
+
 async function renderManager() {
   view = 'manager';
-  shell('<div class="wrap"><div style="padding:24px;color:var(--text3);">Loading Aspen Ridge requests…</div></div>');
+  shell('<div class="dash"><div style="padding:24px;color:var(--text3);">Loading Aspen Ridge…</div></div>');
   var snap;
   try {
     snap = await getDocs(collection(db, 'residentRequests'));
   } catch (e) {
-    shell('<div class="wrap"><div class="card">This login cannot read Aspen requests.</div></div>');
+    shell('<div class="dash"><div class="card">This login cannot read Aspen requests.</div></div>');
     return;
   }
   var rows = [];
   snap.forEach(function(d) { rows.push(Object.assign({ id: d.id }, d.data())); });
-  rows.sort(function(a, b) {
-    var am = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
-    var bm = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
-    return bm - am;
-  });
+  rows.sort(function(a, b) { return requestTime(b.createdAt) - requestTime(a.createdAt); });
   window._aspenRows = rows;
-  window._aspenFilter = window._aspenFilter || 'open';
   paintManager();
 }
 
@@ -373,75 +421,225 @@ function safeText(s) {
   return escapeHtml(s || '');
 }
 
-async function paintManager() {
+function requestCard(r) {
+  var type = requestType(r.requestType);
+  var st = managerStatus(r);
+  var when = r.status === 'completed'
+    ? 'Completed ' + (displayDate(r.completedAt) || '—')
+    : (r.status === 'approved' ? 'Approved ' + (displayDate(r.decidedAt) || '') : 'Submitted ' + (displayDate(r.createdAt) || ''));
+  return '<button type="button" class="req-card" data-open="' + escapeHtml(r.id) + '">'
+    + '<div class="thumb" id="thumb-' + escapeHtml(r.id) + '"><i class="ti ti-photo"></i></div>'
+    + '<div style="min-width:0;flex:1;">'
+    + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
+    + '<div class="req-addr">' + safeText(streetLine(r.addressLabel, '')) + '</div>'
+    + '<span class="badge b-' + escapeHtml(st.key) + '">' + escapeHtml(st.label) + '</span></div>'
+    + '<div class="req-meta">' + safeText(r.residentName) + ' · ' + escapeHtml(type ? type.label : '') + '</div>'
+    + '<div class="req-meta">' + escapeHtml(when) + '</div>'
+    + '</div></button>';
+}
+
+function paintManager() {
+  document.body.classList.add('is-dash');
   var rows = window._aspenRows || [];
-  var filter = window._aspenFilter || 'open';
-  var q = (window._aspenQ || '').toLowerCase();
-  var shown = rows.filter(function(r) {
-    if (filter === 'open' && !(r.status === 'pending' || r.status === 'approved')) return false;
-    if (filter === 'completed' && r.status !== 'completed') return false;
-    if (filter === 'declined' && r.status !== 'declined') return false;
-    var blob = (r.addressLabel || '') + ' ' + (r.residentName || '');
-    return !q || blob.toLowerCase().indexOf(q) !== -1;
-  });
-  var pills = [
-    ['open', 'Open'], ['completed', 'Completed'], ['declined', 'Declined'], ['all', 'All']
-  ].map(function(p) {
-    return '<button class="type-pill' + (filter === p[0] ? ' active' : '') + '" data-f="' + p[0] + '" style="padding:8px;">' + p[1] + '</button>';
+  var ui = dashState();
+  var now = new Date();
+  var buckets = managerBuckets(rows, now);
+  var counts = {
+    pending: rows.filter(function(r) { return r.status === 'pending'; }).length,
+    approved: rows.filter(function(r) { return r.status === 'approved'; }).length,
+    completed: buckets.completedMonth.length,
+    declined: rows.filter(function(r) { return r.status === 'declined'; }).length
+  };
+  var shown = filterManagerRows(rows, ui, now);
+  var streets = countGroups(rows, function(r) { return streetName(r.addressLabel); });
+  var types = countGroups(rows, function(r) { return (requestType(r.requestType) || {}).label || 'Other'; });
+  var feed = activityFeed(rows);
+  var days = requestsByDay(rows, now, 14);
+  var legend = types.map(function(g, i) {
+    return '<span><i class="swatch" style="background:' + CHART_COLORS[i % CHART_COLORS.length] + '"></i>' + safeText(g.label) + ' ' + g.count + '</span>';
   }).join('');
+  var streetOpts = '<option value="all">All streets</option>' + streets.map(function(s) {
+    return '<option value="' + escapeHtml(s.label) + '"' + (ui.street === s.label ? ' selected' : '') + '>' + safeText(s.label) + '</option>';
+  }).join('');
+  var typeOpts = '<option value="all">All types</option>' + REQUEST_TYPES.map(function(t) {
+    return '<option value="' + t.id + '"' + (ui.type === t.id ? ' selected' : '') + '>' + escapeHtml(t.label) + '</option>';
+  }).join('');
+  function chip(id, label) {
+    return '<button type="button" class="chip' + (ui.status === id ? ' on' : '') + '" data-chip="' + id + '">' + label + '</button>';
+  }
+  var tiles = [
+    { id: 'pending', cls: 'stat-pending', icon: 'ti-clock', label: 'Pending', n: counts.pending, s: 'Waiting on review' },
+    { id: 'approved', cls: 'stat-approved', icon: 'ti-calendar-check', label: 'Approved', n: counts.approved, s: 'On the Friday visit' },
+    { id: 'completed', cls: 'stat-completed', icon: 'ti-circle-check', label: 'Completed', n: counts.completed, s: 'This month' },
+    { id: 'declined', cls: 'stat-declined', icon: 'ti-circle-x', label: 'Declined', n: counts.declined, s: 'Not scheduled' }
+  ];
   shell(
-    '<div class="wrap">'
-    + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">'
-    + '<div><div style="font-size:12px;color:var(--text3);font-weight:800;">ONSITE</div>'
-    + '<div style="font-size:20px;font-weight:800;">Aspen Ridge requests</div></div>'
-    + '<button class="btn btn-outline" id="signout" style="width:auto;padding:8px 12px;font-size:13px;">Sign out</button>'
+    '<div class="shell">'
+    + '<aside class="side">'
+    + '<div class="brand"><div class="brand-mark"><i class="ti ti-leaf"></i></div><div><div class="brand-k">Diamond Landscapes</div><div class="brand-n">Aspen Ridge</div></div></div>'
+    + '<div class="side-label">Find a home</div>'
+    + '<input class="inp" id="q" placeholder="Search address or street" value="' + escapeHtml(ui.q) + '"/>'
+    + '<div class="side-label">Type</div><select class="inp" id="f-type">' + typeOpts + '</select>'
+    + '<div class="side-label">Street</div><select class="inp" id="f-street">' + streetOpts + '</select>'
+    + '<div class="side-label">Submitted</div><select class="inp" id="f-when">'
+    + '<option value="all"' + (ui.when === 'all' ? ' selected' : '') + '>Any date</option>'
+    + '<option value="week"' + (ui.when === 'week' ? ' selected' : '') + '>Last 7 days</option>'
+    + '<option value="month"' + (ui.when === 'month' ? ' selected' : '') + '>This month</option></select>'
+    + '<button class="btn btn-outline side-btn" id="signout">Sign out</button>'
+    + '</aside>'
+    + '<main class="main">'
+    + '<div class="main-head"><div><div class="kicker">Onsite manager</div><h1>Community requests</h1>'
+    + '<div class="sub">' + rows.length + ' request' + (rows.length === 1 ? '' : 's') + ' · ' + escapeHtml(now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })) + '</div></div></div>'
+    + '<div class="stats">' + tiles.map(function(t) {
+        return '<button type="button" class="stat ' + t.cls + (ui.status === t.id ? ' on' : '') + '" data-tile="' + t.id + '">'
+          + '<div class="stat-top"><div class="stat-k">' + t.label + '</div><div class="stat-icon"><i class="ti ' + t.icon + '"></i></div></div>'
+          + '<div class="stat-n">' + t.n + '</div><div class="stat-s">' + t.s + '</div></button>';
+      }).join('') + '</div>'
+    + '<div class="charts">'
+    + '<section class="panel"><h2>Requests by type</h2><div style="display:flex;gap:12px;align-items:center;">' + donutSvg(types) + '<div class="legend">' + (legend || '<span>No requests yet</span>') + '</div></div></section>'
+    + '<section class="panel"><h2>Requests by street</h2>' + streetBars(streets) + '</section>'
+    + '<section class="panel"><h2>Last 14 days</h2>' + columnSvg(days) + '</section>'
     + '</div>'
-    + '<input class="inp" id="q" placeholder="Search by address" value="' + escapeHtml(window._aspenQ || '') + '" style="margin-bottom:10px;"/>'
-    + '<div class="type-grid" id="filters" style="margin-bottom:12px;">' + pills + '</div>'
-    + '<div id="cards"></div></div>'
+    + '<div class="lower">'
+    + '<section class="panel"><h2>Recent activity</h2><div class="tl">'
+    + (feed.length ? feed.map(function(e) {
+        return '<button type="button" class="tl-item" data-open="' + escapeHtml(e.id) + '"><span class="tl-dot tl-' + escapeHtml(e.kind === 'submitted' ? 'pending' : e.kind === 'scheduled' ? 'approved' : e.kind) + '"></span>'
+          + '<div class="tl-title">' + escapeHtml(e.label) + '</div><div class="tl-meta">' + safeText(e.where) + ' · ' + escapeHtml(displayDate(e.at)) + '</div></button>';
+      }).join('') : '<div style="color:#6d7c8d;font-size:13px;">No activity yet.</div>')
+    + '</div></section>'
+    + '<section>'
+    + '<div class="toolbar">'
+    + chip('all', 'All') + chip('pending', 'Pending') + chip('approved', 'Approved') + chip('completed', 'Completed') + chip('declined', 'Declined') + chip('estimates', 'Estimates')
+    + '</div>'
+    + '<div class="req-grid" id="cards">' + (shown.map(requestCard).join('') || '<div class="panel" style="grid-column:1/-1;color:#6d7c8d;">No requests match these filters.</div>') + '</div>'
+    + '</section></div></main></div>'
+    + detailHtml(rows)
   );
+  wireManager();
+  fillThumbs(shown);
+}
+
+function detailHtml(rows) {
+  var ui = dashState();
+  if (!ui.detail) return '';
+  var r = rows.find(function(x) { return x.id === ui.detail; });
+  if (!r) return '';
+  var type = requestType(r.requestType);
+  var st = managerStatus(r);
+  var photo = r.completedPhoto && /^https?:\/\//.test(String(r.completedPhoto)) && !hasMoney(r.completedPhoto)
+    ? '<div class="tile-l" style="margin-top:14px;">Completion photo</div><img alt="Completed work" src="' + escapeHtml(r.completedPhoto) + '" style="width:100%;border-radius:12px;max-height:280px;object-fit:cover;margin-top:8px;"/>'
+    : '';
+  var report = r.status === 'completed'
+    ? '<div class="card" style="margin-top:12px;"><div class="tile-l">Completion report</div>'
+      + '<div style="font-size:14px;margin-top:8px;">Completed ' + escapeHtml(displayDate(r.completedAt) || '—')
+      + (r.completedBy ? ' · ' + safeText(r.completedBy) : '') + '</div>'
+      + '<div style="font-size:14px;color:var(--text2);margin-top:8px;line-height:1.45;">' + safeText(r.description) + '</div></div>'
+    : '';
+  return '<div class="drawer-back" id="detail-back"></div><aside class="drawer" id="detail-sheet">'
+    + '<button type="button" class="btn btn-outline" id="detail-close" style="width:auto;padding:8px 12px;font-size:13px;margin-bottom:16px;">Close</button>'
+    + '<div class="kicker">' + escapeHtml(type ? type.label : 'Request') + '</div>'
+    + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-top:6px;">'
+    + '<div style="font-size:24px;font-weight:800;letter-spacing:-.4px;">' + safeText(streetLine(r.addressLabel, '')) + '</div>'
+    + '<span class="badge b-' + escapeHtml(st.key) + '">' + escapeHtml(st.label) + '</span></div>'
+    + '<div style="font-size:13px;color:#8b9aab;margin-top:4px;">' + safeText(streetName(r.addressLabel)) + '</div>'
+    + '<div style="font-size:15px;margin-top:14px;font-weight:700;">' + safeText(r.residentName) + '</div>'
+    + '<div style="font-size:12px;color:#8b9aab;margin-top:6px;">Submitted ' + escapeHtml(displayDate(r.createdAt) || '—')
+    + (r.decidedAt && (r.status === 'approved' || r.status === 'completed') ? ' · Approved ' + escapeHtml(displayDate(r.decidedAt)) : '')
+    + (r.status === 'declined' && r.decidedAt ? ' · Declined ' + escapeHtml(displayDate(r.decidedAt)) : '')
+    + (r.status === 'completed' ? ' · Completed ' + escapeHtml(displayDate(r.completedAt) || '—') : '')
+    + '</div>'
+    + '<div style="font-size:15px;line-height:1.55;margin-top:14px;">' + safeText(r.description) + '</div>'
+    + (r.declineReason ? '<div style="font-size:13px;color:#e3b341;margin-top:8px;">' + safeText(r.declineReason) + '</div>' : '')
+    + (r.notifyEmail ? '<div style="font-size:12px;color:#8b9aab;margin-top:8px;">Completion notice: ' + safeText(r.notifyEmail) + '</div>' : '')
+    + '<div class="side-label">Resident photos</div><div class="photos" id="detail-photos"></div>'
+    + photo
+    + report
+    + '</aside>';
+}
+
+function wireManager() {
+  var ui = dashState();
   document.getElementById('signout').onclick = function() { signOut(auth).then(function() { renderLogin(); }); };
-  document.getElementById('filters').onclick = function(e) {
-    var b = e.target.closest('[data-f]');
-    if (!b) return;
-    window._aspenFilter = b.getAttribute('data-f');
-    paintManager();
-  };
-  document.getElementById('q').oninput = function() {
-    window._aspenQ = this.value;
-    paintManager();
-    var box = document.getElementById('q');
-    if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); }
-  };
-  var html = shown.map(function(r) {
-    var type = requestType(r.requestType);
-    return '<div class="card" data-id="' + escapeHtml(r.id) + '">'
-      + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
-      + '<div style="font-weight:800;">' + safeText(r.addressLabel) + '</div>'
-      + '<span class="badge b-' + escapeHtml(r.status || 'pending') + '">' + escapeHtml(statusLabel(r.status)) + '</span></div>'
-      + '<div style="font-size:13px;color:var(--text2);margin-top:4px;">' + safeText(r.residentName) + ' · ' + escapeHtml(type ? type.label : '') + '</div>'
-      + '<div style="font-size:12px;color:var(--text4);margin-top:4px;">Submitted ' + escapeHtml(displayDate(r.createdAt))
-      + (r.status === 'completed' ? ' · Done ' + escapeHtml(displayDate(r.completedAt)) : '') + '</div>'
-      + '<div style="font-size:14px;margin-top:8px;line-height:1.45;">' + safeText(r.description) + '</div>'
-      + (r.notifyEmail ? '<div style="font-size:12px;color:var(--text3);margin-top:6px;">Completion notice: ' + safeText(r.notifyEmail) + '</div>' : '')
-      + '<div class="photos" id="ph-' + escapeHtml(r.id) + '" style="margin-top:8px;"></div>'
-      + (r.completedPhoto && String(r.completedPhoto).indexOf('https://') === 0
-        ? '<div style="font-size:11px;color:var(--text3);margin-top:8px;">After photo</div><img alt="" src="' + escapeHtml(r.completedPhoto) + '" style="width:100%;border-radius:10px;margin-top:6px;max-height:220px;object-fit:cover;"/>'
-        : '')
-      + '</div>';
-  }).join('');
-  document.getElementById('cards').innerHTML = html || '<div class="card" style="text-align:center;color:var(--text4);">No requests in this list.</div>';
-  shown.forEach(function(r) {
-    (r.photoPaths || []).forEach(function(p) {
-      getDownloadURL(ref(storage, p)).then(function(url) {
-        var box = document.getElementById('ph-' + r.id);
-        if (!box || hasMoney(url)) return;
-        var img = document.createElement('img');
-        img.src = url;
-        img.alt = '';
-        box.appendChild(img);
-      }).catch(function() {});
-    });
+  document.querySelectorAll('[data-tile]').forEach(function(btn) {
+    btn.onclick = function() {
+      var id = btn.getAttribute('data-tile');
+      ui.status = ui.status === id ? 'all' : id;
+      ui.detail = '';
+      paintManager();
+    };
+  });
+  document.querySelectorAll('[data-chip]').forEach(function(btn) {
+    btn.onclick = function() {
+      ui.status = btn.getAttribute('data-chip');
+      ui.detail = '';
+      paintManager();
+    };
+  });
+  document.querySelectorAll('[data-open]').forEach(function(btn) {
+    btn.onclick = function() {
+      ui.detail = btn.getAttribute('data-open');
+      paintManager();
+    };
+  });
+  var q = document.getElementById('q');
+  if (q) {
+    q.oninput = function() {
+      ui.q = q.value;
+      var pos = q.selectionStart;
+      paintManager();
+      var box = document.getElementById('q');
+      if (box) { box.focus(); try { box.setSelectionRange(pos, pos); } catch (e) {} }
+    };
+  }
+  function bind(id, key) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.onchange = function() { ui[key] = el.value; ui.detail = ''; paintManager(); };
+  }
+  bind('f-status', 'status');
+  bind('f-type', 'type');
+  bind('f-street', 'street');
+  bind('f-when', 'when');
+  var back = document.getElementById('detail-back');
+  if (back) {
+    back.onclick = function(e) { if (e.target === back) { ui.detail = ''; paintManager(); } };
+  }
+  var close = document.getElementById('detail-close');
+  if (close) close.onclick = function() { ui.detail = ''; paintManager(); };
+  if (ui.detail) loadDetailPhotos();
+}
+
+function fillThumbs(rows) {
+  (rows || []).forEach(function(r) {
+    var el = document.getElementById('thumb-' + r.id);
+    if (!el) return;
+    var direct = r.completedPhoto && /^https?:\/\//.test(String(r.completedPhoto)) && !hasMoney(r.completedPhoto) ? r.completedPhoto : '';
+    var path = (r.photoPaths || [])[0];
+    function paint(url) {
+      if (!url || hasMoney(url) || !document.getElementById('thumb-' + r.id)) return;
+      var node = document.getElementById('thumb-' + r.id);
+      node.style.backgroundImage = 'url(' + JSON.stringify(url) + ')';
+      node.innerHTML = '';
+    }
+    if (path) getDownloadURL(ref(storage, path)).then(paint).catch(function() { if (direct) paint(direct); });
+    else if (direct) paint(direct);
+  });
+}
+
+function loadDetailPhotos() {
+  var ui = dashState();
+  var r = (window._aspenRows || []).find(function(x) { return x.id === ui.detail; });
+  var box = document.getElementById('detail-photos');
+  if (!r || !box || box.dataset.loaded === '1') return;
+  box.dataset.loaded = '1';
+  (r.photoPaths || []).forEach(function(p) {
+    getDownloadURL(ref(storage, p)).then(function(url) {
+      if (!document.getElementById('detail-photos') || hasMoney(url)) return;
+      var img = document.createElement('img');
+      img.src = url;
+      img.alt = 'Resident photo';
+      document.getElementById('detail-photos').appendChild(img);
+    }).catch(function() {});
   });
 }
 
