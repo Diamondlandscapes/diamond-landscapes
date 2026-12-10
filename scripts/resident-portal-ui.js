@@ -5,8 +5,9 @@ import {
   ASPEN_RESIDENT_EMAIL, ASPEN_ONSITE_EMAIL, ASPEN_FROM_EMAIL, ASPEN_COMMUNITY,
   REQUEST_TYPES, findAspenProperty, flattenCommunityAddresses, crewWorkOrder,
   completionEmail, gmailComposeUrl, escapeHtml, displayDate, statusLabel,
-  requestType, hasMoney, useEmulator, newWorkOrderId, pendingResidentCount
-} from './resident-portal-model.mjs?v=20261210wo';
+  requestType, hasMoney, useEmulator, newWorkOrderId, pendingResidentCount,
+  requestTime, addrSlotId, hourSlotId
+} from './resident-portal-model.mjs?v=20261210c';
 
 var filter = 'pending';
 
@@ -101,6 +102,7 @@ window.renderAspenRequests = function() {
     html += '<button class="pill' + (filter === p[0] ? ' active' : '') + '" data-aspen-filter="' + p[0] + '">' + p[1] + (p[0] === 'settings' ? '' : ' (' + p[2] + ')') + '</button>';
   });
   html += '</div>';
+  html = portalLoginsHtml() + html;
   if (filter === 'settings') html += settingsHtml(config);
   else html += all.filter(visible).map(cardHtml).join('') || '<div class="card" style="text-align:center;color:var(--text4);padding:28px;">Nothing in this list.</div>';
   root.innerHTML = html;
@@ -110,14 +112,14 @@ window.renderAspenRequests = function() {
   root.querySelectorAll('[data-approve]').forEach(function(btn) { btn.onclick = function() { approveAspen(btn.getAttribute('data-approve')); }; });
   root.querySelectorAll('[data-decline]').forEach(function(btn) { btn.onclick = function() { declineAspen(btn.getAttribute('data-decline')); }; });
   root.querySelectorAll('[data-send]').forEach(function(btn) { btn.onclick = function() { sendAspenMail(btn.getAttribute('data-send')); }; });
+  root.querySelectorAll('[data-delete]').forEach(function(btn) { btn.onclick = function() { deleteAspen(btn.getAttribute('data-delete')); }; });
+  root.querySelectorAll('[data-portal-reset]').forEach(function(btn) { btn.onclick = function() { sendPortalReset(btn.getAttribute('data-portal-reset')); }; });
   var toggle = document.getElementById('aspen-toggle');
   if (toggle) toggle.onclick = toggleAspenForm;
   var publish = document.getElementById('aspen-publish');
   if (publish) publish.onclick = publishAspenAddresses;
   var download = document.getElementById('aspen-download');
   if (download) download.onclick = downloadAddressFile;
-  var reset = document.getElementById('aspen-reset');
-  if (reset) reset.onclick = sendResidentReset;
   var setPass = document.getElementById('aspen-set-pass');
   if (setPass) setPass.onclick = setResidentPassword;
   loadCardPhotos(all.filter(visible));
@@ -146,6 +148,7 @@ function cardHtml(r) {
   if (needsEmail(r)) {
     actions += '<button class="btn btn-green" data-send="' + escapeHtml(r.id) + '" style="margin-top:10px;">Open completion email</button>';
   }
+  actions += '<button class="btn btn-outline" data-delete="' + escapeHtml(r.id) + '" style="margin-top:8px;color:var(--red);border-color:rgba(248,81,73,.45);">Delete</button>';
   var mail = '';
   if (filter === 'email' && needsEmail(r)) {
     var built = completionEmail(Object.assign({}, r, { completedOn: displayDate(r.completedAt) }));
@@ -184,8 +187,27 @@ function settingsHtml(config) {
     + (useEmulator()
       ? '<input class="inp" id="aspen-new-pass" type="text" placeholder="New shared password" style="margin-bottom:8px;"/>'
         + '<button class="btn btn-green" id="aspen-set-pass">Set password on the emulator</button>'
-      : '<button class="btn btn-green" id="aspen-reset">Email a password reset</button>'
-        + '<div style="font-size:12px;color:var(--text4);margin-top:8px;">To type a new password yourself, open Firebase Authentication, select that user, and reset the password. A direct change from this page needs a Cloud Function, which is not deployed.</div>')
+      : '<div style="font-size:12px;color:var(--text4);">Password resets are in Portal logins. This page never shows or sets a password.</div>')
+    + '</div>';
+}
+
+// emailVerified for another account is not available from the client SDK.
+function portalLoginsHtml() {
+  if (state.role !== 'manager') return '';
+  var rows = [
+    { key: 'resident', title: 'Resident form', email: ASPEN_RESIDENT_EMAIL },
+    { key: 'onsite', title: 'Onsite manager', email: ASPEN_ONSITE_EMAIL }
+  ];
+  return '<div class="card" id="aspen-portal-logins">'
+    + '<div style="font-weight:800;margin-bottom:4px;">Portal logins</div>'
+    + '<div style="font-size:12px;color:var(--text3);line-height:1.45;margin-bottom:8px;">Shared logins for the Aspen page. Reset emails are the only change made from here. Passwords are never shown.</div>'
+    + rows.map(function(row) {
+      return '<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--border);">'
+        + '<div style="min-width:0;"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--text3);">' + escapeHtml(row.title) + '</div>'
+        + '<div style="font-size:13px;font-weight:700;word-break:break-all;">' + escapeHtml(row.email) + '</div></div>'
+        + '<button type="button" class="btn btn-outline" data-portal-reset="' + row.key + '" style="width:auto;padding:8px 12px;font-size:12px;flex-shrink:0;">Send password reset</button>'
+        + '</div>';
+    }).join('')
     + '</div>';
 }
 
@@ -380,17 +402,74 @@ async function sendAspenMail(id) {
   }
 }
 
-async function sendResidentReset() {
+async function sendPortalReset(kind) {
+  if (state.role !== 'manager' || !window._managerSessionUnlocked) return;
+  var onsite = kind === 'onsite';
+  var email = onsite ? ASPEN_ONSITE_EMAIL : ASPEN_RESIDENT_EMAIL;
+  var inbox = onsite
+    ? "the HOA's onsite inbox at " + email
+    : 'the shared office inbox at ' + email;
+  if (!window.confirm('Send a password reset to ' + inbox + '?\n\nThe message goes only to that address. This page never shows the password.')) return;
   if (!window._fbAuth || !window._fbAuthMod || !window._fbAuthMod.sendPasswordResetEmail) {
     toast('Auth is not ready');
     return;
   }
   try {
-    await window._fbAuthMod.sendPasswordResetEmail(window._fbAuth, ASPEN_RESIDENT_EMAIL);
-    toast('Reset email sent to the shared inbox');
+    await window._fbAuthMod.sendPasswordResetEmail(window._fbAuth, email);
+    toast('Reset email sent to ' + email);
   } catch (e) {
     toast('Could not send the reset. Create that user in Authentication first.');
   }
+}
+
+function linkedAspenWorkOrder(req) {
+  var fromState = (state.workOrders || []).find(function(w) {
+    return w && String(w.id || '').indexOf('arwo_') === 0 && w.residentRequestId === req.id;
+  });
+  if (fromState) return fromState;
+  var id = String(req.workOrderId || '');
+  if (id.indexOf('arwo_') === 0) return { id: id };
+  return null;
+}
+
+async function deleteAspen(id) {
+  if (state.role !== 'manager' || !window._managerSessionUnlocked) return;
+  var req = requests().find(function(r) { return r.id === id; });
+  if (!req) return;
+  var where = String(req.addressLabel || 'this request');
+  if (!window.confirm('Delete the resident request for ' + where + '?\n\nThis permanently removes it, including its photos. It will disappear from the onsite dashboard.')) return;
+  var wo = linkedAspenWorkOrder(req);
+  var dropWo = false;
+  if (wo) {
+    dropWo = window.confirm('Also delete the linked work order ' + wo.id + '?\n\nChoose Cancel to keep that work order and delete only the resident request.');
+  }
+  var paths = (req.photoPaths || []).filter(function(p) { return typeof p === 'string' && p.indexOf('residentRequests/') === 0; }).slice(0, 4);
+  var photoFailed = false;
+  for (var i = 0; i < paths.length; i++) {
+    try { await sdk().deleteObject(sdk().ref(window._storage, paths[i])); }
+    catch (e) { photoFailed = true; }
+  }
+  try {
+    await sdk().deleteDoc(sdk().doc(db(), 'residentRequests', id));
+  } catch (e) {
+    toast('Could not delete that request. The owner delete rule may not be published.');
+    return;
+  }
+  var whenMs = requestTime(req.createdAt);
+  var when = whenMs ? new Date(whenMs) : null;
+  if (when && req.addressId && req.addrSlot) {
+    sdk().deleteDoc(sdk().doc(db(), 'residentPortalSlots', addrSlotId(when, req.addressId, req.addrSlot))).catch(function() {});
+  }
+  if (when && req.hourSlot) {
+    sdk().deleteDoc(sdk().doc(db(), 'residentPortalSlots', hourSlotId(when, req.hourSlot))).catch(function() {});
+  }
+  state.residentRequests = requests().filter(function(r) { return r.id !== id; });
+  if (dropWo && wo) {
+    state.workOrders = (state.workOrders || []).filter(function(w) { return w.id !== wo.id; });
+    try { gsDelete('workOrders', wo.id); } catch (e) {}
+  }
+  toast(photoFailed ? 'Request deleted. A photo could not be removed.' : 'Request deleted');
+  refreshAspenWorkOrders();
 }
 
 async function setResidentPassword() {

@@ -15,8 +15,8 @@ import {
   useEmulator, slotPlans, newRequestId, photoPath, validDescription, validResidentName,
   validEmail, hasMoney, escapeHtml, displayDate, requestType, streetLine, streetName,
   managerBuckets, managerStatus, countGroups, activityFeed, filterManagerRows, requestTime,
-  requestsByDay
-} from '../scripts/resident-portal-model.mjs?v=20261210wo';
+  requestsByDay, streetsWithCounts, matchCatalogAddresses
+} from '../scripts/resident-portal-model.mjs?v=20261210c';
 
 var emu = useEmulator();
 var app = initializeApp(firebaseWebConfig());
@@ -98,7 +98,7 @@ async function doSignIn() {
 }
 
 async function loadAddresses() {
-  var res = await fetch('addresses.json?v=20261210wo');
+  var res = await fetch('addresses.json?v=20261210c');
   var json = await res.json();
   if (json.propertyId) portalPropertyId = json.propertyId;
   addresses = (json.addresses || []).map(function(a) {
@@ -391,12 +391,21 @@ function columnSvg(days) {
 
 function streetBars(groups) {
   var max = groups.reduce(function(n, g) { return Math.max(n, g.count); }, 1);
-  if (!groups.length) return '<div style="color:#6d7c8d;font-size:13px;">No streets yet.</div>';
-  return groups.slice(0, 6).map(function(g, i) {
-    var width = Math.max(6, Math.round(100 * g.count / max));
-    return '<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;"><span>' + safeText(g.label) + '</span><b>' + g.count + '</b></div>'
+  if (!groups.length) return '<div style="color:#6d7c8d;font-size:13px;">No streets in the address list.</div>';
+  return groups.map(function(g, i) {
+    var width = g.count ? Math.max(8, Math.round(100 * g.count / max)) : 0;
+    var homes = g.homes ? ' <span style="color:#6d7c8d;font-weight:600;">' + g.homes + ' homes</span>' : '';
+    return '<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px;"><span>' + safeText(g.label) + homes + '</span><b>' + g.count + '</b></div>'
       + '<div style="height:8px;border-radius:99px;background:#1c2836;overflow:hidden;"><div style="height:8px;width:' + width + '%;border-radius:99px;background:' + CHART_COLORS[i % CHART_COLORS.length] + ';"></div></div></div>';
   }).join('');
+}
+
+function homeCard(a) {
+  var line = streetLine(a.fullAddress, a.label);
+  return '<button type="button" class="req-card" data-home="' + escapeHtml(line) + '">'
+    + '<div class="thumb"><i class="ti ti-home"></i></div>'
+    + '<div style="min-width:0;flex:1;"><div class="req-addr">' + safeText(line) + '</div>'
+    + '<div class="req-meta">No requests</div></div></button>';
 }
 
 async function renderManager() {
@@ -413,6 +422,7 @@ async function renderManager() {
   snap.forEach(function(d) { rows.push(Object.assign({ id: d.id }, d.data())); });
   rows.sort(function(a, b) { return requestTime(b.createdAt) - requestTime(a.createdAt); });
   window._aspenRows = rows;
+  try { if (!addresses.length) await loadAddresses(); } catch (e) {}
   paintManager();
 }
 
@@ -451,7 +461,7 @@ function paintManager() {
     declined: rows.filter(function(r) { return r.status === 'declined'; }).length
   };
   var shown = filterManagerRows(rows, ui, now);
-  var streets = countGroups(rows, function(r) { return streetName(r.addressLabel); });
+  var streets = streetsWithCounts(addresses, rows);
   var types = countGroups(rows, function(r) { return (requestType(r.requestType) || {}).label || 'Other'; });
   var feed = activityFeed(rows);
   var days = requestsByDay(rows, now, 14);
@@ -459,8 +469,21 @@ function paintManager() {
     return '<span><i class="swatch" style="background:' + CHART_COLORS[i % CHART_COLORS.length] + '"></i>' + safeText(g.label) + ' ' + g.count + '</span>';
   }).join('');
   var streetOpts = '<option value="all">All streets</option>' + streets.map(function(s) {
-    return '<option value="' + escapeHtml(s.label) + '"' + (ui.street === s.label ? ' selected' : '') + '>' + safeText(s.label) + '</option>';
+    var homes = s.homes ? ' · ' + s.homes + ' homes' : '';
+    return '<option value="' + escapeHtml(s.label) + '"' + (ui.street === s.label ? ' selected' : '') + '>' + safeText(s.label + homes) + '</option>';
   }).join('');
+  var qtext = String(ui.q || '').trim();
+  var seenHome = {};
+  shown.forEach(function(r) { seenHome[streetLine(r.addressLabel, '').toLowerCase()] = 1; });
+  var lookup = qtext.length >= 2 ? matchCatalogAddresses(addresses, qtext).filter(function(a) {
+    return !seenHome[streetLine(a.fullAddress, a.label).toLowerCase()];
+  }) : [];
+  var lookupShown = lookup.slice(0, 12);
+  var emptyCopy = 'No requests match these filters.';
+  if (!shown.length && ui.street && ui.street !== 'all') {
+    var picked = streets.filter(function(s) { return s.label === ui.street; })[0];
+    emptyCopy = 'No requests on ' + ui.street + (picked && picked.homes ? ' · ' + picked.homes + ' homes' : '') + '.';
+  }
   var typeOpts = '<option value="all">All types</option>' + REQUEST_TYPES.map(function(t) {
     return '<option value="' + t.id + '"' + (ui.type === t.id ? ' selected' : '') + '>' + escapeHtml(t.label) + '</option>';
   }).join('');
@@ -511,7 +534,10 @@ function paintManager() {
     + '<div class="toolbar">'
     + chip('all', 'All') + chip('pending', 'Pending') + chip('approved', 'Approved') + chip('completed', 'Completed') + chip('declined', 'Declined') + chip('estimates', 'Estimates')
     + '</div>'
-    + '<div class="req-grid" id="cards">' + (shown.map(requestCard).join('') || '<div class="panel" style="grid-column:1/-1;color:#6d7c8d;">No requests match these filters.</div>') + '</div>'
+    + '<div class="req-grid" id="cards">' + (shown.map(requestCard).join('') || '<div class="panel" style="grid-column:1/-1;color:#6d7c8d;">' + escapeHtml(emptyCopy) + '</div>')
+    + lookupShown.map(homeCard).join('')
+    + (lookup.length > lookupShown.length ? '<div class="panel" style="grid-column:1/-1;color:#8b9aab;font-size:13px;">Showing ' + lookupShown.length + ' of ' + lookup.length + ' homes. Add a house number to narrow the list.</div>' : '')
+    + '</div>'
     + '</section></div></main></div>'
     + detailHtml(rows)
   );
@@ -578,6 +604,13 @@ function wireManager() {
   document.querySelectorAll('[data-open]').forEach(function(btn) {
     btn.onclick = function() {
       ui.detail = btn.getAttribute('data-open');
+      paintManager();
+    };
+  });
+  document.querySelectorAll('[data-home]').forEach(function(btn) {
+    btn.onclick = function() {
+      ui.q = btn.getAttribute('data-home') || '';
+      ui.detail = '';
       paintManager();
     };
   });

@@ -111,7 +111,7 @@ const sdk = process.env.FIREBASE_SDK || '/tmp/aspen-fb/node_modules/firebase';
 const { initializeApp } = await import(pathToFileURL(sdk + '/app/dist/index.mjs').href);
 const { getAuth, connectAuthEmulator, signInWithEmailAndPassword, signInAnonymously, signOut } = await import(pathToFileURL(sdk + '/auth/dist/index.mjs').href);
 const {
-  getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, updateDoc,
+  getFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc,
   collection, writeBatch, serverTimestamp
 } = await import(pathToFileURL(sdk + '/firestore/dist/index.mjs').href);
 const model = await import('./resident-portal-model.mjs');
@@ -424,6 +424,23 @@ const onsiteJob = await storageCall('GET', onsite.token, 'photos/workOrders/wo_c
 check('onsite cannot read crew work-order photos', onsiteJob.status === 403);
 const ownerRead = await storageCall('GET', owner.token, photoPath);
 check('owner can read the resident photo', ownerRead.status === 200);
+
+const onsiteDelPhoto = await storageCall('DELETE', onsite.token, photoPath);
+check('onsite cannot delete a resident photo', onsiteDelPhoto.status === 403);
+const crewDelPhoto = await storageCall('DELETE', crew.token, photoPath);
+check('crew cannot delete a resident photo', crewDelPhoto.status === 403);
+const residentDelPhoto = await storageCall('DELETE', resident.token, photoPath);
+check('resident cannot delete a resident photo', residentDelPhoto.status === 403);
+const ownerDelPhoto = await storageCall('DELETE', owner.token, photoPath);
+check('owner can delete a resident photo (' + ownerDelPhoto.status + ')', ownerDelPhoto.status === 200 || ownerDelPhoto.status === 204);
+
+const doomed = await tryCreate(resident.db, resident.user.uid, addresses[4]);
+check('resident cannot delete a request', await denied(deleteDoc(doc(resident.db, 'residentRequests', doomed))));
+check('onsite cannot delete a request', await denied(deleteDoc(doc(onsite.db, 'residentRequests', doomed))));
+check('crew cannot delete a request', await denied(deleteDoc(doc(crew.db, 'residentRequests', doomed))));
+await deleteDoc(doc(owner.db, 'residentRequests', doomed));
+check('owner deleted the request', (await getDoc(doc(owner.db, 'residentRequests', doomed))).exists() === false);
+check('deleted request is gone for onsite', (await getDoc(doc(onsite.db, 'residentRequests', doomed))).exists() === false);
 
 await updateDoc(doc(owner.db, 'residentPortal', 'aspen'), { enabled: false, updatedAt: serverTimestamp() });
 const whileOff = await storageCall('POST', resident.token, model.photoPath(photoRequestId, '0') + '-2', jpeg, 'image/jpeg');
