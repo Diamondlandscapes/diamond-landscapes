@@ -5,8 +5,8 @@ import {
   ASPEN_RESIDENT_EMAIL, ASPEN_ONSITE_EMAIL, ASPEN_FROM_EMAIL, ASPEN_COMMUNITY,
   REQUEST_TYPES, findAspenProperty, flattenCommunityAddresses, crewWorkOrder,
   completionEmail, gmailComposeUrl, escapeHtml, displayDate, statusLabel,
-  requestType, hasMoney, useEmulator, newWorkOrderId
-} from './resident-portal-model.mjs';
+  requestType, hasMoney, useEmulator, newWorkOrderId, pendingResidentCount
+} from './resident-portal-model.mjs?v=20261210wo';
 
 var filter = 'pending';
 
@@ -14,6 +14,22 @@ function sdk() { return window._fbSDK; }
 function db() { return window._db; }
 
 function requests() { return state.residentRequests || []; }
+
+window.aspenCommunityName = ASPEN_COMMUNITY;
+window.aspenPendingCount = function() { return pendingResidentCount(requests()); };
+
+function ownerRoot() {
+  var panel = document.getElementById('wo-community-panel');
+  if (panel) {
+    var inside = panel.querySelector('[data-aspen-root]');
+    if (inside) return inside;
+  }
+  return document.getElementById('aspen-owner-root');
+}
+
+function aspenPanelOpen() {
+  return !!(document.getElementById('wo-community-panel') && document.querySelector('#wo-community-panel [data-aspen-root]'));
+}
 
 function safe(s) {
   if (hasMoney(s)) return '(removed)';
@@ -38,7 +54,7 @@ async function loadPortalConfig() {
     window._aspenPortalUnreadable = true;
     window._aspenPortalConfig = null;
   }
-  if (state.currentTab === 'aspenrequests') renderAspenRequests();
+  if (aspenPanelOpen() || state.currentTab === 'aspenrequests') renderAspenRequests();
 }
 
 window.renderAspenDashCard = function() {
@@ -59,10 +75,10 @@ window.renderAspenDashCard = function() {
 };
 
 window.renderAspenRequests = function() {
-  var root = document.getElementById('aspen-owner-root');
+  var root = ownerRoot();
   if (!root) return;
   if (window._aspenPortalUnreadable) {
-    root.innerHTML = '<div class="card" style="color:var(--text2);line-height:1.5;">Aspen Ridge requests are not readable yet. Publish the resident-portal rules, then open this tab again. Nothing else in the app is blocked.</div>';
+    root.innerHTML = '<div class="card" style="color:var(--text2);line-height:1.5;">Aspen Ridge requests are not readable yet. Publish the resident-portal rules, then open Aspen Ridge under Work Orders again. Nothing else in the app is blocked.</div>';
     return;
   }
   var all = requests().slice().sort(function(a, b) {
@@ -173,11 +189,14 @@ function settingsHtml(config) {
     + '</div>';
 }
 
+var photoGen = 0;
 function loadCardPhotos(rows) {
   if (!sdk() || !window._storage) return;
+  var gen = ++photoGen;
   rows.forEach(function(r) {
     (r.photoPaths || []).forEach(function(p) {
       sdk().getDownloadURL(sdk().ref(window._storage, p)).then(function(url) {
+        if (gen !== photoGen) return;
         var box = document.getElementById('aspen-ph-' + r.id);
         if (!box || hasMoney(url)) return;
         var img = document.createElement('img');
@@ -188,6 +207,15 @@ function loadCardPhotos(rows) {
       }).catch(function() {});
     });
   });
+}
+
+function refreshAspenWorkOrders() {
+  if (state.role === 'manager' && window._woCommunity === ASPEN_COMMUNITY && document.getElementById('wo-community-panel') && typeof openCommunityWO === 'function') {
+    openCommunityWO(ASPEN_COMMUNITY);
+    return;
+  }
+  renderAspenRequests();
+  if (state.currentTab === 'workorders' && typeof renderWorkOrders === 'function') renderWorkOrders();
 }
 
 async function writePortalConfig(extra) {
@@ -300,7 +328,10 @@ async function approveAspen(id) {
       workOrderId: wo.id,
       decidedAt: sdk().serverTimestamp()
     }, { merge: true });
+    req.status = 'approved';
+    req.workOrderId = wo.id;
     toast(req.kind === 'estimate' ? 'Estimate converted to a work order' : 'Approved. It is on the General Team for Friday.');
+    refreshAspenWorkOrders();
   } catch (e) {
     console.warn('Aspen approve failed', wo && wo.id, e && e.code, e && e.message);
     state.workOrders = state.workOrders.filter(function(w) { return w.id !== wo.id; });
@@ -318,7 +349,13 @@ async function declineAspen(id) {
       declineReason: reason.slice(0, 300),
       decidedAt: sdk().serverTimestamp()
     }, { merge: true });
+    var declined = requests().find(function(r) { return r.id === id; });
+    if (declined) {
+      declined.status = 'declined';
+      declined.declineReason = reason.slice(0, 300);
+    }
     toast('Declined');
+    refreshAspenWorkOrders();
   } catch (e) {
     toast('Could not decline that request.');
   }
@@ -335,7 +372,9 @@ async function sendAspenMail(id) {
       notifyStatus: 'sent',
       notifySentAt: sdk().serverTimestamp()
     }, { merge: true });
+    req.notifyStatus = 'sent';
     toast('Draft opened. Send it from ' + ASPEN_FROM_EMAIL + '.');
+    refreshAspenWorkOrders();
   } catch (e) {
     toast('Draft opened. Marking it sent failed.');
   }

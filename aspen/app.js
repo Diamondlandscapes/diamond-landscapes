@@ -16,7 +16,7 @@ import {
   validEmail, hasMoney, escapeHtml, displayDate, requestType, streetLine, streetName,
   managerBuckets, managerStatus, countGroups, activityFeed, filterManagerRows, requestTime,
   requestsByDay
-} from '../scripts/resident-portal-model.mjs';
+} from '../scripts/resident-portal-model.mjs?v=20261210wo';
 
 var emu = useEmulator();
 var app = initializeApp(firebaseWebConfig());
@@ -98,7 +98,7 @@ async function doSignIn() {
 }
 
 async function loadAddresses() {
-  var res = await fetch('addresses.json');
+  var res = await fetch('addresses.json?v=20261210wo');
   var json = await res.json();
   if (json.propertyId) portalPropertyId = json.propertyId;
   addresses = (json.addresses || []).map(function(a) {

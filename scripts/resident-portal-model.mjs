@@ -317,6 +317,25 @@ export function statusLabel(status) {
   return 'Pending';
 }
 
+// Pending homeowner requests, including estimates. Approved ones are work orders.
+export function pendingResidentCount(rows) {
+  var n = 0;
+  (rows || []).forEach(function(r) {
+    if (r && r.status === 'pending') n += 1;
+  });
+  return n;
+}
+
+// Community names from work orders, plus Aspen Ridge while requests are still pending.
+export function workOrderCommunities(names, pendingCount) {
+  var list = [];
+  (names || []).forEach(function(name) {
+    if (name && list.indexOf(name) === -1) list.push(name);
+  });
+  if (pendingCount > 0 && list.indexOf(ASPEN_COMMUNITY) === -1) list.push(ASPEN_COMMUNITY);
+  return list;
+}
+
 // Street line shown in the resident picker: "5554 Aspen Ridge Cir".
 export function streetLine(fullAddress, label) {
   var full = String(fullAddress || '').trim();

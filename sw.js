@@ -1,10 +1,11 @@
-// Diamond Landscapes Service Worker v2.0
-// Firebase-aware: never caches index.html or Firebase SDK URLs
-// New version activates immediately across all devices
+// Diamond Landscapes Service Worker
+// Firebase-aware: never caches HTML, the Aspen portal, or Firebase SDK URLs.
+// New version activates immediately and drops the previous cache.
 
-const CACHE_NAME = 'diamond-static-v4';
+const CACHE_NAME = 'diamond-static-v5';
 
-// URLs that should never be cached
+// URLs that should never be cached. Aspen pages and scripts are included so a
+// deploy is visible on the next load instead of a stale cache-first copy.
 const NEVER_CACHE = [
   'firebase',
   'gstatic.com/firebasejs',
@@ -15,6 +16,9 @@ const NEVER_CACHE = [
   'index.html',
   'sw.js',
   'bills-model.js',
+  '/aspen/',
+  'resident-portal-ui.js',
+  'resident-portal-model.mjs',
 ];
 
 self.addEventListener('install', function(event) {
@@ -44,15 +48,17 @@ self.addEventListener('fetch', function(event) {
   var req = event.request;
   var url = new URL(req.url);
 
-  // Never cache: navigation, index.html, Firebase SDK, Firebase APIs
+  // Network-first, and do not store: HTML navigations, the Aspen portal,
+  // the owner portal scripts, Firebase, and the worker itself.
   var shouldSkipCache = (
     req.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname.endsWith('/index.html') ||
     url.pathname.endsWith('/') ||
     url.pathname.endsWith('/sw.js') ||
+    url.pathname.indexOf('/aspen/') !== -1 ||
     NEVER_CACHE.some(function(pattern) {
-      return req.url.includes(pattern);
+      return req.url.indexOf(pattern) !== -1;
     })
   );
 
