@@ -1,0 +1,19 @@
+{
+  "propertyId": "prop_aspen",
+  "propertyName": "Aspen Ridge",
+  "note": "Test address list for the emulator preview. Go-live replaces this file with the flat list published from the Aspen Ridge property (95 addresses).",
+  "addresses": [
+    { "id": "ridge_100", "label": "100 Ridgeview Ln", "fullAddress": "100 Ridgeview Ln" },
+    { "id": "ridge_102", "label": "102 Ridgeview Ln", "fullAddress": "102 Ridgeview Ln" },
+    { "id": "ridge_104", "label": "104 Ridgeview Ln", "fullAddress": "104 Ridgeview Ln" },
+    { "id": "ridge_106", "label": "106 Ridgeview Ln", "fullAddress": "106 Ridgeview Ln" },
+    { "id": "ridge_108", "label": "108 Ridgeview Ln", "fullAddress": "108 Ridgeview Ln" },
+    { "id": "ridge_110", "label": "110 Ridgeview Ln", "fullAddress": "110 Ridgeview Ln" },
+    { "id": "cape_15", "label": "15 Cape Coral Ct", "fullAddress": "15 Cape Coral Ct" },
+    { "id": "cape_17", "label": "17 Cape Coral Ct", "fullAddress": "17 Cape Coral Ct" },
+    { "id": "cape_19", "label": "19 Cape Coral Ct", "fullAddress": "19 Cape Coral Ct" },
+    { "id": "palm_8", "label": "8 Palm Court", "fullAddress": "8 Palm Court" },
+    { "id": "palm_10", "label": "10 Palm Court", "fullAddress": "10 Palm Court" },
+    { "id": "palm_12", "label": "12 Palm Court", "fullAddress": "12 Palm Court" }
+  ]
+}

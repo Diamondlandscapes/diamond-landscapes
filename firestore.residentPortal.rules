@@ -1,0 +1,310 @@
+// FRAGMENT — paste this inside the existing
+//   match /databases/{database}/documents { ... }
+// block, next to the other matches. Do not deploy this file by itself.
+// It is not a complete ruleset. The live rules file is not in this
+// repository. The owner publishes rules separately. Do not deploy until
+// the owner approves, and do not deploy before the edit described below.
+//
+// Aspen Ridge resident requests. One shared password account creates
+// requests. It cannot read them back, and it cannot read any other
+// collection this fragment knows about. The onsite manager
+// (onsite@myaspenridge.com) can read residentRequests only. She cannot
+// read properties, work orders, rates, or other customers. isManager()
+// is the existing helper and is not redefined here.
+//
+// REQUIRED EDIT in the LIVE file before the resident account exists.
+// This fragment cannot override a broader allow. If any match still says
+//   allow read: if request.auth != null;
+// the shared resident password satisfies it and can read that data.
+// Change each operational condition in place to:
+//   allow read: if isCrewAuth() || isManager();
+// (and the same for the writes crew already make). Do this for properties,
+// routes, workOrders, flags, crew, inventory, equipment, attendance,
+// customerRequests, propEvents, wetChecks, treatments, propertyDirectory,
+// and any other Diamond Ops match that uses request.auth != null.
+// Do not change fitness. That match already requires a verified password
+// user and must stay that way. isCrewAuth() is defined below. Paste it once.
+//
+// Money checks here are a single cheap test for $ € £. The app also rejects
+// amounts like 125.00 and the words invoice, estimate, and quote next to a
+// number before it writes. Longer patterns are not repeated in these rules:
+// Firestore stops evaluating a ruleset past 1000 expressions.
+//
+// Assumed data model
+// residentPortal/aspen
+//   { enabled: bool, propertyId, communityName, residentEmail, updatedAt }
+// residentPortalAddresses/{addressId}
+//   { propertyId, addressId, fullAddress, label, active }
+// residentRequests/{id}
+//   Resident create once, status pending. No read, no list, no update, no delete.
+//   Owner: pending -> approved (with workOrderId) or declined.
+//   Crew (anonymous) or owner: approved -> completed, then one photo URL.
+//   Owner: notifyStatus none -> sent.
+// residentPortalSlots/{slotId}
+//   { requestId, kind: 'addr' | 'hour' }
+//   Same batch as the request. Two per address per UTC day. Four per UTC hour.
+
+function isCrewAuth() {
+  return request.auth != null
+    && request.auth.token.firebase.sign_in_provider == 'anonymous';
+}
+
+function isAspenResident() {
+  return request.auth != null
+    && request.auth.token.email_verified == true
+    && request.auth.token.firebase.sign_in_provider == 'password'
+    && request.auth.token.email == 'aspen.residents@yourdiamondlawn.com';
+}
+
+function isAspenOnsite() {
+  return request.auth != null
+    && request.auth.token.email_verified == true
+    && request.auth.token.firebase.sign_in_provider == 'password'
+    && request.auth.token.email == 'onsite@myaspenridge.com';
+}
+
+function aspenPad(n) {
+  return n < 10 ? '0' + string(n) : string(n);
+}
+
+function aspenDayKey() {
+  return string(request.time.year())
+    + aspenPad(request.time.month())
+    + aspenPad(request.time.day());
+}
+
+function aspenHourKey() {
+  return aspenDayKey() + aspenPad(request.time.hours());
+}
+
+function aspenPlain(s, lo, hi) {
+  return s is string && s.size() >= lo && s.size() <= hi && !s.matches('.*[$€£].*');
+}
+
+function aspenRequestIdOk(id) {
+  return id is string && id.matches('^ar_[a-z0-9]{8,20}$');
+}
+
+function aspenKeysOk() {
+  return request.resource.data.keys().hasOnly([
+    'propertyId', 'addressId', 'addressLabel', 'residentName', 'requestType', 'kind',
+    'description', 'notifyEmail', 'photoPaths', 'photoCount', 'status', 'createdAt',
+    'createdBy', 'addrSlot', 'hourSlot', 'workOrderId', 'decidedAt', 'declineReason',
+    'completedAt', 'completedPhoto', 'completedBy', 'notifyStatus', 'notifySentAt'
+  ]);
+}
+
+function aspenTextOk() {
+  let d = request.resource.data;
+  return aspenPlain(d.addressLabel, 1, 200)
+    && aspenPlain(d.residentName, 2, 80)
+    && aspenPlain(d.description, 8, 2000)
+    && !d.description.matches('.*[0-9]+\\.[0-9]{2}.*')
+    && aspenPlain(d.declineReason, 0, 300)
+    && aspenPlain(d.completedBy, 0, 80)
+    && d.notifyEmail is string && d.notifyEmail.size() <= 120
+    && (d.notifyEmail.size() == 0 || d.notifyEmail.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'));
+}
+
+function aspenTypeOk() {
+  let d = request.resource.data;
+  return d.requestType in ['weeds', 'trimming', 'irrigation', 'plants', 'other', 'estimate']
+    && ((d.requestType == 'estimate' && d.kind == 'estimate')
+      || (d.requestType != 'estimate' && d.kind == 'maintenance'))
+    && d.addrSlot in ['1', '2']
+    && d.hourSlot in ['1', '2', '3', '4']
+    && d.status in ['pending', 'approved', 'declined', 'completed']
+    && d.notifyStatus in ['none', 'sent'];
+}
+
+function aspenPhotoOk(id) {
+  let photos = request.resource.data.photoPaths;
+  let n = request.resource.data.photoCount;
+  return photos is list && photos.size() <= 4
+    && n is number && n == math.round(n) && photos.size() == math.round(n)
+    && (photos.size() < 1 || photos[0] == 'residentRequests/' + id + '/0.jpg')
+    && (photos.size() < 2 || photos[1] == 'residentRequests/' + id + '/1.jpg')
+    && (photos.size() < 3 || photos[2] == 'residentRequests/' + id + '/2.jpg')
+    && (photos.size() < 4 || photos[3] == 'residentRequests/' + id + '/3.jpg');
+}
+
+function aspenLinkedOk() {
+  let d = request.resource.data;
+  return d.propertyId is string && d.propertyId.size() <= 80
+    && d.propertyId == get(/databases/$(database)/documents/residentPortal/aspen).data.propertyId
+    && d.addressId is string && d.addressId.size() <= 80
+    && d.createdBy is string && d.createdBy.size() > 0 && d.createdBy.size() <= 128
+    && d.createdAt is timestamp
+    && d.workOrderId is string && d.workOrderId.size() <= 40
+    && d.completedPhoto is string && d.completedPhoto.size() <= 2000
+    && (d.completedAt == null || d.completedAt is timestamp)
+    && (d.decidedAt == null || d.decidedAt is timestamp)
+    && (d.notifySentAt == null || d.notifySentAt is timestamp);
+}
+
+function aspenCoreSame() {
+  let d = request.resource.data;
+  return d.propertyId == resource.data.propertyId
+    && d.addressId == resource.data.addressId
+    && d.addressLabel == resource.data.addressLabel
+    && d.residentName == resource.data.residentName
+    && d.requestType == resource.data.requestType
+    && d.kind == resource.data.kind
+    && d.description == resource.data.description
+    && d.notifyEmail == resource.data.notifyEmail
+    && d.photoPaths == resource.data.photoPaths
+    && d.photoCount == resource.data.photoCount
+    && d.createdAt == resource.data.createdAt
+    && d.createdBy == resource.data.createdBy
+    && d.addrSlot == resource.data.addrSlot
+    && d.hourSlot == resource.data.hourSlot;
+}
+
+function aspenResidentCreate(id) {
+  let d = request.resource.data;
+  let addr = get(/databases/$(database)/documents/residentPortalAddresses/$(d.addressId)).data;
+  return isAspenResident()
+    && aspenRequestIdOk(id)
+    && get(/databases/$(database)/documents/residentPortal/aspen).data.enabled == true
+    && d.status == 'pending'
+    && d.createdAt == request.time
+    && d.createdBy == request.auth.uid
+    && d.workOrderId == ''
+    && d.declineReason == ''
+    && d.completedPhoto == ''
+    && d.completedBy == ''
+    && d.completedAt == null
+    && d.decidedAt == null
+    && d.notifyStatus == 'none'
+    && d.notifySentAt == null
+    && exists(/databases/$(database)/documents/residentPortalAddresses/$(d.addressId))
+    && addr.active == true
+    && addr.fullAddress == d.addressLabel
+    && addr.propertyId == d.propertyId
+    && getAfter(/databases/$(database)/documents/residentPortalSlots/$( 'a_' + aspenDayKey() + '_' + d.addressId + '_' + d.addrSlot )).data.requestId == id
+    && getAfter(/databases/$(database)/documents/residentPortalSlots/$( 'h_' + aspenHourKey() + '_' + d.hourSlot )).data.requestId == id;
+}
+
+function aspenOwnerDecision() {
+  let d = request.resource.data;
+  let changed = d.diff(resource.data).affectedKeys();
+  return isManager()
+    && resource.data.status == 'pending'
+    && d.notifyStatus == resource.data.notifyStatus
+    && d.completedAt == resource.data.completedAt
+    && d.completedPhoto == resource.data.completedPhoto
+    && d.completedBy == resource.data.completedBy
+    && (
+      (d.status == 'approved'
+        && d.workOrderId.matches('^arwo_[a-z0-9]{4,22}$')
+        && d.declineReason == ''
+        && d.decidedAt == request.time
+        && changed.hasOnly(['status', 'workOrderId', 'decidedAt']))
+      || (d.status == 'declined'
+        && d.workOrderId == ''
+        && d.decidedAt == request.time
+        && changed.hasOnly(['status', 'declineReason', 'decidedAt']))
+    );
+}
+
+function aspenOpsComplete() {
+  let d = request.resource.data;
+  return (isCrewAuth() || isManager())
+    && resource.data.status == 'approved'
+    && resource.data.workOrderId.size() > 4
+    && d.status == 'completed'
+    && d.workOrderId == resource.data.workOrderId
+    && d.decidedAt == resource.data.decidedAt
+    && d.declineReason == resource.data.declineReason
+    && d.notifyStatus == resource.data.notifyStatus
+    && d.completedAt == request.time
+    && d.completedBy.size() > 0
+    && (d.completedPhoto == '' || d.completedPhoto.matches('^https://.*'))
+    && d.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt', 'completedPhoto', 'completedBy']);
+}
+
+function aspenPhotoFollowUp() {
+  let d = request.resource.data;
+  return (isCrewAuth() || isManager())
+    && resource.data.status == 'completed'
+    && d.status == 'completed'
+    && resource.data.completedPhoto == ''
+    && d.completedPhoto.matches('^https://.*')
+    && d.completedAt == resource.data.completedAt
+    && d.workOrderId == resource.data.workOrderId
+    && d.diff(resource.data).affectedKeys().hasOnly(['completedPhoto']);
+}
+
+function aspenNotifySent() {
+  let d = request.resource.data;
+  return isManager()
+    && resource.data.status == 'completed'
+    && resource.data.notifyEmail.size() > 0
+    && resource.data.notifyStatus == 'none'
+    && d.status == 'completed'
+    && d.notifyStatus == 'sent'
+    && d.notifySentAt == request.time
+    && d.diff(resource.data).affectedKeys().hasOnly(['notifyStatus', 'notifySentAt']);
+}
+
+function aspenPortalConfigOk() {
+  let d = request.resource.data;
+  return d.keys().hasOnly(['enabled', 'propertyId', 'communityName', 'residentEmail', 'updatedAt'])
+    && d.enabled is bool
+    && d.propertyId is string && d.propertyId.size() > 0 && d.propertyId.size() <= 80
+    && d.communityName == 'Aspen Ridge'
+    && d.residentEmail == 'aspen.residents@yourdiamondlawn.com'
+    && d.updatedAt == request.time;
+}
+
+function aspenAddressOk(addressId) {
+  let d = request.resource.data;
+  return addressId == d.addressId
+    && d.keys().hasOnly(['propertyId', 'addressId', 'fullAddress', 'label', 'active'])
+    && d.propertyId == get(/databases/$(database)/documents/residentPortal/aspen).data.propertyId
+    && aspenPlain(d.fullAddress, 1, 200)
+    && aspenPlain(d.label, 1, 200)
+    && d.active is bool;
+}
+
+match /residentPortal/{docId} {
+  allow read: if isManager() && docId == 'aspen';
+  allow create, update: if isManager() && docId == 'aspen' && aspenPortalConfigOk();
+  allow delete: if false;
+}
+
+match /residentPortalAddresses/{addressId} {
+  allow read: if isManager();
+  allow create, update: if isManager() && aspenAddressOk(addressId);
+  allow delete: if isManager();
+}
+
+match /residentRequests/{requestId} {
+  allow get, list: if isManager() || isAspenOnsite();
+  allow create: if aspenKeysOk() && aspenTextOk() && aspenTypeOk() && aspenPhotoOk(requestId)
+    && aspenLinkedOk() && aspenResidentCreate(requestId);
+  allow update: if aspenKeysOk() && aspenTextOk() && aspenTypeOk() && aspenPhotoOk(requestId)
+    && aspenLinkedOk() && aspenCoreSame()
+    && (aspenOwnerDecision() || aspenOpsComplete() || aspenPhotoFollowUp() || aspenNotifySent());
+  allow delete: if isManager();
+}
+
+match /residentPortalSlots/{slotId} {
+  allow read: if isManager();
+  allow create: if isAspenResident()
+    && request.resource.data.keys().hasOnly(['requestId', 'kind'])
+    && aspenRequestIdOk(request.resource.data.requestId)
+    && request.resource.data.kind in ['addr', 'hour']
+    && (
+      (request.resource.data.kind == 'addr'
+        && slotId == 'a_' + aspenDayKey() + '_'
+          + getAfter(/databases/$(database)/documents/residentRequests/$(request.resource.data.requestId)).data.addressId
+          + '_'
+          + getAfter(/databases/$(database)/documents/residentRequests/$(request.resource.data.requestId)).data.addrSlot)
+      || (request.resource.data.kind == 'hour'
+        && slotId == 'h_' + aspenHourKey() + '_'
+          + getAfter(/databases/$(database)/documents/residentRequests/$(request.resource.data.requestId)).data.hourSlot)
+    );
+  allow update: if false;
+  allow delete: if isManager();
+}
