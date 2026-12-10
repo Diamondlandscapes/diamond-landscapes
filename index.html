@@ -1024,6 +1024,14 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
         <div id="dash-rem-list"></div>
       </div>
 
+      <div class="card" id="dash-aspen-card" style="display:none;border:1px solid rgba(63,185,80,.35);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div class="sec-title" style="margin-bottom:0;">Aspen Ridge requests</div>
+          <button class="btn-sm" onclick="switchTab('aspenrequests')" style="background:rgba(63,185,80,.12);color:var(--green);border:1px solid rgba(63,185,80,.3);">Review →</button>
+        </div>
+        <div id="dash-aspen-alerts"></div>
+      </div>
+
       <div class="card" id="dash-creq-card" style="display:none;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <div class="sec-title" style="margin-bottom:0;">💬 New Customer Requests</div>
@@ -1387,6 +1395,13 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
       </div>
       <!-- Community list -->
       <div id="wo-community-list"></div>
+    </div>
+
+    <!-- ══════ ASPEN RIDGE RESIDENT REQUESTS — MANAGER ══════ -->
+    <div id="screen-aspenrequests" class="screen">
+      <div style="font-size:20px;font-weight:800;margin-bottom:6px;">Aspen Ridge</div>
+      <div style="font-size:13px;color:var(--text3);margin-bottom:14px;line-height:1.45;">Homeowner requests stay pending until you approve them. Approval creates a General Team work order for the Friday visit. Estimate requests stay on their own list until you convert one.</div>
+      <div id="aspen-owner-root"></div>
     </div>
 
     <!-- ══════ ATTENDANCE ══════ -->
@@ -1824,6 +1839,8 @@ let state = {
   workOrders: [],
   attendance: [],
   customerRequests: [],
+  residentRequests: [], // Aspen Ridge homeowner requests. Not cached. Crew never subscribes.
+  residentPortalAddresses: [],
   propEvents: [],
   receptionistCalls: [], // Ara calls. Manager memory only — stripped from the IndexedDB cache so crew phones never keep them.
   externalEvents: [], // iCloud (manager-only; populated lazily in manager calendar). App writes are done/doneAt and the movedTo/movedAt override — never the synced date.
@@ -1991,6 +2008,8 @@ function save() {
     slim.financeTransactions = [];
     slim.financeAccounts = [];
     slim.receptionistCalls = []; // never cache call transcripts/numbers on device
+    slim.residentRequests = []; // homeowner emails stay on the server, not in the device cache
+    slim.residentPortalAddresses = [];
     (slim.properties || []).forEach(function(p) {
       if (!p) return;
       delete p.budgetHoursPerVisit;
@@ -2043,6 +2062,10 @@ function toast(msg='✓ Saved') {
 
 // ─── TABS ─────────────────────────────────────────────────────────────────
 function switchTab(tab) {
+  // Aspen requests include homeowner emails. Crew never get this tab.
+  if (tab === 'aspenrequests' && state.role !== 'manager') {
+    tab = state.role === 'field' ? 'field' : 'dashboard';
+  }
   // Calls is manager-only. A crew session that reaches this tab is sent home.
   if (tab === 'calls' && state.role !== 'manager') {
     tab = state.role === 'field' ? 'field' : 'dashboard';
@@ -2099,7 +2122,7 @@ function switchTab(tab) {
     equipment: renderEquipment, reports: renderReports,
     schedule: renderSchedule, 'crew-week': renderCrewWeek, field: renderFieldView,
     workorders: renderWorkOrders, 'wo-crew': renderCrewWorkOrders, attendance: renderAttendance,
-    customerrequests: renderCustomerRequests, calls: renderReceptionistCalls, calendar: renderCalendar,
+    customerrequests: renderCustomerRequests, aspenrequests: window.renderAspenRequests, calls: renderReceptionistCalls, calendar: renderCalendar,
     jobcost: renderJobCost, bills: renderBills };
   renders[tab]?.();
 }
@@ -2221,6 +2244,7 @@ async function managerEmailLogin() {
     if (typeof _ensureCrewPrivateListener === 'function') _ensureCrewPrivateListener();
     if (typeof _ensureJobCostListener === 'function') _ensureJobCostListener();
     if (typeof _ensureBillsListener === 'function') _ensureBillsListener();
+    if (typeof _ensureResidentPortalListener === 'function') _ensureResidentPortalListener();
   } catch (e) {
     console.warn('Manager email sign-in failed:', e && e.message);
     if (errEl) errEl.textContent = '✕ Sign-in failed — check email/password.';
@@ -2320,6 +2344,7 @@ function applyRole(r) {
     <button class="nb" onclick="switchTab('schedule')" data-tab="schedule"><span class="ni"><i class="ti ti-calendar-week"></i></span><span class="nl">Schedule</span></button>
     <button class="nb" onclick="switchTab('workorders')" data-tab="workorders"><span class="ni"><i class="ti ti-clipboard-list"></i></span><span class="nl">Work Orders</span></button>
     <button class="nb" onclick="switchTab('customerrequests')" data-tab="customerrequests"><span class="ni"><i class="ti ti-message-circle-2"></i></span><span class="nl">Customer Requests</span><span class="n-count" id="nav-creq-count"></span></button>
+    <button class="nb" onclick="switchTab('aspenrequests')" data-tab="aspenrequests"><span class="ni"><i class="ti ti-home-plus"></i></span><span class="nl">Aspen Ridge</span></button>
     <button class="nb" onclick="switchTab('calls')" data-tab="calls"><span class="ni"><i class="ti ti-phone-incoming"></i></span><span class="nl">Calls</span><span class="n-badge" id="nav-calls-count" style="display:none;"></span></button>
     <button class="nb" onclick="switchTab('calendar')" data-tab="calendar"><span class="ni"><i class="ti ti-calendar"></i></span><span class="nl">Calendar</span></button>
     <div class="nav-group-label" style="margin-top:10px;">Data</div>
@@ -2418,6 +2443,7 @@ const tdEl = document.getElementById('topbar-date'); if(tdEl) tdEl.textContent =
   }
 
   try { renderDashReminders(); } catch(e) { console.warn('reminders render failed', e); }
+  try { if (window.renderAspenDashCard) renderAspenDashCard(); } catch(e) {}
   // New customer request alerts
   var creqCard = document.getElementById('dash-creq-card');
   if (creqCard) {
@@ -10084,7 +10110,7 @@ function buildDueWOsHTML(crewId) {
     if (w.status === 'completed' || w.status === 'placeholder') return false;
     if (!w.dueDate) return false;
     // Match by crew ID OR crew name (in case WO was assigned by name)
-    var assignedToMe = w.assignedTo === crewId || (crew && w.assignedTo === crew.name);
+    var assignedToMe = w.assignedTo === crewId || (crew && w.assignedTo === crew.name) || w.assignedTo === '__team__';
     if (!assignedToMe) return false;
     return new Date(w.dueDate + 'T00:00:00') <= today;
   });
@@ -11795,6 +11821,12 @@ function signOut() {
   window._crewWOVillage = '';
   window._crewWOType = '';
   if (typeof _syncPropertyDirectoryAccess === 'function') _syncPropertyDirectoryAccess();
+  try {
+    if (_listeners['residentRequests']) { _listeners['residentRequests'](); delete _listeners['residentRequests']; }
+    if (_listeners['residentPortalAddresses']) { _listeners['residentPortalAddresses'](); delete _listeners['residentPortalAddresses']; }
+  } catch (eAspen) {}
+  state.residentRequests = [];
+  state.residentPortalAddresses = [];
   save();
   // show login screen again
   const screen = document.getElementById('login-screen');
@@ -11884,6 +11916,7 @@ function _renderActiveTab() {
     schedule:   renderSchedule,
     calendar:   renderCalendar, // so externalEvents snapshots re-render the checklist from doc.done
     calls:      renderReceptionistCalls,
+    aspenrequests: window.renderAspenRequests,
     jobcost:    renderJobCost,
     bills:      renderBills,
   };
@@ -12401,6 +12434,12 @@ function _listenCollection(name) {
       console.warn('Firestore listener error [' + name + ']:', err.message);
       // Rules for this collection may not be published yet. Don't take the
       // rest of the app offline, and don't surface a raw permission error.
+      if (name === 'residentRequests' || name === 'residentPortalAddresses') {
+        window._aspenPortalUnreadable = true;
+        if (!Array.isArray(state[name])) state[name] = [];
+        try { if (state.currentTab === 'aspenrequests' && window.renderAspenRequests) renderAspenRequests(); } catch (eAspen) {}
+        return;
+      }
       if (name === 'receptionistCalls') {
         window._callsUnreadable = true;
         if (!Array.isArray(state.receptionistCalls)) state.receptionistCalls = [];
@@ -12498,6 +12537,22 @@ function gsLoad() {
         messagingSenderId: "795500111307",
         appId:             "1:795500111307:web:39379296ce4d91a509824e"
       };
+      var useEmu = false;
+      try {
+        if (/[?&]emulator=1(?:&|$)/.test(location.search || '')) {
+          sessionStorage.setItem('dl_emulator', '1');
+          useEmu = true;
+        } else if (sessionStorage.getItem('dl_emulator') === '1') useEmu = true;
+      } catch (eEmu) {}
+      if (useEmu) {
+        firebaseConfig = {
+          apiKey: 'demo-aspen',
+          authDomain: 'localhost',
+          projectId: 'demo-aspen',
+          storageBucket: 'demo-aspen.appspot.com',
+          appId: 'demo-aspen'
+        };
+      }
 
       var fbApp;
       try { fbApp = appMod.getApp(); }
@@ -12505,7 +12560,13 @@ function gsLoad() {
 
       _db      = fsMod.getFirestore(fbApp);
       _storage = stMod.getStorage(fbApp);
+      window._db = _db;
+      window._storage = _storage;
       _fbReady = true;
+      if (useEmu) {
+        fsMod.connectFirestoreEmulator(_db, '127.0.0.1', 8080);
+        stMod.connectStorageEmulator(_storage, '127.0.0.1', 9199);
+      }
 
       // Expose SDK helpers globally so all functions below can reach them
       window._fbSDK = {
@@ -12522,6 +12583,7 @@ function gsLoad() {
         uploadString:   stMod.uploadString,
         getDownloadURL: stMod.getDownloadURL,
         deleteObject:   stMod.deleteObject,
+        serverTimestamp: fsMod.serverTimestamp,
       };
 
       // Sign in anonymously — gives Firebase Auth a valid token so
@@ -12536,6 +12598,10 @@ function gsLoad() {
       // is not written to disk.
       var fbAuth = authMod.getAuth(fbApp);
       window._fbAuth = fbAuth; window._fbAuthMod = authMod;
+      if (useEmu) {
+        authMod.connectAuthEmulator(fbAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+        console.log('Firebase: emulator mode (demo-aspen). Not the live project.');
+      }
       window._managerSessionUnlocked = false;
       var _initialAuth = new Promise(function(resolve) {
         var _firstAuth = true;
@@ -13433,6 +13499,7 @@ const MANAGER_MENU = [
   { tab:'schedule',  icon:'📅', label:'Schedule' },
   { tab:'workorders', icon:'📋', label:'Work Orders' },
   { tab:'customerrequests', icon:'💬', label:'Customer Requests' },
+  { tab:'aspenrequests', icon:'🏡', label:'Aspen Ridge' },
   { tab:'calls', icon:'📞', label:'Calls' },
   { tab:'calendar', icon:'🗓️', label:'Calendar' },
   { tab:'attendance',  icon:'📅', label:'Attendance' },
@@ -13475,7 +13542,7 @@ function buildDrawerItems(menuItems, activeTab) {
   const iconMap = {
     'dashboard':  'ti-layout-dashboard', 'routes':     'ti-route',
     'schedule':   'ti-calendar-week',    'workorders': 'ti-clipboard-list',
-    'customerrequests': 'ti-message-circle-2', 'calls': 'ti-phone-incoming', 'calendar': 'ti-calendar',
+    'customerrequests': 'ti-message-circle-2', 'aspenrequests': 'ti-home-plus', 'calls': 'ti-phone-incoming', 'calendar': 'ti-calendar',
     'properties': 'ti-home',             'propmap':    'ti-map-pin',
     'crew':       'ti-users',
     'inventory':  'ti-package',          'equipment':  'ti-tool',
@@ -13505,7 +13572,7 @@ function buildDrawerItems(menuItems, activeTab) {
     // so the mobile drawer and desktop nav look consistent, not like two different apps.
     var groups = [
       { label: 'Overview',  tabs: ['dashboard','bills'] },
-      { label: 'Operations',tabs: ['routes','schedule','workorders','customerrequests','calls','calendar'] },
+      { label: 'Operations',tabs: ['routes','schedule','workorders','customerrequests','aspenrequests','calls','calendar'] },
       { label: 'Data',      tabs: ['properties','propmap','crew','inventory','equipment'] },
       { label: 'Reporting', tabs: ['reports','jobcost','attendance'] },
     ];
@@ -19829,6 +19896,7 @@ function commitWOPhoto(wo, compressed) {
     function(url) {
       if (_woPhotoGen[wo.id] !== gen) return;
       wo.completedPhoto = url;
+      if (window.markAspenRequestPhoto) window.markAspenRequestPhoto(wo, url);
       try {
         var ph2 = JSON.parse(localStorage.getItem('dlphotos') || '{}');
         ph2[wo.id] = url;
@@ -20014,6 +20082,7 @@ function quickCompleteWO(woId) {
   window._woQuickPhotoData = '';
   wo.status = 'completed';
   wo.completedBy = 'Manager';
+  if (window.markAspenRequestCompleted) window.markAspenRequestCompleted(wo);
   if (notes) wo.completedNotes = notes;
   if (!wo.completedOn)   wo.completedOn   = new Date().toLocaleDateString('en-US');
   if (!wo.dateCompleted) wo.dateCompleted = new Date().toLocaleDateString('en-US');
@@ -20753,6 +20822,7 @@ function openCrewWODetail(woId) {
           (detailLabel ? '<div style="font-size:12px;color:var(--text2);margin-top:4px;">' + detailLabel + '</div>' : '') +
         '</div>' +
       '</div>' +
+      (window.residentRequestPhotoHtml ? window.residentRequestPhotoHtml(wo) : '') +
 
       // Status badge
       (isCompleted ?
@@ -21549,6 +21619,7 @@ function submitCrewWOComplete(woId, photoData, selectedParts) {
     wo.status='completed';
     wo.completedOn=new Date().toLocaleDateString('en-US');
     wo.completedBy=crew?crew.name:(state.role==='manager'?'Manager':'Crew');
+    if (window.markAspenRequestCompleted) window.markAspenRequestCompleted(wo);
     wo.completedNotes=notes;
     wo.dateCompleted=new Date().toLocaleDateString('en-US');
     wo.partsUsed=selectedParts.map(function(p){
@@ -21610,7 +21681,9 @@ function submitCrewWOComplete(woId, photoData, selectedParts) {
           if (_woPhotoGen[wo.id] !== gen) return;
           wo.completedPhoto=storageUrl;
           try{var ph=JSON.parse(localStorage.getItem('dlphotos')||'{}');ph[wo.id]=storageUrl;localStorage.setItem('dlphotos',JSON.stringify(ph));}catch(e){}
-          save(); gsSave('workOrders',wo); toast('✓ Photo uploaded — visible on all devices');
+          save(); gsSave('workOrders',wo);
+          if (window.markAspenRequestPhoto) window.markAspenRequestPhoto(wo, storageUrl);
+          toast('✓ Photo uploaded — visible on all devices');
         },
         function(err){
           console.warn('WO photo upload failed:',err);
@@ -23092,12 +23165,14 @@ var todayDay = new Date().toLocaleDateString('en-US',{weekday:'long'});
 if (window.DAYS_OF_WEEK) state.routeDay = window.DAYS_OF_WEEK.includes(todayDay) ? todayDay : 'Monday';
 renderDashboard();
 </script>
+<script type="module" src="scripts/resident-portal-ui.js"></script>
 
 <script>
 // ── Register Service Worker ───────────────────────────────────────────────
 if ('serviceWorker' in navigator) {
   var isPreview = location.hostname.includes('claude') ||
                   location.hostname === 'localhost' ||
+                  location.hostname === '127.0.0.1' ||
                   location.protocol === 'file:';
   if (!isPreview) {
     window.addEventListener('load', function() {

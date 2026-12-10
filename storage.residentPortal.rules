@@ -1,0 +1,65 @@
+// FRAGMENT — paste this inside the existing
+//   match /b/{bucket}/o { ... }
+// block of the LIVE Cloud Storage rules. Do not deploy this file by itself.
+// It is not a complete ruleset. Deploying it alone REPLACES every Storage
+// rule and can lock Diamond Ops out of photos/ or open those files up.
+// The live Storage rules are not in this repository. Do not deploy until
+// the owner approves.
+//
+// Resident photos for one Aspen Ridge request:
+//   residentRequests/{requestId}/{0-3}.jpg
+// The Firestore request must already list that exact path, and the portal
+// switch must be on. The shared resident account can create the file and
+// cannot read it back. The owner and the onsite manager can read it.
+// Crew do not read this path. The owner copies a download URL onto the
+// work order, which already lives under photos/workOrders/.
+//
+// REQUIRED EDIT in the LIVE Storage file, same reason as Firestore.
+// If photos/{allPaths=**} allows any request.auth != null, the resident
+// password can read every job photo. Change that condition in place to
+//   allow read: if isCrewAuth() || isManager();
+// and keep the writes crew already use. isCrewAuth() is in the Firestore
+// fragment. Storage rules need their own copy of the helpers below.
+// Do not change the fitness/{uid}/ match.
+
+function isCrewAuth() {
+  return request.auth != null
+    && request.auth.token.firebase.sign_in_provider == 'anonymous';
+}
+
+function isManagerStorage() {
+  return isManager();
+}
+
+function isAspenResident() {
+  return request.auth != null
+    && request.auth.token.email_verified == true
+    && request.auth.token.firebase.sign_in_provider == 'password'
+    && request.auth.token.email == 'contact+aspen@yourdiamondlawn.com';
+}
+
+function isAspenOnsite() {
+  return request.auth != null
+    && request.auth.token.email_verified == true
+    && request.auth.token.firebase.sign_in_provider == 'password'
+    && request.auth.token.email == 'onsite@myaspenridge.com';
+}
+
+function aspenPhotoListed(requestId, fileName) {
+  return firestore.exists(/databases/(default)/documents/residentPortal/aspen)
+    && firestore.get(/databases/(default)/documents/residentPortal/aspen).data.enabled == true
+    && firestore.exists(/databases/(default)/documents/residentRequests/$(requestId))
+    && firestore.get(/databases/(default)/documents/residentRequests/$(requestId)).data.photoPaths
+      .hasAny(['residentRequests/' + requestId + '/' + fileName]);
+}
+
+match /residentRequests/{requestId}/{fileName} {
+  allow read: if isManagerStorage() || isAspenOnsite();
+  allow create: if isAspenResident()
+    && requestId.matches('^ar_[a-z0-9]{8,20}$')
+    && fileName.matches('^[0-3]\\.jpg$')
+    && request.resource.size < 2 * 1024 * 1024
+    && request.resource.contentType == 'image/jpeg'
+    && aspenPhotoListed(requestId, fileName);
+  allow update, delete: if isManagerStorage();
+}

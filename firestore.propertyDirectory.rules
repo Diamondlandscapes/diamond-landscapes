@@ -19,6 +19,12 @@
 // phone. The per-employee toggle is enforced in the app. This match makes
 // the readable document safe even if any signed-in client queries it.
 //
+// When the Aspen resident password account is created, change the read
+// below from request.auth != null to isCrewAuth() || isManager().
+// Otherwise that shared login can list every customer name and address.
+// See docs/aspen-resident-portal.md. Do not make that edit until
+// isCrewAuth() is pasted from firestore.residentPortal.rules.
+//
 // isManager() is the existing helper (verified manager email). The app
 // overwrites the doc (no merge) and deletes it when a property is
 // archived or removed.
