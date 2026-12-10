@@ -53,7 +53,7 @@ function isAspenResident() {
   return request.auth != null
     && request.auth.token.email_verified == true
     && request.auth.token.firebase.sign_in_provider == 'password'
-    && request.auth.token.email == 'aspen.residents@yourdiamondlawn.com';
+    && request.auth.token.email == 'contact+aspen@yourdiamondlawn.com';
 }
 
 function isAspenOnsite() {
@@ -253,7 +253,7 @@ function aspenPortalConfigOk() {
     && d.enabled is bool
     && d.propertyId is string && d.propertyId.size() > 0 && d.propertyId.size() <= 80
     && d.communityName == 'Aspen Ridge'
-    && d.residentEmail == 'aspen.residents@yourdiamondlawn.com'
+    && d.residentEmail == 'contact+aspen@yourdiamondlawn.com'
     && d.updatedAt == request.time;
 }
 

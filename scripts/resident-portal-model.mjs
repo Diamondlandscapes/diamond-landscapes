@@ -1,7 +1,7 @@
 // Aspen Ridge resident requests. Pure helpers shared by the portal, the
 // owner screen, and the tests. No Firebase imports.
 
-export var ASPEN_RESIDENT_EMAIL = 'aspen.residents@yourdiamondlawn.com';
+export var ASPEN_RESIDENT_EMAIL = 'contact+aspen@yourdiamondlawn.com';
 export var ASPEN_ONSITE_EMAIL = 'onsite@myaspenridge.com';
 export var ASPEN_FROM_EMAIL = 'contact@yourdiamondlawn.com';
 export var ASPEN_COMMUNITY = 'Aspen Ridge';

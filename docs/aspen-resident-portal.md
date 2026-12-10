@@ -4,7 +4,7 @@ This is a test build. It does not deploy rules, create Auth users, or write the 
 
 ## What homeowners and the office get
 
-- One shared login, `aspen.residents@yourdiamondlawn.com`, opens only a request form at `aspen/`. A resident cannot list or read anyone's submission.
+- One shared login, `contact+aspen@yourdiamondlawn.com`, opens only a request form at `aspen/`. A resident cannot list or read anyone's submission.
 - The address must be one of the addresses published from the single Aspen Ridge property. The form's picker is the static file `aspen/addresses.json`. The security check is the Firestore catalog, which the resident cannot read.
 - Request types: weeds, trimming/pruning, irrigation, plants/mulch, other, and Request an estimate. Photos are optional, compressed in the browser, and stored at `residentRequests/{id}/{0-3}.jpg`. An email for a completion note is optional.
 - Abuse limits for the shared password: 2 requests per address per UTC day, and 4 requests per UTC hour for the whole community. The form can be switched off.
@@ -27,7 +27,7 @@ The script prints the local URLs. Passwords below exist only inside the emulator
 | Who | Email | Password |
 | --- | --- | --- |
 | Owner (manager app) | owner@yourdiamondlawn.com | Aspen-owner-test-1 |
-| Residents | aspen.residents@yourdiamondlawn.com | Aspen-resident-test-1 |
+| Residents | contact+aspen@yourdiamondlawn.com | Aspen-resident-test-1 |
 | Onsite manager | onsite@myaspenridge.com | Aspen-onsite-test-1 |
 
 - Resident form: `http://127.0.0.1:4173/aspen/index.html?emulator=1`
@@ -53,7 +53,7 @@ Do this only after you have read the rules and tried the emulator. Do not deploy
 4. In the live Storage rules, paste `storage.residentPortal.rules` inside `match /b/{bucket}/o`. Give Storage its own copy of `isCrewAuth()`, `isAspenResident()`, and `isAspenOnsite()` (they are in that file). Change `photos/` so a password user who is not the manager cannot read job photos. Leave `fitness/{uid}/` as it is.
 5. Publish both rulesets. Confirm in the rules playground, signed in as each role: resident create-only, onsite read of `residentRequests` only, crew still reading a work order, manager still reading `propertyPrivate`.
 6. In Authentication, create two email/password users and verify both emails:
-   - `aspen.residents@yourdiamondlawn.com` — the shared homeowner login. The inbox must be one the office controls, because password resets go there. Choose the password and give it to homeowners yourself (a printed card or the office phone). Do not put the password in the website.
+   - `contact+aspen@yourdiamondlawn.com` — the shared homeowner login. Plus-addressing delivers it to the contact@ inbox, which the office controls, so password resets go there. Choose the password and give it to homeowners yourself (a printed card or the office phone). Do not put the password in the website.
    - `onsite@myaspenridge.com` — the onsite manager. She chooses her own password.
 7. Sign into the manager app. Open Aspen Ridge, turn the form on, and publish addresses from the Aspen Ridge property. That writes the catalog the rules check. Download `addresses.json`, replace `aspen/addresses.json`, and deploy this branch to GitHub Pages so the picker shows the real 95 addresses. Until that file is deployed, the form still offers the test list and the rules will reject any address that was not published.
 8. Tell homeowners the page is `https://diamondlandscapes.github.io/diamond-landscapes/aspen/` and the shared login. Tell the onsite manager to use the same page with her own email.
@@ -69,7 +69,7 @@ Completion mail is a draft, not a send. The queue is the Completion emails list.
 
 ## Decisions still open
 
-- Confirm the shared login email. The rules and the page both use `aspen.residents@yourdiamondlawn.com`. Changing it means editing both, then publishing rules again.
+- Shared login email decided at go-live (12/10): `contact+aspen@yourdiamondlawn.com`. Plus-addressing delivers to the contact@ inbox, so verification and password-reset mail lands with the office. The rules and the page both use it. Changing it means editing both, then publishing rules again.
 - Confirm the onsite address `onsite@myaspenridge.com`.
 - The limits are 2 per address per UTC day and 4 per hour for everyone on the shared login. Say if those should be higher before a Friday.
 - The onsite dashboard shows the optional completion email address. It does not show prices. Say if that email should be hidden from her too.
