@@ -1796,8 +1796,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   </div>
 
 <script src="scripts/bills-model.js"></script>
-<script src="scripts/projects-model.js?v=20261211a"></script>
-<script src="scripts/projects-ui.js?v=20261211a"></script>
+<script src="scripts/projects-model.js?v=20261211b"></script>
+<script src="scripts/projects-ui.js?v=20261211b"></script>
 <script>
 // ─── DATA ────────────────────────────────────────────────────────────────
 const SERVICES = ['Mow & Edge','Blow & Clean','Mulch Refresh','Rock Refresh','Irrigation Check','Fertilize','Trim Shrubs','Weed Control','Aeration','Leaf Removal'];
@@ -1813,7 +1813,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-11-v83'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-11-v84'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -1957,7 +1957,7 @@ async function load() {
   if (!Array.isArray(state.projectSections)) state.projectSections = [];
   state.projects.forEach(function(p) {
     if (!p) return;
-    ['contractAmount','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
+    ['contractAmount','materialsCost','otherCost','laborCost','laborCovered','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
   });
   state.finance = [];
   state.bills = [];
@@ -2026,7 +2026,7 @@ function save() {
     if (Array.isArray(slim.projects)) {
       slim.projects.forEach(function(p) {
         if (!p) return;
-        ['contractAmount','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
+        ['contractAmount','materialsCost','otherCost','laborCost','laborCovered','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
       });
     }
     slim.finance = [];
@@ -12448,7 +12448,7 @@ function _listenCollection(name) {
       }
       if (name === 'projects') {
         state.projects = (state.projects || []).filter(Boolean).map(function(p) {
-          ['contractAmount','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
+          ['contractAmount','materialsCost','otherCost','laborCost','laborCovered','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
           return p;
         });
         window._projectsUnreadable = false;
@@ -12899,7 +12899,7 @@ function gsSave(table, record, _attempt) {
   if (table === 'crew' || table === 'routes' || table === 'attendance') delete toSave.dailyRate; // PAY SPLIT: pay is crewPrivate-only
   if (table === 'projects' || table === 'projectSections') {
     delete toSave.id;
-    ['contractAmount','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete toSave[k]; });
+    ['contractAmount','materialsCost','otherCost','laborCost','laborCovered','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete toSave[k]; });
   }
   if (table === 'projectPrivate') delete toSave.id;
   if (toSave.completedPhoto && toSave.completedPhoto.startsWith('data:')) toSave.completedPhoto = '';
@@ -18190,8 +18190,12 @@ function startProjectsFixture() {
       { name: 'Irrigation', description: '' },
       { name: 'Front bed', description: '' }
     ],
-    contractAmount: '1250',
-    privateNotes: 'TEST office note. Not for the crew.',
+    contractAmount: '4800',
+    materialsCost: '900',
+    otherCost: '150',
+    laborCost: '600',
+    laborCovered: true,
+    privateNotes: 'TEST office note. Labor is already paid on the service day.',
     createdBy: 'TEST Manager',
     now: when
   });
@@ -18209,7 +18213,11 @@ function startProjectsFixture() {
       { id: 'u2', fullAddress: '102 Example Lane', label: '102' },
       { id: 'u3', fullAddress: '104 Example Lane', label: '104' }
     ],
-    contractAmount: '',
+    contractAmount: '8700',
+    materialsCost: '3200',
+    otherCost: '400',
+    laborCost: '2100',
+    laborCovered: false,
     createdBy: 'TEST Manager',
     now: when
   });
@@ -18234,6 +18242,7 @@ function startProjectsFixture() {
   state.projectSections = batch.sections.concat(jay.sections);
   window._projectPrivateById = {};
   window._projectPrivateById[jay.project.id] = jay.privateDoc;
+  window._projectPrivateById[batch.project.id] = batch.privateDoc;
   var asCrew = false;
   try { asCrew = /(?:\?|&)as=crew(?:&|$)/.test(location.search || ''); } catch (eAs) {}
   if (asCrew) {
@@ -18242,6 +18251,7 @@ function startProjectsFixture() {
   } else {
     try { dismissLoginScreen('manager'); } catch (e2) { console.warn(e2); }
     window._projectPrivateById[jay.project.id] = jay.privateDoc;
+    window._projectPrivateById[batch.project.id] = batch.privateDoc;
   }
   window._dlFixtureReady = true;
   setTimeout(function () { switchTab('projects'); }, 400);

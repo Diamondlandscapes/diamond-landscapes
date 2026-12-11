@@ -31,7 +31,12 @@
       '#pj-overlay{position:fixed;inset:0;z-index:340;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px calc(24px + var(--safe-bottom));}',
       '.pj-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px;}',
       '.pj-muted{font-size:12px;color:var(--text3);line-height:1.4;}',
-      '.pj-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;}'
+      '.pj-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;}',
+      '.pj-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;}',
+      '@media (min-width:900px){.pj-stats{grid-template-columns:repeat(3,1fr);}}',
+      '.pj-stat{margin-bottom:0;padding:12px;}',
+      '.pj-money{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;}',
+      '@media (max-width:380px){.pj-money{grid-template-columns:1fr 1fr;}}'
     ].join('');
     document.head.appendChild(el);
   }
@@ -165,6 +170,10 @@
     });
     if (!record || record.contractAmount === undefined) {
       delete copy.contractAmount;
+      delete copy.materialsCost;
+      delete copy.otherCost;
+      delete copy.laborCost;
+      delete copy.laborCovered;
       delete copy.notes;
       delete copy.price;
       delete copy.amount;
@@ -179,12 +188,31 @@
   }
 
   function privatePayload(doc) {
+    var fin = P().readPrivate(doc);
     return {
-      contractAmount: doc.contractAmount == null ? null : doc.contractAmount,
-      notes: doc.notes || '',
+      contractAmount: fin.contractAmount,
+      materialsCost: fin.materialsCost,
+      otherCost: fin.otherCost,
+      laborCost: fin.laborCost,
+      laborCovered: fin.laborCovered === true,
+      notes: fin.notes || '',
       updatedAt: doc.updatedAt || new Date().toISOString(),
       updatedBy: doc.updatedBy || 'Manager'
     };
+  }
+
+  function moneyText(n) {
+    if (state.role !== 'manager') return '';
+    if (n == null || n === '') return '—';
+    var neg = n < 0;
+    var abs = Math.abs(Number(n));
+    var body = abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return (neg ? '-$' : '$') + body;
+  }
+
+  function marginText(ratio) {
+    if (state.role !== 'manager' || ratio == null || !isFinite(ratio)) return '—';
+    return Math.round(ratio * 100) + '%';
   }
 
   function queueCreate(project, sections) {
@@ -302,8 +330,10 @@
     var today = todayISO();
     var manager = state.role === 'manager';
     var filter = window._pjFilter || (manager ? 'open' : 'todo');
+    var month = manager ? (window._pjMonth || '') : '';
     var rows = (state.projects || []).slice().filter(function (p) {
       if (!p || P().hasMoney(p.name) || P().hasMoney(p.description)) return false;
+      if (month && String(p.date || '').slice(0, 7) !== month) return false;
       var prog = progressOf(p);
       if (filter === 'done') return prog.complete;
       if (filter === 'open' || filter === 'todo') return !prog.complete;
@@ -328,9 +358,13 @@
       + '<div style="font-size:20px;font-weight:800;">' + (manager ? 'Projects' : tSafe('Projects')) + '</div>'
       + (manager ? '<button class="btn-sm" onclick="openProjectCreate()" style="background:rgba(74,222,128,.15);color:var(--green);border:1px solid rgba(74,222,128,.3);min-height:40px;">+ New project</button>' : '')
       + '</div>';
-    html += '<div class="pills" style="margin-bottom:12px;">' + pills.map(function (pair) {
+    html += '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">'
+      + '<div class="pills" style="margin:0;">' + pills.map(function (pair) {
       return '<button class="pill' + (filter === pair[0] ? ' active' : '') + '" onclick="setProjectFilter(\'' + pair[0] + '\')">' + esc(pair[1]) + '</button>';
-    }).join('') + '</div>';
+    }).join('') + '</div>'
+      + (manager ? monthSelect(month) : '')
+      + '</div>';
+    if (manager) html += managerDashboard(rows, today);
     if (!rows.length) {
       html += '<div class="card" style="text-align:center;color:var(--text4);font-size:14px;padding:22px 14px;">'
         + (manager
@@ -340,23 +374,123 @@
       return html;
     }
     html += rows.map(function (p) {
-      var prog = progressOf(p);
-      var where = showCrewText(p.propertyName || p.addressLabel);
-      return '<button class="card pj-card" onclick="openProject(\'' + esc(p.id) + '\')">'
-        + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
-        + '<div style="font-weight:800;font-size:16px;line-height:1.25;">' + showCrewText(p.name) + '</div>'
-        + '<div style="font-size:12px;font-weight:800;color:' + (prog.complete ? 'var(--green)' : 'var(--text2)') + ';white-space:nowrap;">' + esc(progLabel(prog, p)) + '</div>'
-        + '</div>'
-        + '<div class="pj-muted" style="margin-top:4px;">' + esc(formatDay(p.date) || p.date || '') + (where ? ' · ' + where : '') + '</div>'
-        + (manager ? '' : '')
-        + bar(prog)
-        + '</button>';
+      return manager ? managerProjectCard(p) : crewProjectCard(p);
     }).join('');
     return html;
   }
 
+  function crewProjectCard(p) {
+    var prog = progressOf(p);
+    var where = showCrewText(p.propertyName || p.addressLabel);
+    return '<button class="card pj-card" onclick="openProject(\'' + esc(p.id) + '\')">'
+      + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
+      + '<div style="font-weight:800;font-size:16px;line-height:1.25;">' + showCrewText(p.name) + '</div>'
+      + '<div style="font-size:12px;font-weight:800;color:' + (prog.complete ? 'var(--green)' : 'var(--text2)') + ';white-space:nowrap;">' + esc(progLabel(prog, p)) + '</div>'
+      + '</div>'
+      + '<div class="pj-muted" style="margin-top:4px;">' + esc(formatDay(p.date) || p.date || '') + (where ? ' · ' + where : '') + '</div>'
+      + bar(prog)
+      + '</button>';
+  }
+
+  function managerProjectCard(p) {
+    var prog = progressOf(p);
+    var fin = P().financeOf((window._projectPrivateById || {})[p.id]);
+    var where = showCrewText(p.propertyName || p.addressLabel);
+    var profitColor = fin.profit == null ? 'var(--text2)' : (fin.profit < 0 ? 'var(--red)' : 'var(--green)');
+    return '<button class="card pj-card" onclick="openProject(\'' + esc(p.id) + '\')">'
+      + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
+      + '<div style="font-weight:800;font-size:16px;line-height:1.25;">' + showCrewText(p.name) + '</div>'
+      + '<div style="font-size:12px;font-weight:800;color:' + (prog.complete ? 'var(--green)' : 'var(--text3)') + ';white-space:nowrap;">' + (prog.complete ? 'Done' : 'Open') + '</div>'
+      + '</div>'
+      + '<div class="pj-muted" style="margin-top:4px;">' + esc(formatDay(p.date) || '') + (where ? ' · ' + where : '') + ' · ' + esc(progLabel(prog, p)) + '</div>'
+      + bar(prog)
+      + '<div class="pj-money">'
+      + moneyCell('Contract', moneyText(fin.contractAmount))
+      + moneyCell('Materials', moneyText(fin.materialsCost))
+      + moneyCell('Other', moneyText(fin.otherCost))
+      + moneyCell('Labor', fin.laborCovered ? 'Covered' : moneyText(fin.laborCost))
+      + moneyCell('Profit', '<span style="color:' + profitColor + ';">' + moneyText(fin.profit) + '</span>')
+      + moneyCell('Margin', marginText(fin.margin))
+      + '</div></button>';
+  }
+
+  function moneyCell(label, value) {
+    return '<div><div class="pj-muted" style="font-size:10px;letter-spacing:.4px;text-transform:uppercase;">' + label + '</div><div style="font-weight:800;font-size:14px;margin-top:2px;">' + value + '</div></div>';
+  }
+
+  function managerDashboard(rows, today) {
+    var week = P().weekBounds(today);
+    var summary = P().summarizeProjects(rows.map(function (p) {
+      return { date: p.date, progress: progressOf(p), private: (window._projectPrivateById || {})[p.id] };
+    }), week);
+    var profitColor = summary.profit == null ? 'var(--text)' : (summary.profit < 0 ? 'var(--red)' : 'var(--green)');
+    var html = '<div class="pj-stats">'
+      + statCard('Contract', moneyText(summary.contract), 'Entered amounts')
+      + statCard('Costs', moneyText(summary.costs), 'Materials, other, labor')
+      + statCard('Profit', '<span style="color:' + profitColor + ';">' + moneyText(summary.profit) + '</span>', marginText(summary.margin) + ' margin')
+      + statCard('Active', String(summary.active), 'Not finished')
+      + statCard('Completed', summary.sectionsDone + '/' + summary.sectionsTotal, 'Homes and sections')
+      + statCard('Due this week', String(summary.dueThisWeek), formatDay(week.start) + ' – ' + formatDay(week.end))
+      + '</div>';
+    html += profitChart(rows);
+    return html;
+  }
+
+  function statCard(label, value, sub) {
+    return '<div class="card pj-stat"><div class="pj-muted" style="font-size:10px;font-weight:800;letter-spacing:.6px;">' + label.toUpperCase() + '</div>'
+      + '<div style="font-size:22px;font-weight:800;margin-top:4px;line-height:1.1;">' + value + '</div>'
+      + '<div class="pj-muted" style="margin-top:4px;">' + sub + '</div></div>';
+  }
+
+  function profitChart(rows) {
+    var items = rows.map(function (p) {
+      var fin = P().financeOf((window._projectPrivateById || {})[p.id]);
+      return { name: p.name, profit: fin.profit };
+    }).filter(function (item) { return item.profit != null; });
+    if (!items.length) return '';
+    var max = 0;
+    items.forEach(function (item) { max = Math.max(max, Math.abs(item.profit)); });
+    if (!max) max = 1;
+    return '<div class="card" style="margin-bottom:12px;">'
+      + '<div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--text3);margin-bottom:10px;">PROFIT BY PROJECT</div>'
+      + items.map(function (item) {
+        var width = Math.max(6, Math.round(Math.abs(item.profit) / max * 100));
+        var color = item.profit < 0 ? 'var(--red)' : 'var(--green)';
+        return '<div style="margin-bottom:10px;">'
+          + '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px;"><span style="font-weight:700;">' + showCrewText(item.name) + '</span><span style="font-weight:800;color:' + color + ';">' + moneyText(item.profit) + '</span></div>'
+          + '<div class="pj-bar"><div style="width:' + width + '%;background:' + color + ';"></div></div>'
+          + '</div>';
+      }).join('')
+      + '</div>';
+  }
+
+  function monthSelect(selected) {
+    var seen = {};
+    (state.projects || []).forEach(function (p) {
+      var key = String(p && p.date || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(key)) seen[key] = 1;
+    });
+    var keys = Object.keys(seen).sort().reverse();
+    var now = todayISO().slice(0, 7);
+    if (keys.indexOf(now) < 0) keys.unshift(now);
+    return '<select class="inp" style="width:auto;min-height:36px;margin:0;" onchange="setProjectMonth(this.value)" aria-label="Month">'
+      + '<option value=""' + (selected ? '' : ' selected') + '>All months</option>'
+      + keys.map(function (key) {
+        var label = formatDay(key + '-01').replace(/^\w+, /, '') || key;
+        var parts = key.split('-');
+        var named = new Date(+parts[0], +parts[1] - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        return '<option value="' + key + '"' + (selected === key ? ' selected' : '') + '>' + esc(named || label) + '</option>';
+      }).join('')
+      + '</select>';
+  }
+
   window.setProjectFilter = function (name) {
     window._pjFilter = name;
+    renderProjects();
+  };
+
+  window.setProjectMonth = function (value) {
+    window._pjMonth = value || '';
     renderProjects();
   };
 
@@ -926,41 +1060,85 @@
     done.then(function () { paintSection(id); });
   };
 
+  function amountField(id, label, hint, value) {
+    var shown = value == null || value === '' ? '' : String(value);
+    return '<label class="pj-muted" for="' + id + '">' + label + '</label>'
+      + (hint ? '<div class="pj-muted" style="font-size:11px;">' + hint + '</div>' : '')
+      + '<input class="inp" id="' + id + '" inputmode="decimal" placeholder="Optional" value="' + esc(shown) + '" style="margin:4px 0 8px;" oninput="previewProjectProfit()">';
+  }
+
   function officeCard(project) {
     if (state.role !== 'manager') return '';
-    var doc = (window._projectPrivateById || {})[project.id] || {};
-    var amount = doc.contractAmount == null || doc.contractAmount === '' ? '' : String(doc.contractAmount);
-    var warn = window._projectPrivateUnreadable ? '<div class="pj-muted" style="color:var(--yellow);margin-bottom:8px;">Office notes are not readable yet. Publish the project rules, then save again.</div>' : '';
+    var fin = P().readPrivate((window._projectPrivateById || {})[project.id]);
+    var view = P().financeOf(fin);
+    var warn = window._projectPrivateUnreadable ? '<div class="pj-muted" style="color:var(--yellow);margin-bottom:8px;">Office numbers are not readable yet. Publish the updated project rules, then save again.</div>' : '';
+    var profitColor = view.profit == null ? 'var(--text)' : (view.profit < 0 ? 'var(--red)' : 'var(--green)');
     return '<div class="card" style="margin-top:12px;border:1px solid rgba(250,204,21,.28);">'
       + '<div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--yellow);margin-bottom:6px;">OFFICE ONLY · CREW CANNOT SEE THIS</div>'
       + warn
-      + '<label class="pj-muted" for="pj-amt">Contract amount</label>'
-      + '<input class="inp" id="pj-amt" inputmode="decimal" placeholder="Optional" value="' + esc(amount) + '" style="margin:4px 0 8px;">'
+      + amountField('pj-amt', 'Contract amount', '', fin.contractAmount)
+      + amountField('pj-mat', 'Materials cost', '', fin.materialsCost)
+      + amountField('pj-other', 'Other costs', 'Rentals, delivery, dump fees', fin.otherCost)
+      + amountField('pj-labor', 'Labor cost', '', fin.laborCost)
+      + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 10px;"><input id="pj-labor-covered" type="checkbox"' + (fin.laborCovered ? ' checked' : '') + ' onchange="previewProjectProfit()" style="margin-top:2px;">'
+      + '<span>Labor already covered by the regular service day. Profit will not subtract labor.</span></label>'
       + '<label class="pj-muted" for="pj-notes">Office notes</label>'
-      + '<textarea class="inp" id="pj-notes" style="min-height:72px;margin:4px 0 8px;">' + esc(doc.notes || '') + '</textarea>'
-      + '<button class="btn btn-outline" style="min-height:44px;" onclick="saveProjectOffice(\'' + esc(project.id) + '\')">Save office notes</button>'
+      + '<textarea class="inp" id="pj-notes" style="min-height:72px;margin:4px 0 8px;">' + esc(fin.notes || '') + '</textarea>'
+      + '<div id="pj-profit-preview" style="font-size:16px;font-weight:800;margin-bottom:10px;color:' + profitColor + ';">Profit ' + moneyText(view.profit) + ' · ' + marginText(view.margin) + '</div>'
+      + '<button class="btn btn-outline" style="min-height:44px;" onclick="saveProjectOffice(\'' + esc(project.id) + '\')">Save financials</button>'
       + '</div>';
+  }
+
+  window.previewProjectProfit = function () {
+    if (state.role !== 'manager') return;
+    var el = document.getElementById('pj-profit-preview');
+    if (!el || !P()) return;
+    var fin = readOfficeForm();
+    if (!fin.ok) { el.textContent = fin.error; el.style.color = 'var(--red)'; return; }
+    var view = P().financeOf(fin.doc);
+    el.style.color = view.profit == null ? 'var(--text)' : (view.profit < 0 ? 'var(--red)' : 'var(--green)');
+    el.textContent = 'Profit ' + moneyText(view.profit) + ' · ' + marginText(view.margin);
+  };
+
+  function readOfficeForm() {
+    var amount = P().parseAmount((document.getElementById('pj-amt') || {}).value);
+    var materials = P().parseAmount((document.getElementById('pj-mat') || {}).value);
+    var other = P().parseAmount((document.getElementById('pj-other') || {}).value);
+    var labor = P().parseAmount((document.getElementById('pj-labor') || {}).value);
+    if (!amount.ok) return { ok: false, error: amount.error };
+    if (!materials.ok) return { ok: false, error: materials.error };
+    if (!other.ok) return { ok: false, error: other.error };
+    if (!labor.ok) return { ok: false, error: labor.error };
+    var notes = ((document.getElementById('pj-notes') || {}).value || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+    var covered = !!((document.getElementById('pj-labor-covered') || {}).checked);
+    return {
+      ok: true,
+      doc: {
+        contractAmount: amount.amount,
+        materialsCost: materials.amount,
+        otherCost: other.amount,
+        laborCost: labor.amount,
+        laborCovered: covered,
+        notes: notes
+      }
+    };
   }
 
   window.saveProjectOffice = function (id) {
     if (state.role !== 'manager') return;
-    var amount = P().parseAmount(document.getElementById('pj-amt') && document.getElementById('pj-amt').value);
-    if (!amount.ok) { toast(amount.error); return; }
-    var notes = (document.getElementById('pj-notes') && document.getElementById('pj-notes').value) || '';
-    notes = notes.replace(/\s+/g, ' ').trim().slice(0, 2000);
-    var doc = {
-      id: id,
-      contractAmount: amount.amount,
-      notes: notes,
-      updatedAt: new Date().toISOString(),
-      updatedBy: who()
-    };
+    var fin = readOfficeForm();
+    if (!fin.ok) { toast(fin.error); return; }
+    var doc = fin.doc;
+    doc.id = id;
+    doc.updatedAt = new Date().toISOString();
+    doc.updatedBy = who();
     window._projectPrivateById[id] = doc;
     var done = writeDoc('projectPrivate', doc);
     Promise.resolve(done).then(function () {
-      toast('Office notes saved');
+      toast('Financials saved');
+      if (window._pjScreen && window._pjScreen.type === 'project') paintProject(id);
     }).catch(function () {
-      toast('Office notes stayed on this phone only. Publish the rules, then save again.');
+      toast('Financials stayed on this phone only. Publish the updated rules, then save again.');
     });
   };
 
@@ -1003,6 +1181,10 @@
       + '<div class="card" style="border:1px solid rgba(250,204,21,.28);margin-bottom:12px;">'
       + '<div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--yellow);margin-bottom:6px;">OFFICE ONLY · NOT SHOWN TO CREW</div>'
       + '<label class="pj-muted">Contract amount</label><input class="inp" id="pj-amt" inputmode="decimal" placeholder="Optional" style="margin:4px 0 8px;">'
+      + '<label class="pj-muted">Materials cost</label><input class="inp" id="pj-mat" inputmode="decimal" placeholder="Optional" style="margin:4px 0 8px;">'
+      + '<label class="pj-muted">Other costs</label><div class="pj-muted" style="font-size:11px;">Rentals, delivery, dump fees</div><input class="inp" id="pj-other" inputmode="decimal" placeholder="Optional" style="margin:4px 0 8px;">'
+      + '<label class="pj-muted">Labor cost</label><input class="inp" id="pj-labor" inputmode="decimal" placeholder="Optional" style="margin:4px 0 8px;">'
+      + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 8px;"><input id="pj-labor-covered" type="checkbox" style="margin-top:2px;"><span>Labor already covered by the regular service day</span></label>'
       + '<label class="pj-muted">Office notes</label><textarea class="inp" id="pj-notes" style="min-height:64px;margin:4px 0 0;"></textarea>'
       + '</div>'
       + '<button class="btn btn-green" style="width:100%;min-height:52px;" onclick="saveNewProject()">Create project</button>';
@@ -1173,6 +1355,10 @@
       addresses: prop ? communityAddresses(prop) : [],
       createdBy: who(),
       contractAmount: (document.getElementById('pj-amt') || {}).value,
+      materialsCost: (document.getElementById('pj-mat') || {}).value,
+      otherCost: (document.getElementById('pj-other') || {}).value,
+      laborCost: (document.getElementById('pj-labor') || {}).value,
+      laborCovered: !!((document.getElementById('pj-labor-covered') || {}).checked),
       privateNotes: (document.getElementById('pj-notes') || {}).value
     });
     if (!built.ok) { toast(built.errors[0].message); return; }

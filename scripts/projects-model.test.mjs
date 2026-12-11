@@ -146,6 +146,43 @@ test('a section cannot be completed until it has a before and an after', functio
   assert.equal(P.appendPhoto(section, 'before', { url: 'https://x/$', path: 'p', at: '2026-12-12T14:00:00.000Z', by: 'Alex' }).ok, false);
 });
 
+test('profit ignores labor when the service day already paid the crew', function () {
+  const covered = P.financeOf({
+    contractAmount: 4800,
+    materialsCost: 900,
+    otherCost: 150,
+    laborCost: 600,
+    laborCovered: true
+  });
+  assert.equal(covered.profit, 3750);
+  assert.equal(covered.laborCounted, 0);
+  assert.equal(Math.round(covered.margin * 100), 78);
+  const counted = P.financeOf({
+    contractAmount: 8700,
+    materialsCost: 3200,
+    otherCost: 400,
+    laborCost: 2100,
+    laborCovered: false
+  });
+  assert.equal(counted.profit, 3000);
+  assert.equal(counted.costs, 5700);
+  const week = P.weekBounds('2026-12-11');
+  assert.equal(week.start <= '2026-12-12' && week.end >= '2026-12-12', true);
+  const summary = P.summarizeProjects([
+    { date: '2026-12-12', progress: { done: 1, total: 6, complete: false }, private: { contractAmount: 4800, materialsCost: 900, otherCost: 150, laborCost: 600, laborCovered: true } },
+    { date: '2026-12-12', progress: { done: 1, total: 3, complete: false }, private: { contractAmount: 8700, materialsCost: 3200, otherCost: 400, laborCost: 2100, laborCovered: false } }
+  ], week);
+  assert.equal(summary.contract, 13500);
+  assert.equal(summary.profit, 6750);
+  assert.equal(summary.active, 2);
+  assert.equal(summary.sectionsDone, 2);
+  assert.equal(summary.sectionsTotal, 9);
+  assert.equal(summary.dueThisWeek, 2);
+  const empty = P.financeOf({});
+  assert.equal(empty.profit, null);
+  assert.equal(empty.contractAmount, null);
+});
+
 test('rules fragments are not deployable on their own', function () {
   const firestore = fs.readFileSync(path.join(root, 'firestore.projects.rules'), 'utf8');
   const storage = fs.readFileSync(path.join(root, 'storage.projects.rules'), 'utf8');

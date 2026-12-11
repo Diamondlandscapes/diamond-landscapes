@@ -167,6 +167,12 @@
     if (hasMoney(createdBy)) errors.push({ field: 'createdBy', message: 'The author name has a price in it.' });
     var amount = parseAmount(input.contractAmount);
     if (!amount.ok) errors.push({ field: 'contractAmount', message: amount.error });
+    var materials = parseAmount(input.materialsCost);
+    if (!materials.ok) errors.push({ field: 'materialsCost', message: materials.error });
+    var other = parseAmount(input.otherCost);
+    if (!other.ok) errors.push({ field: 'otherCost', message: other.error });
+    var labor = parseAmount(input.laborCost);
+    if (!labor.ok) errors.push({ field: 'laborCost', message: labor.error });
     var notes = String(input.privateNotes == null ? '' : input.privateNotes).replace(/\s+/g, ' ').trim().slice(0, 2000);
 
     var now = input.now || new Date().toISOString();
@@ -243,6 +249,10 @@
     var privateDoc = {
       id: projectId,
       contractAmount: amount.amount,
+      materialsCost: materials.amount,
+      otherCost: other.amount,
+      laborCost: labor.amount,
+      laborCovered: input.laborCovered === true,
       notes: notes,
       updatedAt: now,
       updatedBy: createdBy
@@ -345,11 +355,117 @@
     return (sections || []).filter(function (s) { return s && s.projectId === projectId; });
   }
 
+  function round2(n) {
+    return Math.round(Number(n) * 100) / 100;
+  }
+
+  function numOrNull(value) {
+    if (value == null || value === '') return null;
+    var n = Number(value);
+    if (!isFinite(n)) return null;
+    return round2(n);
+  }
+
+  function readPrivate(doc) {
+    doc = doc || {};
+    return {
+      contractAmount: numOrNull(doc.contractAmount),
+      materialsCost: numOrNull(doc.materialsCost),
+      otherCost: numOrNull(doc.otherCost),
+      laborCost: numOrNull(doc.laborCost),
+      laborCovered: doc.laborCovered === true,
+      notes: String(doc.notes || ''),
+      updatedAt: doc.updatedAt || '',
+      updatedBy: doc.updatedBy || ''
+    };
+  }
+
+  // Labor on a normal service day is already paid, so it does not reduce profit.
+  function laborCounted(p) {
+    if (!p || p.laborCovered) return 0;
+    return p.laborCost == null ? 0 : p.laborCost;
+  }
+
+  function financeOf(doc) {
+    var p = readPrivate(doc);
+    var costs = round2((p.materialsCost || 0) + (p.otherCost || 0) + laborCounted(p));
+    var profit = p.contractAmount == null ? null : round2(p.contractAmount - costs);
+    var margin = profit == null || !p.contractAmount ? null : profit / p.contractAmount;
+    return {
+      contractAmount: p.contractAmount,
+      materialsCost: p.materialsCost,
+      otherCost: p.otherCost,
+      laborCost: p.laborCost,
+      laborCovered: p.laborCovered,
+      laborCounted: laborCounted(p),
+      costs: costs,
+      profit: profit,
+      margin: margin,
+      notes: p.notes
+    };
+  }
+
+  function weekBounds(iso) {
+    var parts = String(iso || '').split('-');
+    if (parts.length !== 3) return { start: '', end: '' };
+    var d = new Date(+parts[0], +parts[1] - 1, +parts[2]);
+    if (isNaN(d.getTime())) return { start: '', end: '' };
+    var day = d.getDay();
+    var mondayOffset = day === 0 ? -6 : 1 - day;
+    var start = new Date(d.getFullYear(), d.getMonth(), d.getDate() + mondayOffset);
+    var end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    function isoOf(dt) {
+      var m = dt.getMonth() + 1;
+      var dayNum = dt.getDate();
+      return dt.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (dayNum < 10 ? '0' : '') + dayNum;
+    }
+    return { start: isoOf(start), end: isoOf(end) };
+  }
+
+  function summarizeProjects(items, week) {
+    var contract = 0;
+    var costs = 0;
+    var profit = 0;
+    var anyContract = false;
+    var active = 0;
+    var sectionsDone = 0;
+    var sectionsTotal = 0;
+    var dueThisWeek = 0;
+    (items || []).forEach(function (item) {
+      var fin = financeOf(item && item.private);
+      var prog = (item && item.progress) || { done: 0, total: 0, complete: false };
+      if (!prog.complete) active++;
+      sectionsDone += prog.done || 0;
+      sectionsTotal += prog.total || 0;
+      var date = item && item.date;
+      if (week && date && date >= week.start && date <= week.end) dueThisWeek++;
+      if (fin.contractAmount != null) {
+        anyContract = true;
+        contract += fin.contractAmount;
+        profit += fin.profit;
+        costs += fin.costs;
+      }
+    });
+    contract = round2(contract);
+    costs = round2(costs);
+    profit = round2(profit);
+    return {
+      contract: anyContract ? contract : null,
+      costs: anyContract ? costs : null,
+      profit: anyContract ? profit : null,
+      margin: anyContract && contract > 0 ? profit / contract : null,
+      active: active,
+      sectionsDone: sectionsDone,
+      sectionsTotal: sectionsTotal,
+      dueThisWeek: dueThisWeek
+    };
+  }
+
   function stripCrewUnsafe(project) {
     if (!project) return project;
     var copy = {};
     Object.keys(project).forEach(function (k) { copy[k] = project[k]; });
-    ['contractAmount', 'notes', 'price', 'amount', 'rate', 'monthlyRate', 'invoice', 'estimate', 'invoiceNumber', 'privateNotes'].forEach(function (k) {
+    ['contractAmount', 'materialsCost', 'otherCost', 'laborCost', 'laborCovered', 'notes', 'price', 'amount', 'rate', 'monthlyRate', 'invoice', 'estimate', 'invoiceNumber', 'privateNotes'].forEach(function (k) {
       delete copy[k];
     });
     return copy;
@@ -400,7 +516,11 @@
     groupStops: groupStops,
     sectionsFor: sectionsFor,
     stripCrewUnsafe: stripCrewUnsafe,
-    moneyInCrewFields: moneyInCrewFields
+    moneyInCrewFields: moneyInCrewFields,
+    readPrivate: readPrivate,
+    financeOf: financeOf,
+    weekBounds: weekBounds,
+    summarizeProjects: summarizeProjects
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
