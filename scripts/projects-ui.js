@@ -76,6 +76,9 @@
     var s = P().cleanText(value, 2000);
     if (!s) return '';
     if (P().hasMoney(s)) return '';
+    // Same word-map as stop notes and work-order descriptions. tf() stays
+    // English for the manager, so the dashboard is not translated.
+    if (typeof tf === 'function') s = tf(s);
     return esc(s);
   }
 
@@ -138,10 +141,10 @@
   }
 
   function progLabel(prog, project) {
-    if (!prog.total) return 'No sections yet';
-    if (prog.complete) return 'Done';
+    if (!prog.total) return tSafe('No sections yet');
+    if (prog.complete) return tSafe('Done');
     var homes = project && project.kind === 'stops';
-    var noun = homes ? (prog.total === 1 ? 'home' : 'homes') : (prog.total === 1 ? 'section' : 'sections');
+    var noun = homes ? (prog.total === 1 ? tSafe('home') : tSafe('homes')) : (prog.total === 1 ? tSafe('section') : tSafe('sections'));
     return prog.done + '/' + prog.total + ' ' + noun;
   }
 
@@ -628,7 +631,7 @@
           : 'openProjectStop(\'' + esc(project.id) + '\',\'' + esc(g.key) + '\')';
         var note = showCrewText(g.description);
         return '<button class="card pj-card" onclick="' + click + '">'
-          + '<div style="display:flex;justify-content:space-between;gap:8px;"><div style="font-weight:800;">' + (showCrewText(g.label) || 'Home') + '</div>'
+          + '<div style="display:flex;justify-content:space-between;gap:8px;"><div style="font-weight:800;">' + (showCrewText(g.label) || tSafe('Home')) + '</div>'
           + '<div style="font-size:12px;font-weight:800;color:' + (gp.complete ? 'var(--green)' : 'var(--text3)') + ';">' + (gp.complete ? '✓' : (gp.done + '/' + gp.total)) + '</div></div>'
           + (note ? '<div class="pj-muted" style="margin-top:4px;">' + note + '</div>' : '')
           + '</button>';
@@ -657,8 +660,8 @@
     var a = (s.afterPhotos || []).length;
     return '<button class="card pj-card" onclick="openProjectSection(\'' + esc(s.id) + '\')">'
       + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">'
-      + '<div><div style="font-weight:800;">' + (showCrewText(s.name) || 'Section') + '</div>'
-      + '<div class="pj-muted" style="margin-top:3px;">' + (done ? (tSafe('Done') + (s.completedAt ? ' · ' + esc(formatWhen(s.completedAt)) : '')) : (b ? b + ' before' : 'No before') + ' · ' + (a ? a + ' after' : 'no after')) + '</div></div>'
+      + '<div><div style="font-weight:800;">' + (showCrewText(s.name) || tSafe('Section')) + '</div>'
+      + '<div class="pj-muted" style="margin-top:3px;">' + (done ? (tSafe('Done') + (s.completedAt ? ' · ' + esc(formatWhen(s.completedAt)) : '')) : (b ? b + ' ' + tSafe('before') : tSafe('No before')) + ' · ' + (a ? a + ' ' + tSafe('after') : tSafe('no after'))) + '</div></div>'
       + '<div style="font-size:18px;color:' + (done ? 'var(--green)' : 'var(--text3)') + ';">' + (done ? '✓' : '›') + '</div></div></button>';
   }
 
@@ -673,7 +676,7 @@
     var note = showCrewText(group.description);
     var href = mapsHref(group.label);
     el.innerHTML = '<div class="pj-top"><div><button onclick="openProject(\'' + esc(projectId) + '\')" style="background:none;border:none;color:var(--blue);font-weight:700;padding:0 0 6px;cursor:pointer;">← ' + showCrewText(project.name) + '</button>'
-      + '<div style="font-size:22px;font-weight:800;">' + (showCrewText(group.label) || 'Home') + '</div></div>'
+      + '<div style="font-size:22px;font-weight:800;">' + (showCrewText(group.label) || tSafe('Home')) + '</div></div>'
       + '<button class="close-btn" onclick="closeProjectOverlay()">✕</button></div>'
       + (note ? '<div class="card" style="margin-bottom:10px;">' + note + '</div>' : '')
       + (href ? '<a class="pj-go" href="' + esc(href) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;margin-bottom:10px;background:rgba(88,166,255,.15);border:1px solid rgba(88,166,255,.3);border-radius:12px;color:var(--blue);text-decoration:none;font-weight:800;">' + tSafe('Go') + '</a>' : '')
@@ -692,8 +695,8 @@
 
   function sideColumn(title, photos) {
     var body = (photos || []).map(function (ph) { return photoTile(ph, title); }).join('');
-    if (!body) body = '<div class="pj-muted" style="padding:18px 6px;text-align:center;">None yet</div>';
-    return '<div><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--text3);margin-bottom:6px;">' + title + '</div>' + body + '</div>';
+    if (!body) body = '<div class="pj-muted" style="padding:18px 6px;text-align:center;">' + tSafe('None yet') + '</div>';
+    return '<div><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--text3);margin-bottom:6px;">' + tSafe(title) + '</div>' + body + '</div>';
   }
 
   window.openProjectSection = function (id) {
@@ -721,10 +724,10 @@
     var note = showCrewText(section.description) || showCrewText(section.stopDescription);
     var job = project ? showCrewText(project.description) : '';
     if (note && note === job) note = '';
-    var html = '<div class="pj-top"><div style="min-width:0;"><button onclick="' + back + '" style="background:none;border:none;color:var(--blue);font-weight:700;padding:0 0 6px;cursor:pointer;">← Back</button>'
+    var html = '<div class="pj-top"><div style="min-width:0;"><button onclick="' + back + '" style="background:none;border:none;color:var(--blue);font-weight:700;padding:0 0 6px;cursor:pointer;">' + tSafe('← Back') + '</button>'
       + '<div style="font-size:12px;color:var(--text3);">' + (project ? showCrewText(project.name) : '') + '</div>'
       + '<div style="font-size:22px;font-weight:800;line-height:1.15;">' + (showCrewText(section.stopLabel) || '') + '</div>'
-      + '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (showCrewText(section.name) || 'Section') + '</div>'
+      + '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (showCrewText(section.name) || tSafe('Section')) + '</div>'
       + '</div><button class="close-btn" onclick="closeProjectOverlay()">✕</button></div>';
     if (job && section.stopKey === 'main') html += '<div class="card" style="margin-bottom:10px;font-size:14px;line-height:1.45;">' + job + '</div>';
     if (note) html += '<div class="card" style="margin-bottom:10px;font-size:14px;line-height:1.45;">' + note + '</div>';
@@ -754,7 +757,7 @@
   function captureButtons(sectionId, kind, label) {
     var cam = 'pj-cam-' + sectionId + '-' + kind;
     var lib = 'pj-lib-' + sectionId + '-' + kind;
-    return '<div><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--text3);margin-bottom:6px;">' + label.toUpperCase() + '</div>'
+    return '<div><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--text3);margin-bottom:6px;">' + tSafe(label).toUpperCase() + '</div>'
       + '<input class="pj-file" id="' + cam + '" type="file" accept="image/*" capture="environment" onchange="projectsOnPhotoFile(\'' + esc(sectionId) + '\',\'' + kind + '\',this)">'
       + '<input class="pj-file" id="' + lib + '" type="file" accept="image/*" onchange="projectsOnPhotoFile(\'' + esc(sectionId) + '\',\'' + kind + '\',this)">'
       + '<button class="btn btn-green" style="width:100%;min-height:52px;margin-bottom:6px;" onclick="document.getElementById(\'' + cam + '\').click()">' + tSafe('Camera') + '</button>'
@@ -765,10 +768,10 @@
     var st = (window._projectUploadState || {})[sectionId + ':' + kind];
     if (!st) return '';
     var pct = Math.max(0, Math.min(100, Math.round((st.progress || 0) * 100)));
-    var label = st.error ? st.error : (st.progress >= 1 ? 'Saving…' : ('Uploading ' + pct + '%'));
+    var label = st.error ? tSafe(st.error) : (st.progress >= 1 ? tSafe('Saving…') : (tSafe('Uploading') + ' ' + pct + '%'));
     return '<div style="margin-top:8px;"><div class="pj-bar"><div style="width:' + pct + '%;' + (st.error ? 'background:var(--red);' : '') + '"></div></div>'
       + '<div class="pj-muted" style="margin-top:4px;">' + esc(label) + '</div>'
-      + (st.error ? '<button class="btn btn-outline" style="margin-top:6px;min-height:44px;" onclick="projectsRetryUpload(\'' + esc(sectionId) + '\',\'' + kind + '\')">Retry upload</button>' : '')
+      + (st.error ? '<button class="btn btn-outline" style="margin-top:6px;min-height:44px;" onclick="projectsRetryUpload(\'' + esc(sectionId) + '\',\'' + kind + '\')">' + tSafe('Retry upload') + '</button>' : '')
       + '</div>';
   }
 
@@ -832,7 +835,7 @@
     var section = findSection(sectionId);
     if (!section) return;
     if ((section[kind === 'after' ? 'afterPhotos' : 'beforePhotos'] || []).length >= 4) {
-      toast('4 photos is the limit on this side.');
+      toast(tSafe('4 photos is the limit on this side.'));
       return;
     }
     window._projectUploadBusy = true;
@@ -855,7 +858,7 @@
     }).then(function () {
       setUpload(sectionId, kind, { clear: true });
       window._projectUploadBusy = false;
-      toast('Photo saved');
+      toast(tSafe('Photo saved'));
       paintSection(sectionId);
     }).catch(function (err) {
       window._projectUploadBusy = false;
@@ -882,7 +885,7 @@
 
   window.projectsRetryUpload = function (sectionId, kind) {
     var st = (window._projectUploadState || {})[sectionId + ':' + kind];
-    if (!st || !st.path || (!st.blob && !st.url)) { toast('Take the photo again.'); return; }
+    if (!st || !st.path || (!st.blob && !st.url)) { toast(tSafe('Take the photo again.')); return; }
     window._projectUploadBusy = true;
     setUpload(sectionId, kind, { error: '', progress: st.url ? 0.9 : 0.1 });
     paintSection(sectionId);
@@ -896,7 +899,7 @@
     }).then(function () {
       setUpload(sectionId, kind, { clear: true });
       window._projectUploadBusy = false;
-      toast('Photo saved');
+      toast(tSafe('Photo saved'));
       paintSection(sectionId);
     }).catch(function (err) {
       window._projectUploadBusy = false;
@@ -1034,7 +1037,7 @@
         completedAt: result.section.completedAt,
         completedBy: result.section.completedBy
       }).catch(function (err) {
-        toast('Photo is here, but the server did not mark it done. Check the signal and tap again.');
+        toast(tSafe('Photo is here, but the server did not mark it done. Check the signal and tap again.'));
         console.warn(err);
       });
     }
