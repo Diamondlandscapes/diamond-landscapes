@@ -6,12 +6,13 @@
 // The live Storage rules are not in this repository. Do not deploy until
 // the owner approves.
 //
-// Before/after photos for a project section:
+// Project photos. Cross-service Firestore lookups are not used here.
+// They fail on this project.
 //   projects/{projectId}/{sectionId}/before_xxxxxxxx.jpg
 //   projects/{projectId}/{sectionId}/after_xxxxxxxx.jpg
-// The project must already exist, assigned to the General Team, and the
-// section must still be open. Crew can create the file and cannot delete
-// or replace it. A retry uses a new file name. The manager can delete.
+//   projects/{projectId}/{sectionId}/ref_xxxxxxxx.jpg
+// Crew can create a before/after JPEG. A design drawing (ref_) is
+// manager-only to create or delete. Crew and the manager can read them.
 //
 // isCrewAuth() below is the Storage copy. Firestore rules need their own
 // copy (see firestore.projects.rules). isManager() is the existing Storage
@@ -28,22 +29,20 @@ function isCrewAuth() {
     && request.auth.token.firebase.sign_in_provider == 'anonymous';
 }
 
-function projectPhotoOpen(projectId, sectionId, fileName) {
+function projectFileNameOk(projectId, sectionId, fileName) {
   return projectId.matches('^prj_[a-z0-9]{8,22}$')
     && sectionId.matches('^sec_[a-z0-9]{8,22}$')
-    && fileName.matches('^(before|after)_[a-z0-9]{6,20}\\.jpg$')
-    && firestore.exists(/databases/(default)/documents/projects/$(projectId))
-    && firestore.get(/databases/(default)/documents/projects/$(projectId)).data.assignedTo == '__team__'
-    && firestore.exists(/databases/(default)/documents/projectSections/$(sectionId))
-    && firestore.get(/databases/(default)/documents/projectSections/$(sectionId)).data.projectId == projectId
-    && firestore.get(/databases/(default)/documents/projectSections/$(sectionId)).data.status == 'open';
+    && fileName.matches('^(before|after|ref)_[a-z0-9]{6,20}\\.jpg$');
 }
 
 match /projects/{projectId}/{sectionId}/{fileName} {
   allow read: if isCrewAuth() || isManager();
-  allow create: if (isCrewAuth() || isManager())
-    && request.resource.size < 1500 * 1024
+  allow create: if request.resource.size < 1500 * 1024
     && request.resource.contentType == 'image/jpeg'
-    && projectPhotoOpen(projectId, sectionId, fileName);
+    && projectFileNameOk(projectId, sectionId, fileName)
+    && (
+      (fileName.matches('^(before|after)_[a-z0-9]{6,20}\\.jpg$') && (isCrewAuth() || isManager()))
+      || (fileName.matches('^ref_[a-z0-9]{6,20}\\.jpg$') && isManager())
+    );
   allow update, delete: if isManager();
 }

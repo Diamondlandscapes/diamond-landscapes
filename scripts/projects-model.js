@@ -127,6 +127,13 @@
     return 'projects/' + projectId + '/' + sectionId + '/' + side + '_' + body + '.jpg';
   }
 
+  function referencePath(projectId, sectionId) {
+    var alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    var body = '';
+    while (body.length < 8) body += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+    return 'projects/' + projectId + '/' + sectionId + '/ref_' + body + '.jpg';
+  }
+
   function blankSection(projectId, spec) {
     return {
       id: spec.id || newId('sec_'),
@@ -134,13 +141,17 @@
       stopKey: spec.stopKey,
       stopLabel: spec.stopLabel,
       stopDescription: spec.stopDescription || '',
+      stopDescriptionEs: spec.stopDescriptionEs || '',
       name: spec.name,
+      nameEs: spec.nameEs || '',
       description: spec.description || '',
+      descriptionEs: spec.descriptionEs || '',
       sort: spec.sort,
       stopSort: spec.stopSort,
       status: 'open',
       beforePhotos: [],
       afterPhotos: [],
+      referenceImages: [],
       completedAt: '',
       completedBy: '',
       unitId: spec.unitId || ''
@@ -174,6 +185,10 @@
     var labor = parseAmount(input.laborCost);
     if (!labor.ok) errors.push({ field: 'laborCost', message: labor.error });
     var notes = String(input.privateNotes == null ? '' : input.privateNotes).replace(/\s+/g, ' ').trim().slice(0, 2000);
+    var nameEs = cleanText(input.nameEs, 120);
+    var descriptionEs = cleanText(input.descriptionEs, 2000);
+    if (nameEs && !textOk(nameEs, 1, 120)) errors.push({ field: 'nameEs', message: 'The Spanish name has a price in it.' });
+    if (descriptionEs && !textOk(descriptionEs, 1, 2000)) errors.push({ field: 'descriptionEs', message: 'The Spanish description has a price in it.' });
 
     var now = input.now || new Date().toISOString();
     var projectId = input.id || newId('prj_');
@@ -184,7 +199,9 @@
       if (!parsed.stops.length) errors.push({ field: 'paste', message: 'Paste at least one address. One home per line.' });
       parsed.errors.forEach(function (e) { errors.push({ field: 'paste', message: e.message }); });
       var sectionName = cleanText(input.sectionName, 120) || 'Front yard';
+      var sectionNameEs = cleanText(input.sectionNameEs, 120);
       if (!textOk(sectionName, 1, 120)) errors.push({ field: 'sectionName', message: 'The section name has a price in it.' });
+      if (sectionNameEs && !textOk(sectionNameEs, 1, 120)) errors.push({ field: 'sectionNameEs', message: 'The Spanish section name has a price in it.' });
       if (!errors.length) {
         parsed.stops.forEach(function (stop, i) {
           if (i >= MAX_STOPS) return;
@@ -194,6 +211,7 @@
             stopLabel: stop.address,
             stopDescription: stop.description,
             name: sectionName,
+            nameEs: sectionNameEs,
             description: '',
             sort: 0,
             stopSort: i,
@@ -207,9 +225,13 @@
       if (names.length > 24) errors.push({ field: 'sections', message: 'A single job can have up to 24 sections.' });
       names.forEach(function (sec, i) {
         var secName = cleanText(sec && sec.name, 120);
+        var secNameEs = cleanText(sec && sec.nameEs, 120);
         var secDesc = cleanText(sec && sec.description, 2000);
+        var secDescEs = cleanText(sec && sec.descriptionEs, 2000);
         if (!textOk(secName, 1, 120)) errors.push({ field: 'sections', message: 'Section ' + (i + 1) + ' needs a name, with no prices.' });
         else if (!textOk(secDesc, 0, 2000)) errors.push({ field: 'sections', message: 'Section ' + (i + 1) + ' has a price in the notes.' });
+        else if (secNameEs && !textOk(secNameEs, 1, 120)) errors.push({ field: 'sections', message: 'Section ' + (i + 1) + ' has a price in the Spanish name.' });
+        else if (secDescEs && !textOk(secDescEs, 1, 2000)) errors.push({ field: 'sections', message: 'Section ' + (i + 1) + ' has a price in the Spanish notes.' });
       });
       if (!addressLabel && propertyName) addressLabel = propertyName;
       if (!errors.length) {
@@ -220,7 +242,10 @@
             stopLabel: label,
             stopDescription: description,
             name: cleanText(sec.name, 120),
+            nameEs: cleanText(sec.nameEs, 120),
             description: cleanText(sec.description, 2000),
+            descriptionEs: cleanText(sec.descriptionEs, 2000),
+            stopDescriptionEs: cleanText(input.descriptionEs, 2000),
             sort: i,
             stopSort: 0,
             unitId: unitId
@@ -234,12 +259,14 @@
     var project = {
       id: projectId,
       name: name,
+      nameEs: nameEs,
       propertyId: propertyId,
       propertyName: propertyName,
       addressLabel: addressLabel,
       unitId: mode === 'single' ? unitId : '',
       date: date,
       description: description,
+      descriptionEs: descriptionEs,
       assignedTo: TEAM,
       kind: mode,
       createdAt: input.createdAt || now,
@@ -304,6 +331,32 @@
     return { ok: true, section: next };
   }
 
+  function addReference(section, image) {
+    if (!section) return { ok: false, error: 'That section is missing.' };
+    var list = Array.isArray(section.referenceImages) ? section.referenceImages.slice() : [];
+    if (list.length >= 4) return { ok: false, error: '4 design drawings is the limit.' };
+    var url = String(image && image.url || '');
+    var path = String(image && image.path || '');
+    var caption = cleanText(image && image.caption, 120);
+    if (url.indexOf('https://') !== 0 || url.length >= 2000) return { ok: false, error: 'That drawing did not come back as a secure link.' };
+    var expected = new RegExp('^projects/' + section.projectId + '/' + section.id + '/ref_[a-z0-9]{6,20}\\.jpg$');
+    if (!expected.test(path)) return { ok: false, error: 'That drawing path is not valid.' };
+    if (hasMoney(caption)) return { ok: false, error: 'The caption has a price in it.' };
+    if (list.some(function (p) { return p && p.path === path; })) return { ok: true, duplicate: true, section: section };
+    var next = {};
+    Object.keys(section).forEach(function (k) { next[k] = section[k]; });
+    next.referenceImages = list.concat([{ url: url, path: path, caption: caption }]);
+    return { ok: true, section: next };
+  }
+
+  function removeReference(section, path) {
+    if (!section) return section;
+    var next = {};
+    Object.keys(section).forEach(function (k) { next[k] = section[k]; });
+    next.referenceImages = (section.referenceImages || []).filter(function (img) { return img && img.path !== path; });
+    return next;
+  }
+
   function completeSection(section, by, at) {
     if (!canComplete(section)) return { ok: false, error: 'Add a before photo and an after photo first.' };
     var who = cleanText(by, 80);
@@ -341,6 +394,7 @@
           key: key,
           label: s.stopLabel || '',
           description: s.stopDescription || '',
+          descriptionEs: s.stopDescriptionEs || '',
           stopSort: s.stopSort || 0,
           sections: []
         };
@@ -478,15 +532,20 @@
     }
     if (project) {
       scan('name', project.name);
+      scan('spanish name', project.nameEs);
       scan('description', project.description);
+      scan('spanish description', project.descriptionEs);
       scan('propertyName', project.propertyName);
       scan('addressLabel', project.addressLabel);
     }
     (sections || []).forEach(function (s, i) {
       scan('section ' + (i + 1), s && s.name);
+      scan('section ' + (i + 1) + ' spanish name', s && s.nameEs);
       scan('section ' + (i + 1) + ' notes', s && s.description);
+      scan('section ' + (i + 1) + ' spanish notes', s && s.descriptionEs);
       scan('stop ' + (i + 1), s && s.stopLabel);
       scan('stop ' + (i + 1) + ' notes', s && s.stopDescription);
+      scan('stop ' + (i + 1) + ' spanish notes', s && s.stopDescriptionEs);
       scan('completed by', s && s.completedBy);
     });
     return hits;
@@ -506,6 +565,9 @@
     parseStopList: parseStopList,
     parseAmount: parseAmount,
     photoPath: photoPath,
+    referencePath: referencePath,
+    addReference: addReference,
+    removeReference: removeReference,
     plan: plan,
     isSectionDone: isSectionDone,
     progress: progress,

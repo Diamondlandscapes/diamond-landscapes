@@ -25,6 +25,7 @@
       '.pj-bar > div{height:100%;background:var(--green);border-radius:6px;}',
       '.pj-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}',
       '.pj-shot{width:100%;border-radius:8px;display:block;background:var(--bg4);aspect-ratio:4/3;object-fit:cover;}',
+      '.pj-drawing{width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:8px;background:var(--bg4);display:block;}',
       '.pj-actions{display:flex;flex-direction:column;gap:8px;margin-top:10px;}',
       '.pj-actions button,.pj-go{min-height:48px;}',
       '.pj-file{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}',
@@ -76,10 +77,21 @@
     var s = P().cleanText(value, 2000);
     if (!s) return '';
     if (P().hasMoney(s)) return '';
-    // Same word-map as stop notes and work-order descriptions. tf() stays
-    // English for the manager, so the dashboard is not translated.
-    if (typeof tf === 'function') s = tf(s);
     return esc(s);
+  }
+
+  // Crew Spanish uses a full sentence the office wrote (*Es). It never
+  // word-swaps the English. With no Spanish sentence, the English stays as written.
+  function crewSeesSpanish() {
+    try {
+      return state.role !== 'manager' && typeof getCrewLang === 'function' && getCrewLang() === 'es';
+    } catch (e) { return false; }
+  }
+
+  function showRecord(record, key) {
+    var spanish = record && record[key + 'Es'];
+    var raw = (crewSeesSpanish() && spanish) ? spanish : (record && record[key]);
+    return showCrewText(raw);
   }
 
   function findProject(id) {
@@ -187,6 +199,10 @@
       delete copy.invoiceNumber;
       delete copy.privateNotes;
     }
+    ['nameEs', 'descriptionEs', 'stopDescriptionEs'].forEach(function (k) {
+      if (copy && !copy[k]) delete copy[k];
+    });
+    if (copy && (!copy.referenceImages || !copy.referenceImages.length)) delete copy.referenceImages;
     return copy;
   }
 
@@ -387,7 +403,7 @@
     var where = showCrewText(p.propertyName || p.addressLabel);
     return '<button class="card pj-card" onclick="openProject(\'' + esc(p.id) + '\')">'
       + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
-      + '<div style="font-weight:800;font-size:16px;line-height:1.25;">' + showCrewText(p.name) + '</div>'
+      + '<div style="font-weight:800;font-size:16px;line-height:1.25;">' + showRecord(p, 'name') + '</div>'
       + '<div style="font-size:12px;font-weight:800;color:' + (prog.complete ? 'var(--green)' : 'var(--text2)') + ';white-space:nowrap;">' + esc(progLabel(prog, p)) + '</div>'
       + '</div>'
       + '<div class="pj-muted" style="margin-top:4px;">' + esc(formatDay(p.date) || p.date || '') + (where ? ' · ' + where : '') + '</div>'
@@ -402,7 +418,7 @@
     var profitColor = fin.profit == null ? 'var(--text2)' : (fin.profit < 0 ? 'var(--red)' : 'var(--green)');
     return '<button class="card pj-card" onclick="openProject(\'' + esc(p.id) + '\')">'
       + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">'
-      + '<div style="font-weight:800;font-size:16px;line-height:1.25;">' + showCrewText(p.name) + '</div>'
+      + '<div style="font-weight:800;font-size:16px;line-height:1.25;">' + showRecord(p, 'name') + '</div>'
       + '<div style="font-size:12px;font-weight:800;color:' + (prog.complete ? 'var(--green)' : 'var(--text3)') + ';white-space:nowrap;">' + (prog.complete ? 'Done' : 'Open') + '</div>'
       + '</div>'
       + '<div class="pj-muted" style="margin-top:4px;">' + esc(formatDay(p.date) || '') + (where ? ' · ' + where : '') + ' · ' + esc(progLabel(prog, p)) + '</div>'
@@ -460,7 +476,7 @@
         var width = Math.max(6, Math.round(Math.abs(item.profit) / max * 100));
         var color = item.profit < 0 ? 'var(--red)' : 'var(--green)';
         return '<div style="margin-bottom:10px;">'
-          + '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px;"><span style="font-weight:700;">' + showCrewText(item.name) + '</span><span style="font-weight:800;color:' + color + ';">' + moneyText(item.profit) + '</span></div>'
+          + '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px;"><span style="font-weight:700;">' + showRecord(item, 'name') + '</span><span style="font-weight:800;color:' + color + ';">' + moneyText(item.profit) + '</span></div>'
           + '<div class="pj-bar"><div style="width:' + width + '%;background:' + color + ';"></div></div>'
           + '</div>';
       }).join('')
@@ -527,7 +543,7 @@
     list.innerHTML = rows.map(function (p) {
       var prog = progressOf(p);
       return '<button class="card-flat" style="width:100%;text-align:left;cursor:pointer;margin-bottom:6px;color:inherit;font:inherit;border:1px solid var(--border);" onclick="switchTab(\'projects\');setTimeout(function(){openProject(\'' + esc(p.id) + '\');},30);">'
-        + '<div style="display:flex;justify-content:space-between;gap:8px;"><div style="font-weight:700;">' + showCrewText(p.name) + '</div>'
+        + '<div style="display:flex;justify-content:space-between;gap:8px;"><div style="font-weight:700;">' + showRecord(p, 'name') + '</div>'
         + '<div style="font-size:12px;font-weight:800;color:var(--green);">' + prog.done + '/' + prog.total + '</div></div>'
         + '<div class="pj-muted">' + esc(formatDay(p.date)) + '</div>'
         + bar(prog)
@@ -545,7 +561,7 @@
     var bits = rows.slice(0, 3).map(function (p) {
       var prog = progressOf(p);
       return '<button onclick="switchTab(\'projects\');setTimeout(function(){openProject(\'' + esc(p.id) + '\');},30);" style="width:100%;text-align:left;background:var(--bg3);border:none;border-radius:10px;padding:10px 12px;margin-bottom:6px;color:inherit;cursor:pointer;">'
-        + '<div style="display:flex;justify-content:space-between;gap:8px;"><div style="font-weight:800;font-size:14px;">' + showCrewText(p.name) + '</div>'
+        + '<div style="display:flex;justify-content:space-between;gap:8px;"><div style="font-weight:800;font-size:14px;">' + showRecord(p, 'name') + '</div>'
         + '<div style="font-size:12px;font-weight:800;color:var(--green);">' + prog.done + '/' + prog.total + '</div></div>'
         + '<div class="pj-muted">' + tSafe('Before and after photos') + '</div></button>';
     }).join('');
@@ -603,9 +619,9 @@
     var manager = state.role === 'manager';
     var prog = progressOf(project);
     var groups = P().groupStops(sectionsOf(id));
-    var desc = showCrewText(project.description);
+    var desc = showRecord(project, 'description');
     var html = '<div class="pj-top"><div><div style="font-size:12px;color:var(--text3);letter-spacing:.4px;">' + esc(formatDay(project.date)) + '</div>'
-      + '<div style="font-size:22px;font-weight:800;line-height:1.15;margin-top:2px;">' + showCrewText(project.name) + '</div>'
+      + '<div style="font-size:22px;font-weight:800;line-height:1.15;margin-top:2px;">' + showRecord(project, 'name') + '</div>'
       + '<div class="pj-muted" style="margin-top:4px;">' + esc(progLabel(prog, project)) + (project.propertyName && showCrewText(project.propertyName) ? ' · ' + showCrewText(project.propertyName) : '') + '</div>'
       + '</div><button class="close-btn" onclick="closeProjectOverlay()" aria-label="Close">✕</button></div>';
     html += bar(prog);
@@ -629,7 +645,7 @@
         var click = only
           ? 'openProjectSection(\'' + esc(only.id) + '\')'
           : 'openProjectStop(\'' + esc(project.id) + '\',\'' + esc(g.key) + '\')';
-        var note = showCrewText(g.description);
+        var note = showRecord(g, 'description');
         return '<button class="card pj-card" onclick="' + click + '">'
           + '<div style="display:flex;justify-content:space-between;gap:8px;"><div style="font-weight:800;">' + (showCrewText(g.label) || tSafe('Home')) + '</div>'
           + '<div style="font-size:12px;font-weight:800;color:' + (gp.complete ? 'var(--green)' : 'var(--text3)') + ';">' + (gp.complete ? '✓' : (gp.done + '/' + gp.total)) + '</div></div>'
@@ -660,7 +676,7 @@
     var a = (s.afterPhotos || []).length;
     return '<button class="card pj-card" onclick="openProjectSection(\'' + esc(s.id) + '\')">'
       + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">'
-      + '<div><div style="font-weight:800;">' + (showCrewText(s.name) || tSafe('Section')) + '</div>'
+      + '<div><div style="font-weight:800;">' + (showRecord(s, 'name') || tSafe('Section')) + '</div>'
       + '<div class="pj-muted" style="margin-top:3px;">' + (done ? (tSafe('Done') + (s.completedAt ? ' · ' + esc(formatWhen(s.completedAt)) : '')) : (b ? b + ' ' + tSafe('before') : tSafe('No before')) + ' · ' + (a ? a + ' ' + tSafe('after') : tSafe('no after'))) + '</div></div>'
       + '<div style="font-size:18px;color:' + (done ? 'var(--green)' : 'var(--text3)') + ';">' + (done ? '✓' : '›') + '</div></div></button>';
   }
@@ -673,9 +689,9 @@
     if (group.sections.length === 1) { openProjectSection(group.sections[0].id); return; }
     var el = openOverlay();
     window._pjScreen = { type: 'project', id: projectId, stopKey: stopKey };
-    var note = showCrewText(group.description);
+    var note = showRecord(group, 'description');
     var href = mapsHref(group.label);
-    el.innerHTML = '<div class="pj-top"><div><button onclick="openProject(\'' + esc(projectId) + '\')" style="background:none;border:none;color:var(--blue);font-weight:700;padding:0 0 6px;cursor:pointer;">← ' + showCrewText(project.name) + '</button>'
+    el.innerHTML = '<div class="pj-top"><div><button onclick="openProject(\'' + esc(projectId) + '\')" style="background:none;border:none;color:var(--blue);font-weight:700;padding:0 0 6px;cursor:pointer;">← ' + showRecord(project, 'name') + '</button>'
       + '<div style="font-size:22px;font-weight:800;">' + (showCrewText(group.label) || tSafe('Home')) + '</div></div>'
       + '<button class="close-btn" onclick="closeProjectOverlay()">✕</button></div>'
       + (note ? '<div class="card" style="margin-bottom:10px;">' + note + '</div>' : '')
@@ -691,6 +707,34 @@
       + '<img class="pj-shot" alt="' + esc(caption) + '" src="' + esc(photo.url) + '" referrerpolicy="no-referrer"/>'
       + (cap ? '<div class="pj-muted" style="text-align:left;margin-top:4px;">' + esc(cap) + '</div>' : '')
       + '</button>';
+  }
+
+  function referenceBlock(section) {
+    var manager = state.role === 'manager';
+    var imgs = (section.referenceImages || []).filter(function (img) {
+      return img && typeof img.url === 'string' && img.url.indexOf('https://') === 0;
+    });
+    if (!imgs.length && !manager) return '';
+    var html = '';
+    if (imgs.length) {
+      html += '<div style="margin-bottom:10px;"><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--text3);margin-bottom:6px;">' + tSafe('Design drawing') + '</div>';
+      imgs.forEach(function (img) {
+        var cap = img.caption || tSafe('Design drawing');
+        html += '<button type="button" onclick="openPhoto(\'' + esc(img.url) + '\',\'' + esc(cap) + '\')" style="display:block;width:100%;padding:0;border:none;background:none;cursor:zoom-in;margin-bottom:8px;">'
+          + '<img class="pj-drawing" alt="' + esc(cap) + '" src="' + esc(img.url) + '" referrerpolicy="no-referrer"/>'
+          + '</button>';
+        if (manager) {
+          html += '<button type="button" class="btn btn-outline" style="width:100%;min-height:44px;margin:-2px 0 10px;color:var(--red);border-color:rgba(248,81,73,.4);" onclick="removeDesignDrawing(\'' + esc(section.id) + '\',\'' + esc(img.path) + '\')">Remove design drawing</button>';
+        }
+      });
+      html += '</div>';
+    }
+    if (manager && imgs.length < 4) {
+      var inputId = 'pj-ref-' + section.id;
+      html += '<input class="pj-file" id="' + esc(inputId) + '" type="file" accept="image/jpeg,.jpg,image/*" onchange="projectsOnReferenceFile(\'' + esc(section.id) + '\', this)">'
+        + '<button type="button" class="btn btn-outline" style="width:100%;min-height:48px;margin-bottom:10px;" onclick="document.getElementById(\'' + esc(inputId) + '\').click()">Add design drawing</button>';
+    }
+    return html;
   }
 
   function sideColumn(title, photos) {
@@ -721,13 +765,13 @@
       var group = P().groupStops(sectionsOf(project.id)).find(function (g) { return g.key === section.stopKey; });
       if (group && group.sections.length > 1) back = 'openProjectStop(\'' + esc(project.id) + '\',\'' + esc(section.stopKey) + '\')';
     }
-    var note = showCrewText(section.description) || showCrewText(section.stopDescription);
-    var job = project ? showCrewText(project.description) : '';
+    var note = showRecord(section, 'description') || showRecord(section, 'stopDescription');
+    var job = project ? showRecord(project, 'description') : '';
     if (note && note === job) note = '';
     var html = '<div class="pj-top"><div style="min-width:0;"><button onclick="' + back + '" style="background:none;border:none;color:var(--blue);font-weight:700;padding:0 0 6px;cursor:pointer;">' + tSafe('← Back') + '</button>'
-      + '<div style="font-size:12px;color:var(--text3);">' + (project ? showCrewText(project.name) : '') + '</div>'
+      + '<div style="font-size:12px;color:var(--text3);">' + (project ? showRecord(project, 'name') : '') + '</div>'
       + '<div style="font-size:22px;font-weight:800;line-height:1.15;">' + (showCrewText(section.stopLabel) || '') + '</div>'
-      + '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (showCrewText(section.name) || tSafe('Section')) + '</div>'
+      + '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (showRecord(section, 'name') || tSafe('Section')) + '</div>'
       + '</div><button class="close-btn" onclick="closeProjectOverlay()">✕</button></div>';
     if (job && section.stopKey === 'main') html += '<div class="card" style="margin-bottom:10px;font-size:14px;line-height:1.45;">' + job + '</div>';
     if (note) html += '<div class="card" style="margin-bottom:10px;font-size:14px;line-height:1.45;">' + note + '</div>';
@@ -735,6 +779,7 @@
     if (href && project && project.kind === 'stops') {
       html += '<a class="pj-go" href="' + esc(href) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;margin-bottom:10px;background:rgba(88,166,255,.15);border:1px solid rgba(88,166,255,.3);border-radius:12px;color:var(--blue);text-decoration:none;font-weight:800;">' + tSafe('Go') + '</a>';
     }
+    html += referenceBlock(section);
     html += '<div class="pj-grid">' + sideColumn('BEFORE', section.beforePhotos) + sideColumn('AFTER', section.afterPhotos) + '</div>';
     html += uploadStatusHtml(section.id, 'before') + uploadStatusHtml(section.id, 'after');
     if (!done) {
@@ -749,6 +794,12 @@
       if (manager) html += '<button class="btn btn-outline" style="width:100%;margin-top:10px;min-height:48px;" onclick="reopenProjectSection(\'' + esc(section.id) + '\')">Reopen this section</button>';
     }
     if (manager) {
+      html += '<div class="card" style="margin-top:10px;">'
+        + '<div class="pj-muted" style="margin-bottom:6px;">Spanish for the crew. Leave a box blank to keep the English text.</div>'
+        + '<label class="pj-muted">Spanish section name</label><input class="inp" id="pj-sec-name-es" value="' + esc(section.nameEs || '') + '" style="margin:4px 0 8px;">'
+        + '<label class="pj-muted">Spanish section notes</label><textarea class="inp" id="pj-sec-desc-es" style="min-height:64px;margin:4px 0 8px;">' + esc(section.descriptionEs || '') + '</textarea>'
+        + '<label class="pj-muted">Spanish home note</label><textarea class="inp" id="pj-sec-stop-es" style="min-height:64px;margin:4px 0 8px;">' + esc(section.stopDescriptionEs || '') + '</textarea>'
+        + '<button type="button" class="btn btn-outline" style="width:100%;min-height:44px;" onclick="saveSectionSpanish(\'' + esc(section.id) + '\')">Save Spanish</button></div>';
       html += '<button class="btn btn-outline" style="width:100%;margin-top:8px;color:var(--red);border-color:rgba(248,81,73,.4);" onclick="deleteProjectSection(\'' + esc(section.id) + '\')">Delete this section</button>';
     }
     el.innerHTML = html;
@@ -827,6 +878,77 @@
       reader.readAsDataURL(blob);
     });
   }
+
+  function saveSectionDoc(section) {
+    replaceSection(section);
+    save();
+    if (window._dlFixture || !window._db || !window._fbSDK) return Promise.resolve();
+    return writeDoc('projectSections', section);
+  }
+
+  window.projectsOnReferenceFile = function (sectionId, input) {
+    if (state.role !== 'manager') return;
+    var file = input && input.files && input.files[0];
+    if (input) input.value = '';
+    if (!file) return;
+    var section = findSection(sectionId);
+    if (!section) return;
+    if ((section.referenceImages || []).length >= 4) {
+      toast('4 design drawings is the limit.');
+      return;
+    }
+    var caption = window.prompt('Caption for the crew (optional)') || '';
+    compressFile(file).then(function (blob) {
+      var path = P().referencePath(section.projectId, sectionId);
+      return uploadBlob(blob, path).then(function (url) {
+        return { url: url, path: path, caption: caption };
+      });
+    }).then(function (image) {
+      var applied = P().addReference(findSection(sectionId), image);
+      if (!applied.ok) throw new Error(applied.error);
+      return saveSectionDoc(applied.section);
+    }).then(function () {
+      toast('Design drawing saved');
+      paintSection(sectionId);
+    }).catch(function (err) {
+      toast((err && err.message) || 'Upload failed.');
+      paintSection(sectionId);
+    });
+  };
+
+  window.removeDesignDrawing = function (sectionId, path) {
+    if (state.role !== 'manager') return;
+    var section = findSection(sectionId);
+    if (!section) return;
+    var next = P().removeReference(section, path);
+    saveSectionDoc(next).then(function () { paintSection(sectionId); }).catch(function () {
+      toast('Removed on this phone. The server did not take it yet.');
+      paintSection(sectionId);
+    });
+  };
+
+  window.saveSectionSpanish = function (sectionId) {
+    if (state.role !== 'manager') return;
+    var section = findSection(sectionId);
+    if (!section) return;
+    var nameEs = P().cleanText((document.getElementById('pj-sec-name-es') || {}).value, 120);
+    var descriptionEs = P().cleanText((document.getElementById('pj-sec-desc-es') || {}).value, 2000);
+    var stopDescriptionEs = P().cleanText((document.getElementById('pj-sec-stop-es') || {}).value, 2000);
+    if ((nameEs && !P().textOk(nameEs, 1, 120)) || (descriptionEs && !P().textOk(descriptionEs, 1, 2000)) || (stopDescriptionEs && !P().textOk(stopDescriptionEs, 1, 2000))) {
+      toast('Remove any prices from the Spanish text.');
+      return;
+    }
+    section.nameEs = nameEs;
+    section.descriptionEs = descriptionEs;
+    section.stopDescriptionEs = stopDescriptionEs;
+    saveSectionDoc(section).then(function () {
+      toast('Spanish saved');
+      paintSection(sectionId);
+    }).catch(function () {
+      toast('Saved on this phone. The server did not take the Spanish yet.');
+      paintSection(sectionId);
+    });
+  };
 
   window.projectsOnPhotoFile = function (sectionId, kind, input) {
     var file = input && input.files && input.files[0];
@@ -1160,6 +1282,9 @@
       + '<label class="pj-muted">Date</label><input class="inp" id="pj-date" type="date" value="' + todayISO() + '" style="margin:4px 0 10px;">'
       + '<label class="pj-muted">Job description for the crew</label>'
       + '<textarea class="inp" id="pj-desc" placeholder="Install the front yard plants. No prices." style="min-height:72px;margin:4px 0 10px;"></textarea>'
+      + '<label class="pj-muted">Spanish name for the crew</label><input class="inp" id="pj-name-es" placeholder="Optional full Spanish title" style="margin:4px 0 10px;">'
+      + '<label class="pj-muted">Spanish description for the crew</label>'
+      + '<textarea class="inp" id="pj-desc-es" placeholder="Optional. A full Spanish sentence, not word-by-word." style="min-height:72px;margin:4px 0 10px;"></textarea>'
       + '<div id="pj-money-warn" class="pj-muted" style="color:var(--red);min-height:18px;margin-bottom:8px;"></div>'
       + '<label class="pj-muted">Property</label><input class="inp" id="pj-prop-filter" placeholder="Filter properties" oninput="filterProjectProps()" style="margin:4px 0 6px;">'
       + '<select class="inp" id="pj-prop" onchange="projectPropChanged()" style="margin-bottom:10px;">' + opts + '</select>'
@@ -1177,6 +1302,7 @@
       + '</div>'
       + '<div id="pj-stops" style="display:none;">'
       + '<label class="pj-muted">Section name for every home</label><input class="inp" id="pj-section-name" value="Front yard" style="margin:4px 0 8px;">'
+      + '<label class="pj-muted">Spanish section name</label><input class="inp" id="pj-section-name-es" placeholder="Optional" style="margin:4px 0 8px;">'
       + '<label class="pj-muted">Paste one home per line. Address, then a pipe, then the note.</label>'
       + '<textarea class="inp" id="pj-paste" placeholder="123 Example St | Front yard install&#10;125 Example St | Front yard install" style="min-height:140px;margin:4px 0 6px;font-size:13px;"></textarea>'
       + '<div id="pj-paste-preview" class="pj-muted" style="margin-bottom:10px;"></div>'
@@ -1345,8 +1471,10 @@
     var mode = window._pjMode === 'stops' ? 'stops' : 'single';
     var built = P().plan({
       name: (document.getElementById('pj-name') || {}).value,
+      nameEs: (document.getElementById('pj-name-es') || {}).value,
       date: (document.getElementById('pj-date') || {}).value,
       description: (document.getElementById('pj-desc') || {}).value,
+      descriptionEs: (document.getElementById('pj-desc-es') || {}).value,
       propertyId: prop ? prop.id : '',
       propertyName: prop ? (prop.name || '') : '',
       addressLabel: (document.getElementById('pj-address') || {}).value,
@@ -1355,6 +1483,7 @@
       sections: mode === 'single' ? readSectionRows() : [],
       paste: (document.getElementById('pj-paste') || {}).value,
       sectionName: (document.getElementById('pj-section-name') || {}).value,
+      sectionNameEs: (document.getElementById('pj-section-name-es') || {}).value,
       addresses: prop ? communityAddresses(prop) : [],
       createdBy: who(),
       contractAmount: (document.getElementById('pj-amt') || {}).value,
@@ -1398,6 +1527,8 @@
       + '<label class="pj-muted">Name</label><input class="inp" id="pj-edit-name" value="' + esc(project.name || '') + '" style="margin:4px 0 10px;">'
       + '<label class="pj-muted">Date</label><input class="inp" id="pj-edit-date" type="date" value="' + esc(project.date || '') + '" style="margin:4px 0 10px;">'
       + '<label class="pj-muted">Crew description</label><textarea class="inp" id="pj-edit-desc" style="min-height:80px;margin:4px 0 10px;">' + esc(project.description || '') + '</textarea>'
+      + '<label class="pj-muted">Spanish name</label><input class="inp" id="pj-edit-name-es" value="' + esc(project.nameEs || '') + '" style="margin:4px 0 10px;">'
+      + '<label class="pj-muted">Spanish description</label><textarea class="inp" id="pj-edit-desc-es" style="min-height:80px;margin:4px 0 10px;">' + esc(project.descriptionEs || '') + '</textarea>'
       + '<label class="pj-muted">Address</label><input class="inp" id="pj-edit-address" value="' + esc(project.addressLabel || '') + '" style="margin:4px 0 12px;">'
       + '<button class="btn btn-green" style="width:100%;min-height:48px;" onclick="saveProjectEdit(\'' + esc(id) + '\')">Save</button>';
   };
@@ -1406,22 +1537,27 @@
     var project = findProject(id);
     if (!project || state.role !== 'manager') return;
     var name = P().cleanText((document.getElementById('pj-edit-name') || {}).value, 120);
+    var nameEs = P().cleanText((document.getElementById('pj-edit-name-es') || {}).value, 120);
     var date = (document.getElementById('pj-edit-date') || {}).value || '';
     var description = P().cleanText((document.getElementById('pj-edit-desc') || {}).value, 2000);
+    var descriptionEs = P().cleanText((document.getElementById('pj-edit-desc-es') || {}).value, 2000);
     var address = P().cleanText((document.getElementById('pj-edit-address') || {}).value, 300);
-    if (!P().textOk(name, 1, 120) || !P().validDate(date) || P().hasMoney(description) || P().hasMoney(address)) {
+    if (!P().textOk(name, 1, 120) || !P().validDate(date) || P().hasMoney(description) || P().hasMoney(address) || (nameEs && !P().textOk(nameEs, 1, 120)) || (descriptionEs && !P().textOk(descriptionEs, 1, 2000))) {
       toast('Check the name, date, and remove any prices from the crew text.');
       return;
     }
     project.name = name;
+    project.nameEs = nameEs;
     project.date = date;
     project.description = description;
+    project.descriptionEs = descriptionEs;
     project.addressLabel = address;
     project.updatedAt = new Date().toISOString();
     if (project.kind !== 'stops') {
       sectionsOf(id).forEach(function (s) {
         s.stopLabel = address || name;
         s.stopDescription = description;
+        s.stopDescriptionEs = descriptionEs;
       });
     }
     save();
@@ -1450,12 +1586,16 @@
       stopLabel: project.addressLabel || project.name,
       stopDescription: project.description || '',
       name: name,
+      nameEs: '',
       description: '',
+      descriptionEs: '',
+      stopDescriptionEs: project.descriptionEs || '',
       sort: existing.length,
       stopSort: 0,
       status: 'open',
       beforePhotos: [],
       afterPhotos: [],
+      referenceImages: [],
       completedAt: '',
       completedBy: '',
       unitId: project.unitId || ''
@@ -1484,13 +1624,17 @@
       stopKey: 'home-' + (existing.length + 1),
       stopLabel: stop.address,
       stopDescription: stop.description,
+      stopDescriptionEs: '',
       name: (sample && sample.name) || 'Front yard',
+      nameEs: (sample && sample.nameEs) || '',
       description: '',
+      descriptionEs: '',
       sort: 0,
       stopSort: existing.length,
       status: 'open',
       beforePhotos: [],
       afterPhotos: [],
+      referenceImages: [],
       completedAt: '',
       completedBy: '',
       unitId: matched && matched.id ? String(matched.id).slice(0, 160) : ''

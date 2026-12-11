@@ -183,6 +183,38 @@ test('profit ignores labor when the service day already paid the crew', function
   assert.equal(empty.contractAmount, null);
 });
 
+test('design drawings and Spanish text stay on the section without word-swapping the English', function () {
+  const built = P.plan({
+    name: 'Lexington Install – Sat 12/12',
+    nameEs: 'Instalación en Lexington, sábado 12/12',
+    description: '29 stops in install order: front entrance, then plants as listed. Take a before photo and an after photo of the front yard.',
+    descriptionEs: '29 paradas en el orden de instalación: entrada delantera, luego las plantas como están en la lista. Tome una foto de antes y una de después del jardín delantero.',
+    sectionNameEs: 'Jardín delantero',
+    date: '2026-12-12',
+    mode: 'stops',
+    paste: '100 Example Lane | Front yard install',
+    now: '2026-12-11T15:00:00.000Z'
+  });
+  assert.equal(built.ok, true);
+  assert.equal(built.project.name, 'Lexington Install – Sat 12/12');
+  assert.equal(built.project.nameEs, 'Instalación en Lexington, sábado 12/12');
+  assert.equal(built.sections[0].name, 'Front yard');
+  assert.equal(built.sections[0].nameEs, 'Jardín delantero');
+  assert.deepEqual(built.sections[0].referenceImages, []);
+  const path = P.referencePath(built.project.id, built.sections[0].id);
+  assert.match(path, new RegExp('^projects/' + built.project.id + '/' + built.sections[0].id + '/ref_[a-z0-9]{8}\\.jpg$'));
+  const added = P.addReference(built.sections[0], {
+    url: 'https://example.com/drawing.jpg',
+    path: path,
+    caption: 'Entrada'
+  });
+  assert.equal(added.ok, true);
+  assert.equal(added.section.referenceImages.length, 1);
+  assert.equal(P.addReference(built.sections[0], { url: 'http://example.com/x.jpg', path: path, caption: '' }).ok, false);
+  const removed = P.removeReference(added.section, path);
+  assert.equal(removed.referenceImages.length, 0);
+});
+
 test('rules fragments are not deployable on their own', function () {
   const firestore = fs.readFileSync(path.join(root, 'firestore.projects.rules'), 'utf8');
   const storage = fs.readFileSync(path.join(root, 'storage.projects.rules'), 'utf8');
@@ -196,6 +228,10 @@ test('rules fragments are not deployable on their own', function () {
   assert.match(storage, /match \/projects\/\{projectId\}\/\{sectionId\}\/\{fileName\}/);
   assert.match(storage, /image\/jpeg/);
   assert.match(storage, /request\.resource\.size < 1500 \* 1024/);
+  assert.match(firestore, /nameEs/);
+  assert.match(firestore, /referenceImages/);
+  assert.match(storage, /ref_/);
+  assert.equal(/firestore\.get/.test(storage), false);
   assert.equal(/allow read, write: if request\.auth != null/.test(firestore), false);
   assert.equal(/allow read: if true/.test(firestore), false);
 });
