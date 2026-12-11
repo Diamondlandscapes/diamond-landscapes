@@ -687,6 +687,97 @@
     return hits;
   }
 
+  function safeClientText(value, max) {
+    var s = cleanText(value, max || 2000);
+    if (!s || hasMoney(s)) return '';
+    return s;
+  }
+
+  function reportPhoto(photo) {
+    if (!photo || !photo.url || hasMoney(photo.url)) return null;
+    return {
+      url: String(photo.url),
+      takenAt: cleanText(photo.takenAt || photo.at, 40)
+    };
+  }
+
+  function reportSection(section) {
+    if (!isSectionDone(section)) return null;
+    var checks = [];
+    (section.checklist || []).forEach(function (item) {
+      if (!item || item.done !== true) return;
+      var text = safeClientText(item.text, 200);
+      if (!text) return;
+      var qty = item.qty == null || item.qty === '' ? null : Number(item.qty);
+      if (qty != null && (!isFinite(qty) || qty < 0)) qty = null;
+      checks.push({
+        kind: item.kind || 'other',
+        text: text,
+        size: safeClientText(item.size, 40),
+        qty: qty
+      });
+    });
+    var completedOn = '';
+    if (section.completedAt) {
+      var d = new Date(section.completedAt);
+      if (!isNaN(d.getTime())) {
+        completedOn = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+      }
+    }
+    return {
+      id: section.id,
+      stopKey: section.stopKey || '',
+      home: safeClientText(section.stopLabel, 300),
+      name: safeClientText(section.name, 120) || 'Section',
+      work: safeClientText(section.description, 2000) || safeClientText(section.stopDescription, 2000),
+      checks: checks,
+      before: (section.beforePhotos || []).map(reportPhoto).filter(Boolean),
+      after: (section.afterPhotos || []).map(reportPhoto).filter(Boolean),
+      completedOn: completedOn
+    };
+  }
+
+  function completionReport(project, sections, options) {
+    options = options || {};
+    if (!project) return { ok: false, error: 'That project is missing.' };
+    var notes = cleanText(options.clientNotes, 2000);
+    if (notes && hasMoney(notes)) return { ok: false, error: 'Notes to the client cannot include a price.' };
+    var mine = (sections || []).filter(function (s) { return s && s.projectId === project.id; });
+    mine.sort(function (a, b) {
+      var ds = (a.stopSort || 0) - (b.stopSort || 0);
+      if (ds) return ds;
+      return (a.sort || 0) - (b.sort || 0);
+    });
+    var pool = mine;
+    if (options.sectionId) pool = mine.filter(function (s) { return s.id === options.sectionId; });
+    else if (options.stopKey) pool = mine.filter(function (s) { return (s.stopKey || '') === options.stopKey; });
+    var rows = pool.map(reportSection).filter(Boolean);
+    if (!rows.length) return { ok: false, error: 'Finish that work before sending a report.' };
+    var dates = [];
+    rows.forEach(function (row) {
+      if (row.completedOn && dates.indexOf(row.completedOn) < 0) dates.push(row.completedOn);
+    });
+    var address = safeClientText(project.addressLabel, 300);
+    if (options.sectionId || options.stopKey) address = rows[0].home || address;
+    return {
+      ok: true,
+      report: {
+        company: 'Diamond Landscapes',
+        email: 'contact@yourdiamondlawn.com',
+        phone: '(561) 341-9315',
+        web: 'yourdiamondlawn.com',
+        client: safeClientText(project.propertyName, 200) || safeClientText(project.name, 120),
+        address: address,
+        title: safeClientText(project.name, 120),
+        dates: dates,
+        summary: 'Sections done ' + rows.length + ' of ' + pool.length,
+        notes: notes,
+        sections: rows,
+        signoff: 'Completed by Diamond Landscapes'
+      }
+    };
+  }
+
   var api = {
     TEAM: TEAM,
     MAX_PHOTOS: MAX_PHOTOS,
@@ -710,6 +801,7 @@
     loadLines: loadLines,
     nextOpenSection: nextOpenSection,
     doneSummary: doneSummary,
+    completionReport: completionReport,
     addReference: addReference,
     removeReference: removeReference,
     plan: plan,

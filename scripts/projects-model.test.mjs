@@ -237,6 +237,55 @@ test('load sheet totals open plant and mulch lines, and the next home skips fini
   assert.equal(P.openChecklistCount(toggled), 0);
 });
 
+test('a completion report stays client-safe', function () {
+  const project = {
+    id: 'prj_test1234',
+    name: 'Lexington install',
+    propertyName: 'Lexington Club',
+    addressLabel: '7799 Example Blvd',
+    description: 'Install the front yard. Invoice 1044 is $8700.'
+  };
+  const sections = [
+    {
+      id: 'sec_done1111', projectId: project.id, status: 'complete', stopSort: 0, sort: 0,
+      stopKey: 'home-1', stopLabel: '100 Example Lane', name: 'Front yard',
+      description: 'Front yard install. Quote 12 is $400.',
+      stopDescription: 'Private crew note $20',
+      completedAt: '2026-12-12T18:00:00.000Z', completedBy: 'Alex Crew',
+      checklist: [
+        { kind: 'plant', text: 'Mammy Croton', size: '3 gal', qty: 6, done: true },
+        { kind: 'plant', text: 'Secret price $5', size: '1 gal', qty: 1, done: true },
+        { kind: 'mulch', text: 'Brown mulch', size: 'bag', qty: 2, done: false }
+      ],
+      beforePhotos: [{ url: 'https://example.com/before.jpg', takenAt: '2026-12-12T15:00:00.000Z', lat: 26.4, lng: -80.1, by: 'Alex' }],
+      afterPhotos: [{ url: 'https://example.com/after.jpg', at: '2026-12-12T17:00:00.000Z', by: 'Alex' }]
+    },
+    {
+      id: 'sec_open2222', projectId: project.id, status: 'open', stopSort: 1, sort: 0,
+      stopKey: 'home-2', stopLabel: '102 Example Lane', name: 'Front yard',
+      beforePhotos: [], afterPhotos: []
+    }
+  ];
+  const priced = P.completionReport(project, sections, { clientNotes: 'Please pay $100' });
+  assert.equal(priced.ok, false);
+  const built = P.completionReport(project, sections, { clientNotes: 'The new plants are watered.' });
+  assert.equal(built.ok, true);
+  const report = built.report;
+  assert.equal(report.sections.length, 1);
+  assert.equal(report.summary, 'Sections done 1 of 2');
+  assert.equal(report.sections[0].work, '');
+  assert.equal(report.sections[0].checks.length, 1);
+  assert.equal(report.sections[0].checks[0].text, 'Mammy Croton');
+  assert.equal(report.signoff, 'Completed by Diamond Landscapes');
+  const dump = JSON.stringify(report);
+  assert.equal(dump.includes('Alex'), false);
+  assert.equal(dump.includes('26.4'), false);
+  assert.equal(dump.includes('$'), false);
+  assert.equal(dump.includes('Invoice'), false);
+  const one = P.completionReport(project, sections, { stopKey: 'home-2' });
+  assert.equal(one.ok, false);
+});
+
 test('rules fragments are not deployable on their own', function () {
   const firestore = fs.readFileSync(path.join(root, 'firestore.projects.rules'), 'utf8');
   const storage = fs.readFileSync(path.join(root, 'storage.projects.rules'), 'utf8');

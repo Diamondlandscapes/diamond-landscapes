@@ -39,7 +39,14 @@
       '@media (min-width:900px){.pj-stats{grid-template-columns:repeat(3,1fr);}}',
       '.pj-stat{margin-bottom:0;padding:12px;}',
       '.pj-money{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;}',
-      '@media (max-width:380px){.pj-money{grid-template-columns:1fr 1fr;}}'
+      '@media (max-width:380px){.pj-money{grid-template-columns:1fr 1fr;}}',
+      '#pdf-print-overlay{position:fixed;inset:0;z-index:9000;background:#f4f1ea;color:#1a1a1a;overflow:auto;-webkit-overflow-scrolling:touch;}',
+      '#pdf-print-overlay .pj-report-sheet{max-width:760px;margin:0 auto;background:#fff;padding:28px 22px 48px;min-height:100%;}',
+      '#pdf-print-overlay .pj-report-photos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;}',
+      '#pdf-print-overlay .pj-report-photos img{width:100%;height:220px;object-fit:contain;background:#f3f4f6;border-radius:8px;}',
+      '#pdf-print-overlay .pj-report-home{break-before:page;page-break-before:always;padding-top:8px;}',
+      '#pdf-print-overlay .pj-report-home:first-of-type{break-before:auto;page-break-before:auto;}',
+      '@media print{#pdf-print-overlay .pj-report-sheet{max-width:none;padding:0;}@page{size:letter;margin:0.55in;}}'
     ].join('');
     document.head.appendChild(el);
   }
@@ -668,6 +675,9 @@
     }
     if (manager) {
       html += '<div class="pj-actions">';
+      var anyDone = sectionsOf(id).some(function (s) { return P().isSectionDone(s); });
+      var reportLabel = prog.complete && prog.total ? 'Final report' : 'Completion report';
+      html += '<button class="btn btn-green" ' + (anyDone ? '' : 'disabled style="opacity:.45;"') + ' onclick="openCompletionReport(\'' + esc(project.id) + '\')">' + reportLabel + '</button>';
       if (project.kind === 'stops') {
         html += '<button class="btn btn-outline" onclick="openAddProjectHome(\'' + esc(project.id) + '\')">+ Add a home</button>';
       } else {
@@ -1820,6 +1830,142 @@
       toast('Saved on this phone. It will sync when the signal is back. If the office amount is missing, open the project and save it again.');
       openProject(built.project.id);
     });
+  };
+
+  function reportTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  function reportCheckLine(item) {
+    var bits = [item.text];
+    if (item.size) bits.push(item.size);
+    if (item.qty != null) bits.push('× ' + item.qty);
+    return bits.join(' · ');
+  }
+
+  function reportHtml(report) {
+    var html = '<div class="pj-report-sheet">';
+    html += '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;border-bottom:3px solid #166534;padding-bottom:12px;">';
+    html += '<div><div style="font-size:22px;font-weight:800;letter-spacing:-.3px;">Diamond Landscapes</div>';
+    html += '<div style="font-size:12px;color:#444;margin-top:4px;">' + esc(report.email) + '<br>' + esc(report.phone) + '<br>' + esc(report.web) + '</div></div>';
+    html += '<div style="font-size:11px;font-weight:800;letter-spacing:1px;color:#166534;text-align:right;">COMPLETION REPORT</div></div>';
+    html += '<div style="margin-top:16px;"><div style="font-size:18px;font-weight:800;">' + esc(report.client || report.title) + '</div>';
+    if (report.address) html += '<div style="font-size:14px;color:#333;">' + esc(report.address) + '</div>';
+    html += '<div style="font-size:14px;margin-top:6px;">' + esc(report.title) + '</div>';
+    if (report.dates.length) html += '<div style="font-size:13px;color:#444;margin-top:4px;">Completed ' + esc(report.dates.join(', ')) + '</div>';
+    html += '<div style="font-size:13px;margin-top:4px;">' + esc(report.summary) + '</div></div>';
+    if (report.notes) html += '<div style="margin-top:12px;font-size:14px;line-height:1.45;">' + esc(report.notes) + '</div>';
+    report.sections.forEach(function (sec) {
+      html += '<section class="pj-report-home"><h2 style="font-size:16px;margin:18px 0 4px;">' + esc(sec.home && sec.home !== report.address ? sec.home + ' — ' : '') + esc(sec.name) + '</h2>';
+      if (sec.work) html += '<p style="font-size:14px;line-height:1.45;margin:0 0 8px;">' + esc(sec.work) + '</p>';
+      if (sec.checks.length) {
+        html += '<ul style="margin:0 0 8px;padding-left:18px;font-size:13px;">';
+        sec.checks.forEach(function (item) { html += '<li>' + esc(reportCheckLine(item)) + '</li>'; });
+        html += '</ul>';
+      }
+      html += '<div class="pj-report-photos">';
+      html += '<div><div style="font-size:11px;font-weight:800;letter-spacing:1px;">BEFORE</div>';
+      (sec.before.length ? sec.before : [null]).forEach(function (ph) {
+        if (!ph) html += '<div style="height:120px;background:#f3f4f6;border-radius:8px;"></div>';
+        else html += '<img src="' + esc(ph.url) + '" alt="Before"><div style="font-size:11px;color:#555;">' + esc(reportTime(ph.takenAt)) + '</div>';
+      });
+      html += '</div><div><div style="font-size:11px;font-weight:800;letter-spacing:1px;">AFTER</div>';
+      (sec.after.length ? sec.after : [null]).forEach(function (ph) {
+        if (!ph) html += '<div style="height:120px;background:#f3f4f6;border-radius:8px;"></div>';
+        else html += '<img src="' + esc(ph.url) + '" alt="After"><div style="font-size:11px;color:#555;">' + esc(reportTime(ph.takenAt)) + '</div>';
+      });
+      html += '</div></div>';
+      if (sec.completedOn) html += '<div style="font-size:12px;color:#444;">Completed ' + esc(sec.completedOn) + '</div>';
+      html += '<div style="font-size:13px;font-weight:700;margin-top:4px;">' + esc(report.signoff) + '</div></section>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function shareReportText(report) {
+    return report.company + ' completion report\n' + (report.client || '') + '\n' + (report.address || '') + '\n' + report.title + '\n' + report.summary + '\n' + report.signoff + '\n' + report.email + ' · ' + report.phone;
+  }
+
+  window.openCompletionReport = function (projectId) {
+    if (state.role !== 'manager') return;
+    var project = findProject(projectId);
+    if (!project) return;
+    var sections = sectionsOf(projectId).slice().sort(function (a, b) {
+      var ds = (a.stopSort || 0) - (b.stopSort || 0);
+      if (ds) return ds;
+      return (a.sort || 0) - (b.sort || 0);
+    });
+    var done = sections.filter(function (s) { return P().isSectionDone(s); });
+    if (!done.length) return;
+    var el = openOverlay();
+    var html = '<div class="pj-top"><div style="font-size:22px;font-weight:800;">' + (progressOf(project).complete ? 'Final report' : 'Completion report') + '</div>'
+      + '<button class="close-btn" onclick="openProject(\'' + esc(projectId) + '\')">✕</button></div>';
+    html += '<label class="pj-muted">Notes to client</label><textarea class="inp" id="pj-client-notes" placeholder="Optional. No prices." style="min-height:72px;margin:4px 0 10px;"></textarea>';
+    html += '<button class="btn btn-green" style="width:100%;min-height:48px;margin-bottom:8px;" onclick="showCompletionReport(\'' + esc(projectId) + '\',\'\',\'\')">Whole project</button>';
+    var seen = {};
+    if (project.kind === 'stops') {
+      sections.forEach(function (s) {
+        if (!P().isSectionDone(s) || seen[s.stopKey]) return;
+        seen[s.stopKey] = 1;
+        html += '<button class="btn btn-outline" style="width:100%;min-height:44px;margin-bottom:6px;" onclick="showCompletionReport(\'' + esc(projectId) + '\',\'\',\'' + esc(s.stopKey) + '\')">' + esc(s.stopLabel || 'Home') + '</button>';
+      });
+    } else {
+      done.forEach(function (s) {
+        html += '<button class="btn btn-outline" style="width:100%;min-height:44px;margin-bottom:6px;" onclick="showCompletionReport(\'' + esc(projectId) + '\',\'' + esc(s.id) + '\',\'\')">' + esc(s.name || 'Section') + '</button>';
+      });
+    }
+    el.innerHTML = html;
+  };
+
+  window.showCompletionReport = function (projectId, sectionId, stopKey) {
+    if (state.role !== 'manager') return;
+    var project = findProject(projectId);
+    if (!project) return;
+    var notes = (document.getElementById('pj-client-notes') || {}).value || '';
+    var built = P().completionReport(project, state.projectSections || [], {
+      sectionId: sectionId || '',
+      stopKey: stopKey || '',
+      clientNotes: notes
+    });
+    if (!built.ok) { toast(built.error); return; }
+    window._pjClientReport = built.report;
+    var old = document.getElementById('pdf-print-overlay');
+    if (old) old.remove();
+    var root = document.createElement('div');
+    root.id = 'pdf-print-overlay';
+    root.innerHTML = '<div id="pdf-btns" class="pj-report-actions" style="position:sticky;top:0;z-index:2;display:flex;gap:8px;padding:10px;background:#f4f1ea;">'
+      + '<button type="button" class="btn btn-green" style="flex:1;min-height:48px;" onclick="downloadCompletionPdf()">Download PDF</button>'
+      + '<button type="button" class="btn btn-outline" style="flex:1;min-height:48px;background:#fff;" onclick="shareCompletionReport()">Share</button>'
+      + '<button type="button" class="btn btn-outline" style="min-height:48px;background:#fff;" onclick="document.getElementById(\'pdf-print-overlay\').remove()">Close</button>'
+      + '</div>' + reportHtml(built.report);
+    document.body.appendChild(root);
+  };
+
+  window.downloadCompletionPdf = function () {
+    var node = document.getElementById('pdf-print-overlay');
+    if (!node) return;
+    var prev = document.title;
+    var report = window._pjClientReport || {};
+    document.title = 'Diamond Landscapes - ' + (report.title || 'Completion report');
+    window.print();
+    setTimeout(function () { document.title = prev; }, 500);
+  };
+
+  window.shareCompletionReport = function () {
+    var report = window._pjClientReport;
+    if (!report) return;
+    var text = shareReportText(report);
+    if (navigator.share) {
+      navigator.share({ title: 'Diamond Landscapes completion report', text: text }).catch(function (err) {
+        if (err && err.name === 'AbortError') return;
+        toast('Use Download PDF, then share the file from the print sheet.');
+      });
+      return;
+    }
+    toast('Use Download PDF. On iPhone, open the print sheet and tap Share.');
   };
 
   window.openProjectEdit = function (id) {
