@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const P = require('./projects-model.js');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('crew text rejects prices, cents, and estimate numbers', function () {
+  assert.equal(P.hasMoney('Install the front yard plants'), false);
+  assert.equal(P.hasMoney('Trim 3 shrubs along the fence'), false);
+  assert.equal(P.hasMoney('Cost is $40'), true);
+  assert.equal(P.hasMoney('total 125.00'), true);
+  assert.equal(P.hasMoney('estimate #4401'), true);
+  assert.equal(P.hasMoney('invoice 12'), true);
+  assert.equal(P.hasMoney('900 dollars'), true);
+});
+
+test('a pasted home list becomes one section per address', function () {
+  const parsed = P.parseStopList([
+    'Address | Description',
+    '100 Example Lane | Front yard install',
+    '102 Example Lane\tMulch the front bed',
+    '104 Example Lane — Irrigation check',
+    '',
+    '106 Example Lane'
+  ].join('\n'));
+  assert.equal(parsed.errors.length, 0);
+  assert.equal(parsed.stops.length, 4);
+  assert.equal(parsed.stops[1].description, 'Mulch the front bed');
+  assert.equal(parsed.stops[3].description, '');
+  const priced = P.parseStopList('108 Example Lane | Quote 4401 for the hedge');
+  assert.equal(priced.stops.length, 0);
+  assert.match(priced.errors[0].message, /price/);
+});
+
+test('one property defaults to a single Front yard section and keeps money off the crew doc', function () {
+  const built = P.plan({
+    name: "TEST Jay sections",
+    date: '2026-12-12',
+    description: 'Install and clean up each area.',
+    propertyName: 'TEST Hummingbird',
+    addressLabel: '1317 Example Dr',
+    sections: [
+      { name: 'Podocarpus hedge', description: 'Side fence' },
+      { name: 'Back fence', description: '' }
+    ],
+    contractAmount: '$1,250.00',
+    privateNotes: 'Office only. Invoice 88 is paid.',
+    createdBy: 'owner@example.com',
+    now: '2026-12-11T15:00:00.000Z'
+  });
+  assert.equal(built.ok, true);
+  assert.equal(built.project.assignedTo, '__team__');
+  assert.equal(built.project.kind, 'single');
+  assert.equal(built.sections.length, 2);
+  assert.equal(built.sections[0].name, 'Podocarpus hedge');
+  assert.equal(built.sections[0].status, 'open');
+  assert.equal(built.sections[0].beforePhotos.length, 0);
+  assert.equal(built.project.contractAmount, undefined);
+  assert.equal(built.privateDoc.contractAmount, 1250);
+  assert.match(built.privateDoc.notes, /Invoice 88/);
+  assert.deepEqual(P.moneyInCrewFields(built.project, built.sections), []);
+  assert.match(built.project.id, /^prj_[a-z0-9]{8,22}$/);
+  assert.match(built.sections[0].id, /^sec_[a-z0-9]{8,22}$/);
+});
+
+test('a blank single project gets one Front yard section', function () {
+  const built = P.plan({
+    name: 'TEST single',
+    date: '2026-12-12',
+    description: 'Front yard only',
+    now: '2026-12-11T15:00:00.000Z'
+  });
+  assert.equal(built.ok, true);
+  assert.equal(built.sections.length, 1);
+  assert.equal(built.sections[0].name, 'Front yard');
+  assert.equal(built.sections[0].stopKey, 'main');
+});
+
+test('many homes match a community address only when it is unambiguous', function () {
+  const addresses = [
+    { id: 'u1', fullAddress: '100 Example Lane, Delray Beach, FL', label: '100' },
+    { id: 'u2', fullAddress: '102 Example Lane, Delray Beach, FL', label: '102' },
+    { id: 'u3', fullAddress: '100 Example Court, Delray Beach, FL', label: '100 Court' }
+  ];
+  const built = P.plan({
+    name: 'TEST batch',
+    date: '2026-12-12',
+    description: 'Front yards',
+    mode: 'stops',
+    sectionName: 'Front yard',
+    paste: '100 Example Lane | Front yard install\n102 Example Lane | Front yard install',
+    addresses: addresses,
+    propertyId: 'lexington-club',
+    propertyName: 'Lexington Club',
+    now: '2026-12-11T15:00:00.000Z'
+  });
+  assert.equal(built.ok, true);
+  assert.equal(built.project.kind, 'stops');
+  assert.equal(built.sections.length, 2);
+  assert.equal(built.sections[0].unitId, 'u1');
+  assert.equal(built.sections[1].name, 'Front yard');
+  assert.equal(built.sections[0].stopKey, 'home-1');
+  assert.equal(P.matchAddress(addresses, '100 Example'), null);
+});
+
+test('a section cannot be completed until it has a before and an after', function () {
+  const built = P.plan({
+    name: 'TEST photos',
+    date: '2026-12-12',
+    description: 'One area',
+    now: '2026-12-11T15:00:00.000Z'
+  });
+  let section = built.sections[0];
+  assert.equal(P.canComplete(section), false);
+  const before = P.appendPhoto(section, 'before', {
+    url: 'https://example.com/before.jpg',
+    path: P.photoPath(built.project.id, section.id, 'before'),
+    at: '2026-12-12T14:00:00.000Z',
+    by: 'Alex'
+  });
+  assert.equal(before.ok, true);
+  section = before.section;
+  assert.equal(P.canComplete(section), false);
+  const after = P.appendPhoto(section, 'after', {
+    url: 'https://example.com/after.jpg',
+    path: P.photoPath(built.project.id, section.id, 'after'),
+    at: '2026-12-12T16:00:00.000Z',
+    by: 'Alex'
+  });
+  section = after.section;
+  assert.equal(P.canComplete(section), true);
+  const done = P.completeSection(section, 'Alex', '2026-12-12T16:05:00.000Z');
+  assert.equal(done.ok, true);
+  assert.equal(done.section.status, 'complete');
+  const prog = P.progress([done.section]);
+  assert.deepEqual(prog, { done: 1, total: 1, complete: true });
+  const reopened = P.reopenSection(done.section);
+  assert.equal(reopened.status, 'open');
+  assert.equal(reopened.completedBy, '');
+  assert.equal(P.progress([reopened]).done, 0);
+  assert.equal(P.appendPhoto(section, 'before', { url: 'https://x/$', path: 'p', at: '2026-12-12T14:00:00.000Z', by: 'Alex' }).ok, false);
+});
+
+test('rules fragments are not deployable on their own', function () {
+  const firestore = fs.readFileSync(path.join(root, 'firestore.projects.rules'), 'utf8');
+  const storage = fs.readFileSync(path.join(root, 'storage.projects.rules'), 'utf8');
+  assert.match(firestore, /Do not deploy this file by itself/);
+  assert.match(storage, /Do not deploy this file by itself/);
+  assert.match(firestore, /match \/projectPrivate\/\{projectId\}/);
+  assert.match(firestore, /allow read: if isManager\(\);/);
+  assert.match(firestore, /assignedTo == '__team__'/);
+  assert.match(firestore, /isCrewAuth\(\)/);
+  assert.match(firestore, /beforePhotos/);
+  assert.match(storage, /match \/projects\/\{projectId\}\/\{sectionId\}\/\{fileName\}/);
+  assert.match(storage, /image\/jpeg/);
+  assert.match(storage, /request\.resource\.size < 1500 \* 1024/);
+  assert.equal(/allow read, write: if request\.auth != null/.test(firestore), false);
+  assert.equal(/allow read: if true/.test(firestore), false);
+});

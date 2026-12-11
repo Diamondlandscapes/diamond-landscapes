@@ -1,0 +1,1483 @@
+// 2026-12-10 Aspen resident portal go-live (owner OK 12/10 t1861u "Launch"): crew class now requires an anonymous token (isCrewAuth); Aspen resident/onsite password accounts get only residentRequests grants; propertyDirectory + config/app no longer open to any signed-in user.
+// Diamond Landscapes — v8 draft 2026-10-28 (live 3f1b22df + read-bot completed-WO backfill create). Prior header: v6 (live v4+treatments rules + baitStationsRefilled crew update key, 2026-10-21). Rollback copy = firestore.rules.live.
+// Project: diamond-landscapes-f676b
+// Owner decisions 2026-10-18: manager email-only (PIN removed in app patch);
+//   NO crew logins; crew (anonymous) read-mostly: read routes, create flags,
+//   complete jobs; crew must NOT see rates -> rates move to propertyPrivate.
+//
+// Identities (claim-guarded as in v2 — 'email' absent on anonymous tokens):
+//   manager  = verified contact@yourdiamondlawn.com
+//   sync bot = sync-bot@... (externalEvents only, source=='icloud')
+//   read bot = read-bot@... (read-only ops + propertyPrivate read)
+//   crewAnon = any other signed-in user incl. anonymous. WARNING: without
+//     crew logins, crewAnon == crew phone == customer portal == any internet
+//     visitor who signs in anonymously. Every crewAnon grant below is
+//     therefore world-grantable to a scripted anonymous caller. This phase
+//     limits DAMAGE (no deletes, no property/crew/customer edits, field-
+//     restricted updates), it does not authenticate crew.
+//
+// Write model: app writes via gsSave = setDoc(...,{merge:true}) sending the
+// WHOLE record. diff().affectedKeys() therefore lists only keys whose values
+// actually changed, so field-restricted updates work with the existing app —
+// unless a stale local copy differs in other keys (then legit writes deny;
+// see plan risks). Nested arrays (routes.stops, properties.serviceLog,
+// wetChecks.issues, workOrders.partsUsed) appear as ONE top-level key:
+// rules cannot validate elements inside them (see routes note).
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() { return request.auth != null; }
+    function hasEmail() { return isSignedIn() && 'email' in request.auth.token; }
+    function isManager() {
+      return hasEmail() && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'contact@yourdiamondlawn.com';
+    }
+    function isSync() { return hasEmail() && request.auth.token.email == 'sync-bot@diamond-landscapes.internal'; }
+    function isBot()  { return hasEmail() && request.auth.token.email == 'read-bot@diamond-landscapes.internal'; }
+    // Crew/portal class: ANONYMOUS sign-in only (crew phones + customer portal
+    // both call signInAnonymously). 2026-12-10: password accounts (Aspen shared
+    // resident login, onsite manager, fitness) are no longer crew.
+    function isCrewAuth() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function isCrewAnon() { return isCrewAuth() && !isManager() && !isBot() && !isSync(); }
+    function changedOnly(allowed) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
+    }
+
+    // ── Owner personal iCloud events (unchanged from v2) ─────────────────
+    match /externalEvents/{docId} {
+      allow get, list: if isManager() || isSync();
+      allow create, update: if isManager() || (isSync() && request.resource.data.source == 'icloud');
+      allow delete: if isManager() || (isSync() && resource.data.source == 'icloud');
+    }
+
+    // ── PIN verifier: no client access (unchanged). App patch removes all
+    //    config/auth reads/writes, so this no longer breaks manager login.
+    match /config/auth { allow read, write: if false; }
+    match /config/app {
+      allow get, list: if isCrewAuth() || isManager() || isBot() || isSync();
+      allow create, update, delete: if isManager(); // crew version-write on load now denies (harmless, logged)
+    }
+    match /config/{docId} {
+      allow read, write: if isManager() && !(docId in ['auth', 'app']);
+    }
+
+    // ── NEW: property rates/pricing (owner: crew must NOT see rates) ─────
+    // Migration (plan §5, NOT run): monthlyRate (+future price fields) move
+    // from properties/{id} to propertyPrivate/{same id}. Until migration +
+    // app split ship, properties docs still contain monthlyRate and crewAnon
+    // can still read it — v3 alone does NOT hide rates.
+    match /propertyPrivate/{propId} {
+      allow get, list: if isManager() || isBot();   // bot: totals if rundown ever needs them (today it does not use rates)
+      allow create, update, delete: if isManager();
+    }
+
+    // ── NEW: crew pay rates (owner: crew must NOT see pay rates) ─────────
+    // Mirrors propertyPrivate: dailyRate (+future pay fields) live in
+    // crewPrivate/{same crew id}, NOT in crew/{id}. Manager full access;
+    // read-bot (isBot) read-only for bot P&L; crewAnon and sync-bot (isSync)
+    // get no grant here, so they are denied (catch-all below also denies).
+    match /crewPrivate/{crewId} {
+      allow get, list: if isManager() || isBot();
+      allow create, update, delete: if isManager();
+    }
+
+    // ── Properties: crew read (operational fields), no crew create/delete.
+    // Crew update ONLY the completion/portal side-effects traced in the app:
+    //   sca_submit/_ppApply: serviceLog, lastServiceDate, lastServiceBy, nextServiceDate
+    //   portal self-heal/phone: nextServiceDate, phone
+    // NOTE: after rate migration, manager edits of monthlyRate must target
+    // propertyPrivate, not properties — otherwise this rule denies them for
+    // non-managers only; manager is unrestricted above via isManager().
+    match /properties/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create, delete: if isManager();
+      allow update: if isManager() || (isCrewAnon()
+        && changedOnly(['serviceLog','lastServiceDate','lastServiceBy','nextServiceDate','phone']))
+        // read-bot: Lexington village import only (community field), 2026-10-24
+        || (isBot() && changedOnly(['community']));
+    }
+
+    // ── Routes: crew read; crew update completion only; no create/delete.
+    // BRITTLE: completion lives inside stops[] (completed, completedAt/ISO,
+    // completedBy, completedServices, completedNotes, completedPhoto,
+    // navigateTappedAtISO, estimatedDriveMinutes/Arrival). Rules see only
+    // the top-level 'stops' key changing, so a crewAnon caller can rewrite
+    // ANY stop field (reorder, rename propIds, fake completions). Mitigation
+    // accepted for Phase 3; stricter alternative = Cloud Function/Worker
+    // complete-stop endpoint, or validate stops size/propId set in rules
+    // (expensive, still not per-field). 'status' allowed for route status flow.
+    match /routes/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create: if isManager() || isBot();
+      allow delete: if isManager();
+      allow update: if isManager() || (isCrewAnon() && changedOnly(['stops','status']));
+    }
+
+    // ── propEvents: crew read; create follow-ups; mark-done/contacted only.
+    // Completion log itself is properties.serviceLog, NOT propEvents.
+    // evSave full edits change title/date/type/... -> denied for crewAnon.
+    match /propEvents/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create: if isManager() || isCrewAnon();
+      allow update: if isManager() || (isCrewAnon()
+        && changedOnly(['status','completedAt','followUpId','contactedAt']));
+      allow delete: if isManager();
+    }
+
+    // ── Crew directory: read for name-tap login; writes manager only.
+    // RESIDUAL: docs still contain plaintext pin + phone; rules cannot redact
+    // fields. Crew-directory split (crewPublic) remains a Phase 3b TODO.
+    match /crew/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create, update, delete: if isManager();
+    }
+
+    // ── WorkOrders: crew read; completion-field updates only; no create/delete.
+    // Covers submitCrewWOComplete/crewWOAddPhoto/crew notes/reopen (all use
+    // the keys below). Manager-only flows (assign, type, dueDate, create,
+    // archive via status is allowed key — note archive also sets archivedAt,
+    // a MANAGER flow: crewAnon update touching archivedAt will deny).
+    // Completed-WO backfill shape (v8). Exactly the keys the backfill payload uses.
+    function woBackfillOk(d, docId) {
+      return d.keys().hasOnly(['id','type','community','date','dateReceived','woNumber',
+          'address','village','ownerName','requestType','details','assignedTo',
+          'completedPhoto','createdAt','source','propertyId','fullAddress','status',
+          'dateCompleted','completedOn','completedBy','completedNotes','dueDate','archivedAt'])
+        && d.keys().hasAll(['id','type','community','woNumber','address','village',
+          'details','status','dateCompleted','completedOn','completedBy'])
+        && d.id == docId
+        && d.community == 'The Lexington Club'
+        && d.status in ['completed', 'archived']
+        && d.completedBy == 'Manager'
+        && d.type in ['landscape', 'irrigation']
+        && d.woNumber is string && d.woNumber.matches('^[0-9]{6}$')
+        && d.completedOn is string && d.completedOn.matches('^[0-9]{1,2}/[0-9]{1,2}/20[0-9]{2}$')
+        && d.dateCompleted == d.completedOn
+        && d.details is string && d.details.size() <= 500
+        && (!('completedNotes' in d) || (d.completedNotes is string && d.completedNotes.size() <= 500))
+        && (!('completedPhoto' in d) || d.completedPhoto == '')
+        && (!('assignedTo' in d) || d.assignedTo == '__team__');
+    }
+    match /workOrders/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow delete: if isManager();
+      allow create: if isManager()
+        // read-bot: create open Lexington Club work orders from Castle Group emails, 2026-10-24
+        || (isBot() && request.resource.data.community == 'The Lexington Club'
+            && request.resource.data.status == 'open')
+        // read-bot: backfill already-completed Lexington Club WOs from Castle Group emails, 2026-10-28.
+        // Create only (a create can never overwrite an existing doc); bot still has no update/delete.
+        || (isBot() && woBackfillOk(request.resource.data, docId));
+      allow update: if isManager() || (isCrewAnon() && changedOnly(
+        ['status','completedOn','dateCompleted','completedBy','completedNotes',
+         'completedNotesOriginal','completedPhoto','partsUsed']));
+    }
+
+    // ── Flags: crew read + create (core ask) + resolve/photo updates only.
+    // Covers saveFlag create-then-photo, sca_submit resolutions/new flags,
+    // resolveFlag. Delete manager only. Create is a setDoc on a new id.
+    match /flags/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create: if isManager() || isCrewAnon();
+      allow update: if isManager() || (isCrewAnon() && changedOnly(
+        ['resolved','resolveNote','resolveDate','resolvedBy','resolvePhoto','photo']));
+      allow delete: if isManager();
+    }
+
+    // ── WetChecks: crew read/create + progress updates (start is a create,
+    // issues/notes/end are updates to the same doc — create-only would break it).
+    match /wetChecks/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create: if isManager() || isCrewAnon();
+      allow update: if isManager() || (isCrewAnon() && changedOnly(
+        ['status','endedAt','durationMin','issues','notes','zonesChecked']));
+      allow delete: if isManager();
+    }
+
+    // ── Treatments (Pest & Fertilization reports, added 2026-10-20):
+    // same access model as wetChecks.
+    match /treatments/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create: if isManager() || isCrewAnon();
+      allow update: if isManager() || (isCrewAnon() && changedOnly(
+        ['status','endedAt','durationMin','serviceTypes','serviceOther','products',
+         'weatherTemp','weatherWind','stayOffUntilDry','irrigMode','irrigHours',
+         'nextVisit','issues','notes','by','baitStationsRefilled']));
+      allow delete: if isManager();
+    }
+
+    // ── Inventory: crew read (WO parts picker); qty deduction on WO completion
+    // only (submitCrewWOComplete decrements qty + appends usageHistory).
+    // Strict owner model "crew read-only" would break parts deduction — see plan.
+    match /inventory/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create, delete: if isManager();
+      allow update: if isManager() || (isCrewAnon() && changedOnly(['qty','usageHistory']));
+    }
+
+    // ── Equipment: crew read only (photo-save flow is a manager sheet).
+    match /equipment/{docId} {
+      allow get, list: if isManager() || isBot() || isCrewAnon();
+      allow create, update, delete: if isManager();
+    }
+
+    // ── Attendance: manager read; crew create + clock-out update.
+    // v2 allowed create only, which breaks crewClockOut (setDoc on the
+    // existing att_<crew>_<date> doc = update). v3 fixes that, restricted.
+    // Rules cannot verify the caller IS that crew member (no crew login).
+    match /attendance/{docId} {
+      allow get, list: if isManager();
+      allow create: if isManager() || isCrewAnon();
+      allow update: if isManager() || (isCrewAnon()
+        && changedOnly(['clockInISO','clockOutISO','status','note']));
+      allow delete: if isManager();
+    }
+
+    // ── CustomerRequests: CONFLICT — portal and crew share crewAnon, so this
+    // cannot be tightened without breaking the portal (Phase 4 decision).
+    // Portal needs: list by propId, create (addDoc), update photo after upload.
+    // App manager needs: status/review updates (markCreqStatus sets status +
+    // '<status>At'). v3 keeps read/create, restricts crewAnon update keys,
+    // delete manager only. Portal remains impersonable by email — Phase 4.
+    match /customerRequests/{docId} {
+      allow get, list: if isManager() || isCrewAnon();
+      allow create: if isManager() || isCrewAnon();
+      allow update: if isManager() || (isCrewAnon() && changedOnly(
+        ['photo','status','reviewedAt','completedAt','flagId']));
+      allow delete: if isManager();
+    }
+
+    // Ara receptionist calls (app v69, PR #15). Bot creates/fills post-call fields; manager reads/handles/deletes.
+    function receptionistCallCreateOk(data, callId) {
+      return data.keys().hasOnly([
+          'callSid', 'from', 'callerName', 'startedAt', 'endedAt', 'durationSec',
+          'kind', 'callbackAt', 'reason', 'message', 'summary', 'transcript',
+          'status', 'source', 'createdAt',
+          // outbound calls placed by Ara (notes only, no transcript)
+          'direction', 'outcome', 'answers', 'followUp'
+        ])
+        && data.status == 'new'
+        && data.source == 'ara'
+        && (!('callSid' in data) || data.callSid == callId)
+        && (!('from' in data) || data.from is string)
+        && (!('callerName' in data) || data.callerName == null || data.callerName is string)
+        && (!('startedAt' in data) || data.startedAt is timestamp)
+        // null until the call ends
+        && (!('endedAt' in data) || data.endedAt == null || data.endedAt is timestamp)
+        && (!('durationSec' in data) || data.durationSec == null || data.durationSec is int || data.durationSec is float)
+        && (!('kind' in data) || data.kind in ['callback', 'message', 'no_message', 'outbound'])
+        && (!('callbackAt' in data) || data.callbackAt == null || data.callbackAt is timestamp)
+        && (!('reason' in data) || data.reason == null || data.reason is string)
+        && (!('message' in data) || data.message == null || data.message is string)
+        && (!('summary' in data) || data.summary == null || data.summary is string)
+        && (!('transcript' in data) || data.transcript == null || data.transcript is list)
+        && (!('direction' in data) || data.direction in ['inbound', 'outbound'])
+        && (!('outcome' in data) || data.outcome in ['person', 'voicemail', 'ivr_dead_end', 'wrong_number', 'refused', 'no_answer', 'busy', 'failed', 'canceled'])
+        && (!('answers' in data) || (data.answers is list && data.answers.size() <= 10))
+        && (!('followUp' in data) || data.followUp == null || data.followUp is string)
+        // Server clock. Not request.time.
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    match /receptionistCalls/{callId} {
+      allow read: if isManager();
+      allow create: if isBot() && receptionistCallCreateOk(request.resource.data, callId);
+      // Bot may fill in the post-call fields only. Manager updates are the
+      // handled flag, handledAt, handledBy, and note.
+      allow update: if isManager()
+        || (isBot()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['summary', 'transcript', 'endedAt', 'durationSec']));
+      // Test docs and anything else the manager wants gone. The bot cannot delete.
+      allow delete: if isManager();
+    }
+
+    function propertyDirectoryOk(data) {
+      return data.keys().hasOnly(['name', 'address'])
+        && data.name is string
+        && data.address is string
+        && data.name.size() <= 300
+        && data.address.size() <= 500;
+    }
+    match /propertyDirectory/{propId} {
+      allow read: if isCrewAuth() || isManager() || isBot();
+      allow create, update: if isManager() && propertyDirectoryOk(request.resource.data);
+      allow delete: if isManager();
+    }
+
+    // ── jobCosting (v75, 2026-10-29): manager-only Job costing site days + break-even settings.
+    match /jobCosting/{docId} {
+      allow read, create, update, delete: if isManager();
+    }
+
+    // ── Bills & Expenses (v78, 2026-11-14, PR #25): manager-only finance/balances, bills, billPayments, financeInvoices.
+    function billsMoneyOk(n) {
+      return n is number && n >= 0 && n <= 100000000;
+    }
+
+    // The web SDK writes whole numbers as doubles, so `is int` would reject
+    // a due day the manager just saved. math.round keeps 1.5 out.
+    function billsWholeOk(n) {
+      return n is number && n == math.round(n);
+    }
+
+    function billsBalanceSlotOk(slot) {
+      return slot.keys().hasOnly(['amount', 'asOf', 'source'])
+        && (slot.amount == null || billsMoneyOk(slot.amount))
+        && (slot.asOf == null || (slot.asOf is string && slot.asOf.size() <= 40))
+        && (slot.source is string && slot.source.size() <= 40);
+    }
+
+    function billsQuickbooksSlotOk(slot) {
+      return slot.keys().hasOnly(['asOf', 'source', 'connected'])
+        && (slot.asOf == null || (slot.asOf is string && slot.asOf.size() <= 40))
+        && (slot.source is string && slot.source.size() <= 40)
+        && slot.connected is bool;
+    }
+
+    function financeBalancesOk(data) {
+      return data.keys().hasOnly([
+          'id', 'kind', 'chase0714', 'boa1003', 'quickbooks', 'updatedAt', 'updatedBy'
+        ])
+        && data.kind == 'balances'
+        && billsBalanceSlotOk(data.chase0714)
+        && billsBalanceSlotOk(data.boa1003)
+        && billsQuickbooksSlotOk(data.quickbooks)
+        && data.updatedAt is string
+        && data.updatedBy is string;
+    }
+
+    function billCategoryOk(category) {
+      return category in [
+        'Payroll',
+        'Vehicles & equipment',
+        'Loans',
+        'Rent & storage',
+        'Insurance',
+        'Fuel',
+        'Services/software/phone',
+        'Crew operating',
+        'Card minimums/Affirm',
+        'Personal'
+      ];
+    }
+
+    function billsIsoDayOk(s) {
+      return s is string && s.size() == 10;
+    }
+
+    function billsNoSecretKeys(data) {
+      return !data.keys().hasAny([
+        'accountNumber', 'accountnumber', 'routing', 'routingNumber', 'routingnumber',
+        'password', 'token', 'accessToken', 'accesstoken', 'secret', 'ssn',
+        'credential', 'credentials', 'cookie'
+      ]);
+    }
+
+    function billOptionalIdOk(v) {
+      return v == null || (v is string && v.size() <= 120);
+    }
+
+    function billClassificationOriginalOk(orig) {
+      return orig.keys().hasOnly([
+          'id', 'name', 'category', 'amount', 'recurrence', 'dueDay', 'dueDate',
+          'type', 'variableAmount', 'notes', 'active', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && billsNoSecretKeys(orig)
+        && (!('id' in orig) || (orig.id is string && orig.id.size() <= 120))
+        && (!('name' in orig) || (orig.name is string && orig.name.size() <= 200))
+        && (!('category' in orig) || billCategoryOk(orig.category))
+        && (!('amount' in orig) || billsMoneyOk(orig.amount))
+        && (!('recurrence' in orig) || orig.recurrence in ['monthly', 'once'])
+        && (!('dueDay' in orig) || orig.dueDay == null || (billsWholeOk(orig.dueDay) && orig.dueDay >= 1 && orig.dueDay <= 31))
+        && (!('dueDate' in orig) || orig.dueDate == null || billsIsoDayOk(orig.dueDate))
+        && (!('type' in orig) || orig.type in ['fixed', 'credit_card'])
+        && (!('variableAmount' in orig) || orig.variableAmount is bool)
+        && (!('notes' in orig) || (orig.notes is string && orig.notes.size() <= 2000))
+        && (!('active' in orig) || orig.active is bool)
+        && (!('createdAt' in orig) || (orig.createdAt is string && orig.createdAt.size() <= 40))
+        && (!('updatedAt' in orig) || (orig.updatedAt is string && orig.updatedAt.size() <= 40))
+        && (!('updatedBy' in orig) || (orig.updatedBy is string && orig.updatedBy.size() <= 200));
+    }
+
+    function billClassificationOk(c) {
+      return c.keys().hasOnly(['action', 'at', 'signal', 'reason', 'original'])
+        && billsNoSecretKeys(c)
+        && (!('action' in c) || (c.action is string && c.action.size() > 0 && c.action.size() <= 80))
+        && (!('at' in c) || (c.at is string && c.at.size() <= 40))
+        && (!('signal' in c) || (c.signal is string && c.signal.size() <= 80))
+        && (!('reason' in c) || (c.reason is string && c.reason.size() <= 500))
+        && (!('original' in c) || (c.original is map && billClassificationOriginalOk(c.original)));
+    }
+
+    function billTemplateOk(data) {
+      return data.keys().hasOnly([
+          'id', 'name', 'category', 'amount', 'recurrence', 'dueDay', 'dueDate',
+          'type', 'variableAmount', 'notes', 'active', 'createdAt', 'updatedAt', 'updatedBy',
+          'kind', 'funding', 'fundingAccountId', 'settlementAccountId', 'classification'
+        ])
+        && billsNoSecretKeys(data)
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 200
+        && billCategoryOk(data.category)
+        && billsMoneyOk(data.amount)
+        && data.recurrence in ['monthly', 'once']
+        && data.type in ['fixed', 'credit_card']
+        && data.variableAmount is bool
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.active is bool
+        && data.createdAt is string
+        && data.createdAt.size() <= 40
+        && data.updatedAt is string
+        && data.updatedAt.size() <= 40
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 200
+        && (!('kind' in data) || data.kind in ['bill', 'budget'])
+        && (!('funding' in data) || data.funding in ['card', 'bank', 'unknown'])
+        && (!('fundingAccountId' in data) || billOptionalIdOk(data.fundingAccountId))
+        && (!('settlementAccountId' in data) || billOptionalIdOk(data.settlementAccountId))
+        && (!('classification' in data) || (data.classification is map && billClassificationOk(data.classification)))
+        && (
+          (data.recurrence == 'monthly'
+            && billsWholeOk(data.dueDay)
+            && data.dueDay >= 1
+            && data.dueDay <= 31
+            && data.dueDate == null)
+          || (data.recurrence == 'once'
+            && data.dueDate is string
+            && data.dueDate.size() == 10
+            && data.dueDay == null)
+        );
+    }
+
+    function billPaymentOk(data) {
+      return data.keys().hasOnly([
+          'id', 'billId', 'month', 'amountPaid', 'paidAt', 'paidBy', 'status', 'expectedAmount'
+        ])
+        && data.billId is string
+        && data.billId.size() > 0
+        && data.billId.size() <= 120
+        && data.month is string
+        && data.month.size() == 7
+        && billsMoneyOk(data.amountPaid)
+        && data.paidAt is string
+        && data.paidAt.size() == 10
+        && data.paidBy is string
+        && data.paidBy.size() <= 200
+        && data.status == 'paid'
+        && billsMoneyOk(data.expectedAmount);
+    }
+
+    function financeInvoiceOk(data) {
+      return data.keys().hasOnly([
+          'id', 'customer', 'invoiceNumber', 'amount', 'dueDate', 'status',
+          'source', 'notes', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.customer is string
+        && data.customer.size() > 0
+        && data.customer.size() <= 200
+        && data.invoiceNumber is string
+        && data.invoiceNumber.size() > 0
+        && data.invoiceNumber.size() <= 60
+        && billsMoneyOk(data.amount)
+        && data.dueDate is string
+        && data.dueDate.size() == 10
+        && data.status in ['open', 'paid']
+        && data.source in ['manual', 'quickbooks']
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.createdAt is string
+        && data.updatedAt is string
+        && data.updatedBy is string;
+    }
+
+    match /finance/{docId} {
+      allow read: if isManager();
+      allow create, update: if isManager()
+        && docId == 'balances'
+        && financeBalancesOk(request.resource.data);
+      allow delete: if isManager();
+    }
+
+    match /bills/{billId} {
+      allow read: if isManager();
+      allow create, update: if isManager() && billTemplateOk(request.resource.data);
+      allow delete: if isManager();
+    }
+
+    match /billPayments/{paymentId} {
+      allow read: if isManager();
+      allow create, update: if isManager() && billPaymentOk(request.resource.data);
+      allow delete: if isManager();
+    }
+
+    match /financeInvoices/{invoiceId} {
+      allow read: if isManager();
+      allow create, update: if isManager() && financeInvoiceOk(request.resource.data);
+      allow delete: if isManager();
+    }
+
+    // PR #30 finance import collections and new optional bill fields (manager-only).
+    // Crew and the read-bot have no access. No credential-like keys.
+    function financeFreshnessOk(slot) {
+      return slot.keys().hasOnly(['source', 'importedAt', 'throughDate'])
+        && billsNoSecretKeys(slot)
+        && (!('source' in slot) || (slot.source is string && slot.source.size() <= 80))
+        && (!('importedAt' in slot) || (slot.importedAt is string && slot.importedAt.size() <= 40))
+        && (!('throughDate' in slot) || slot.throughDate == '' || billsIsoDayOk(slot.throughDate));
+    }
+
+    function financeAccountOk(data) {
+      return data.keys().hasOnly([
+          'id', 'institution', 'mask', 'kind', 'name', 'balanceKey', 'freshness'
+        ])
+        && billsNoSecretKeys(data)
+        && data.id is string
+        && data.id.size() > 0
+        && data.id.size() <= 120
+        && data.institution is string
+        && data.institution.size() <= 80
+        && data.mask is string
+        && data.mask.size() == 4
+        && data.mask.matches('^[0-9]{4}$')
+        && data.kind in ['bank', 'credit']
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 200
+        && (!('balanceKey' in data) || (data.balanceKey is string && data.balanceKey.size() <= 40))
+        && (!('freshness' in data) || data.freshness == null || (data.freshness is map && financeFreshnessOk(data.freshness)));
+    }
+
+    function financeAssignmentOk(a) {
+      return a.keys().hasOnly(['target', 'category', 'budgetId', 'billId', 'confidence', 'confirmed'])
+        && billsNoSecretKeys(a)
+        && a.target in ['category', 'budget', 'bill', 'personal', 'transfer', 'unmatched']
+        && a.category is string
+        && a.category.size() <= 80
+        && a.budgetId is string
+        && a.budgetId.size() <= 120
+        && a.billId is string
+        && a.billId.size() <= 120
+        && a.confidence in ['none', 'low', 'high', 'manual']
+        && a.confirmed is bool;
+    }
+
+    function financeTransactionOk(data) {
+      return data.keys().hasOnly([
+          'id', 'source', 'sourceId', 'accountId', 'counterAccountId', 'settlementGroup',
+          'amount', 'direction', 'kind', 'purchaseDate', 'effectiveDate', 'status',
+          'supersedes', 'merchant', 'memo', 'importedAt', 'assignment', 'suggestion'
+        ])
+        && billsNoSecretKeys(data)
+        && data.id is string
+        && data.id.size() > 0
+        && data.id.size() <= 200
+        && data.source is string
+        && data.source.size() > 0
+        && data.source.size() <= 80
+        && data.sourceId is string
+        && data.sourceId.size() > 0
+        && data.sourceId.size() <= 160
+        && data.accountId is string
+        && data.accountId.size() > 0
+        && data.accountId.size() <= 120
+        && (!('counterAccountId' in data) || (data.counterAccountId is string && data.counterAccountId.size() <= 120))
+        && (!('settlementGroup' in data) || (data.settlementGroup is string && data.settlementGroup.size() <= 160))
+        && billsMoneyOk(data.amount)
+        && data.direction in ['in', 'out']
+        && data.kind in ['card_purchase', 'card_payment', 'bank_debit', 'bank_credit', 'transfer', 'refund', 'fee', 'unknown']
+        && billsIsoDayOk(data.purchaseDate)
+        && billsIsoDayOk(data.effectiveDate)
+        && data.status in ['pending', 'posted']
+        && (!('supersedes' in data) || (data.supersedes is string && data.supersedes.size() <= 160))
+        && data.merchant is string
+        && data.merchant.size() <= 200
+        && (!('memo' in data) || (data.memo is string && data.memo.size() <= 500))
+        && (!('importedAt' in data) || (data.importedAt is string && data.importedAt.size() <= 40))
+        && data.assignment is map
+        && financeAssignmentOk(data.assignment)
+        && (!('suggestion' in data) || data.suggestion == null || (data.suggestion is map && financeAssignmentOk(data.suggestion)));
+    }
+
+    match /financeAccounts/{accountId} {
+      allow read: if isManager();
+      allow create, update: if isManager()
+        && financeAccountOk(request.resource.data)
+        && request.resource.data.id == accountId;
+      allow delete: if isManager();
+    }
+
+    match /financeTransactions/{txId} {
+      allow read: if isManager();
+      allow create, update: if isManager()
+        && financeTransactionOk(request.resource.data)
+        && request.resource.data.id == txId;
+      allow delete: if isManager();
+    }
+
+
+    // ---- Aspen Ridge resident portal (repo firestore.residentPortal.rules, PR #33; shared login contact+aspen@yourdiamondlawn.com) ----
+    // FRAGMENT — paste this inside the existing
+    //   match /databases/{database}/documents { ... }
+    // block, next to the other matches. Do not deploy this file by itself.
+    // It is not a complete ruleset. The live rules file is not in this
+    // repository. The owner publishes rules separately. Do not deploy until
+    // the owner approves, and do not deploy before the edit described below.
+    //
+    // Aspen Ridge resident requests. One shared password account creates
+    // requests. It cannot read them back, and it cannot read any other
+    // collection this fragment knows about. The onsite manager
+    // (onsite@myaspenridge.com) can read residentRequests only. She cannot
+    // read properties, work orders, rates, or other customers. isManager()
+    // is the existing helper and is not redefined here.
+    //
+    // REQUIRED EDIT in the LIVE file before the resident account exists.
+    // This fragment cannot override a broader allow. If any match still says
+    //   allow read: if request.auth != null;
+    // the shared resident password satisfies it and can read that data.
+    // Change each operational condition in place to:
+    //   allow read: if isCrewAuth() || isManager();
+    // (and the same for the writes crew already make). Do this for properties,
+    // routes, workOrders, flags, crew, inventory, equipment, attendance,
+    // customerRequests, propEvents, wetChecks, treatments, propertyDirectory,
+    // and any other Diamond Ops match that uses request.auth != null.
+    // Do not change fitness. That match already requires a verified password
+    // user and must stay that way. isCrewAuth() is defined below. Paste it once.
+    //
+    // Money checks here are a single cheap test for $ € £. The app also rejects
+    // amounts like 125.00 and the words invoice, estimate, and quote next to a
+    // number before it writes. Longer patterns are not repeated in these rules:
+    // Firestore stops evaluating a ruleset past 1000 expressions.
+    //
+    // Assumed data model
+    // residentPortal/aspen
+    //   { enabled: bool, propertyId, communityName, residentEmail, updatedAt }
+    // residentPortalAddresses/{addressId}
+    //   { propertyId, addressId, fullAddress, label, active }
+    // residentRequests/{id}
+    //   Resident create once, status pending. No read, no list, no update, no delete.
+    //   Owner: pending -> approved (with workOrderId) or declined.
+    //   Crew (anonymous) or owner: approved -> completed, then one photo URL.
+    //   Owner: notifyStatus none -> sent.
+    // residentPortalSlots/{slotId}
+    //   { requestId, kind: 'addr' | 'hour' }
+    //   Same batch as the request. Two per address per UTC day. Four per UTC hour.
+
+    // isCrewAuth() is defined once with the core helpers above.
+
+    function isAspenResident() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email == 'contact+aspen@yourdiamondlawn.com';
+    }
+
+    function isAspenOnsite() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email == 'onsite@myaspenridge.com';
+    }
+
+    function aspenPad(n) {
+      return n < 10 ? '0' + string(n) : string(n);
+    }
+
+    function aspenDayKey() {
+      return string(request.time.year())
+        + aspenPad(request.time.month())
+        + aspenPad(request.time.day());
+    }
+
+    function aspenHourKey() {
+      return aspenDayKey() + aspenPad(request.time.hours());
+    }
+
+    function aspenPlain(s, lo, hi) {
+      return s is string && s.size() >= lo && s.size() <= hi && !s.matches('.*[$€£].*');
+    }
+
+    function aspenRequestIdOk(id) {
+      return id is string && id.matches('^ar_[a-z0-9]{8,20}$');
+    }
+
+    function aspenKeysOk() {
+      return request.resource.data.keys().hasOnly([
+        'propertyId', 'addressId', 'addressLabel', 'residentName', 'requestType', 'kind',
+        'description', 'notifyEmail', 'photoPaths', 'photoCount', 'status', 'createdAt',
+        'createdBy', 'addrSlot', 'hourSlot', 'workOrderId', 'decidedAt', 'declineReason',
+        'completedAt', 'completedPhoto', 'completedBy', 'notifyStatus', 'notifySentAt'
+      ]);
+    }
+
+    function aspenTextOk() {
+      let d = request.resource.data;
+      return aspenPlain(d.addressLabel, 1, 200)
+        && aspenPlain(d.residentName, 2, 80)
+        && aspenPlain(d.description, 8, 2000)
+        && !d.description.matches('.*[0-9]+\\.[0-9]{2}.*')
+        && aspenPlain(d.declineReason, 0, 300)
+        && aspenPlain(d.completedBy, 0, 80)
+        && d.notifyEmail is string && d.notifyEmail.size() <= 120
+        && (d.notifyEmail.size() == 0 || d.notifyEmail.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'));
+    }
+
+    function aspenTypeOk() {
+      let d = request.resource.data;
+      return d.requestType in ['weeds', 'trimming', 'irrigation', 'plants', 'other', 'estimate']
+        && ((d.requestType == 'estimate' && d.kind == 'estimate')
+          || (d.requestType != 'estimate' && d.kind == 'maintenance'))
+        && d.addrSlot in ['1', '2']
+        && d.hourSlot in ['1', '2', '3', '4']
+        && d.status in ['pending', 'approved', 'declined', 'completed']
+        && d.notifyStatus in ['none', 'sent'];
+    }
+
+    function aspenPhotoOk(id) {
+      let photos = request.resource.data.photoPaths;
+      let n = request.resource.data.photoCount;
+      return photos is list && photos.size() <= 4
+        && n is number && n == math.round(n) && photos.size() == math.round(n)
+        && (photos.size() < 1 || photos[0] == 'residentRequests/' + id + '/0.jpg')
+        && (photos.size() < 2 || photos[1] == 'residentRequests/' + id + '/1.jpg')
+        && (photos.size() < 3 || photos[2] == 'residentRequests/' + id + '/2.jpg')
+        && (photos.size() < 4 || photos[3] == 'residentRequests/' + id + '/3.jpg');
+    }
+
+    function aspenLinkedOk() {
+      let d = request.resource.data;
+      return d.propertyId is string && d.propertyId.size() <= 80
+        && d.propertyId == get(/databases/$(database)/documents/residentPortal/aspen).data.propertyId
+        && d.addressId is string && d.addressId.size() <= 80
+        && d.createdBy is string && d.createdBy.size() > 0 && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.workOrderId is string && d.workOrderId.size() <= 40
+        && d.completedPhoto is string && d.completedPhoto.size() <= 2000
+        && (d.completedAt == null || d.completedAt is timestamp)
+        && (d.decidedAt == null || d.decidedAt is timestamp)
+        && (d.notifySentAt == null || d.notifySentAt is timestamp);
+    }
+
+    function aspenCoreSame() {
+      let d = request.resource.data;
+      return d.propertyId == resource.data.propertyId
+        && d.addressId == resource.data.addressId
+        && d.addressLabel == resource.data.addressLabel
+        && d.residentName == resource.data.residentName
+        && d.requestType == resource.data.requestType
+        && d.kind == resource.data.kind
+        && d.description == resource.data.description
+        && d.notifyEmail == resource.data.notifyEmail
+        && d.photoPaths == resource.data.photoPaths
+        && d.photoCount == resource.data.photoCount
+        && d.createdAt == resource.data.createdAt
+        && d.createdBy == resource.data.createdBy
+        && d.addrSlot == resource.data.addrSlot
+        && d.hourSlot == resource.data.hourSlot;
+    }
+
+    function aspenResidentCreate(id) {
+      let d = request.resource.data;
+      let addr = get(/databases/$(database)/documents/residentPortalAddresses/$(d.addressId)).data;
+      return isAspenResident()
+        && aspenRequestIdOk(id)
+        && get(/databases/$(database)/documents/residentPortal/aspen).data.enabled == true
+        && d.status == 'pending'
+        && d.createdAt == request.time
+        && d.createdBy == request.auth.uid
+        && d.workOrderId == ''
+        && d.declineReason == ''
+        && d.completedPhoto == ''
+        && d.completedBy == ''
+        && d.completedAt == null
+        && d.decidedAt == null
+        && d.notifyStatus == 'none'
+        && d.notifySentAt == null
+        && exists(/databases/$(database)/documents/residentPortalAddresses/$(d.addressId))
+        && addr.active == true
+        && addr.fullAddress == d.addressLabel
+        && addr.propertyId == d.propertyId
+        && getAfter(/databases/$(database)/documents/residentPortalSlots/$( 'a_' + aspenDayKey() + '_' + d.addressId + '_' + d.addrSlot )).data.requestId == id
+        && getAfter(/databases/$(database)/documents/residentPortalSlots/$( 'h_' + aspenHourKey() + '_' + d.hourSlot )).data.requestId == id;
+    }
+
+    function aspenOwnerDecision() {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      return isManager()
+        && resource.data.status == 'pending'
+        && d.notifyStatus == resource.data.notifyStatus
+        && d.completedAt == resource.data.completedAt
+        && d.completedPhoto == resource.data.completedPhoto
+        && d.completedBy == resource.data.completedBy
+        && (
+          (d.status == 'approved'
+            && d.workOrderId.matches('^arwo_[a-z0-9]{4,22}$')
+            && d.declineReason == ''
+            && d.decidedAt == request.time
+            && changed.hasOnly(['status', 'workOrderId', 'decidedAt']))
+          || (d.status == 'declined'
+            && d.workOrderId == ''
+            && d.decidedAt == request.time
+            && changed.hasOnly(['status', 'declineReason', 'decidedAt']))
+        );
+    }
+
+    function aspenOpsComplete() {
+      let d = request.resource.data;
+      return (isCrewAuth() || isManager())
+        && resource.data.status == 'approved'
+        && resource.data.workOrderId.size() > 4
+        && d.status == 'completed'
+        && d.workOrderId == resource.data.workOrderId
+        && d.decidedAt == resource.data.decidedAt
+        && d.declineReason == resource.data.declineReason
+        && d.notifyStatus == resource.data.notifyStatus
+        && d.completedAt == request.time
+        && d.completedBy.size() > 0
+        && (d.completedPhoto == '' || d.completedPhoto.matches('^https://.*'))
+        && d.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt', 'completedPhoto', 'completedBy']);
+    }
+
+    function aspenPhotoFollowUp() {
+      let d = request.resource.data;
+      return (isCrewAuth() || isManager())
+        && resource.data.status == 'completed'
+        && d.status == 'completed'
+        && resource.data.completedPhoto == ''
+        && d.completedPhoto.matches('^https://.*')
+        && d.completedAt == resource.data.completedAt
+        && d.workOrderId == resource.data.workOrderId
+        && d.diff(resource.data).affectedKeys().hasOnly(['completedPhoto']);
+    }
+
+    function aspenNotifySent() {
+      let d = request.resource.data;
+      return isManager()
+        && resource.data.status == 'completed'
+        && resource.data.notifyEmail.size() > 0
+        && resource.data.notifyStatus == 'none'
+        && d.status == 'completed'
+        && d.notifyStatus == 'sent'
+        && d.notifySentAt == request.time
+        && d.diff(resource.data).affectedKeys().hasOnly(['notifyStatus', 'notifySentAt']);
+    }
+
+    function aspenPortalConfigOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['enabled', 'propertyId', 'communityName', 'residentEmail', 'updatedAt'])
+        && d.enabled is bool
+        && d.propertyId is string && d.propertyId.size() > 0 && d.propertyId.size() <= 80
+        && d.communityName == 'Aspen Ridge'
+        && d.residentEmail == 'contact+aspen@yourdiamondlawn.com'
+        && d.updatedAt == request.time;
+    }
+
+    function aspenAddressOk(addressId) {
+      let d = request.resource.data;
+      return addressId == d.addressId
+        && d.keys().hasOnly(['propertyId', 'addressId', 'fullAddress', 'label', 'active'])
+        && d.propertyId == get(/databases/$(database)/documents/residentPortal/aspen).data.propertyId
+        && aspenPlain(d.fullAddress, 1, 200)
+        && aspenPlain(d.label, 1, 200)
+        && d.active is bool;
+    }
+
+    match /residentPortal/{docId} {
+      allow read: if isManager() && docId == 'aspen';
+      allow create, update: if isManager() && docId == 'aspen' && aspenPortalConfigOk();
+      allow delete: if false;
+    }
+
+    match /residentPortalAddresses/{addressId} {
+      allow read: if isManager();
+      allow create, update: if isManager() && aspenAddressOk(addressId);
+      allow delete: if isManager();
+    }
+
+    match /residentRequests/{requestId} {
+      allow get, list: if isManager() || isAspenOnsite();
+      allow create: if aspenKeysOk() && aspenTextOk() && aspenTypeOk() && aspenPhotoOk(requestId)
+        && aspenLinkedOk() && aspenResidentCreate(requestId);
+      allow update: if aspenKeysOk() && aspenTextOk() && aspenTypeOk() && aspenPhotoOk(requestId)
+        && aspenLinkedOk() && aspenCoreSame()
+        && (aspenOwnerDecision() || aspenOpsComplete() || aspenPhotoFollowUp() || aspenNotifySent());
+      allow delete: if isManager();
+    }
+
+    match /residentPortalSlots/{slotId} {
+      allow read: if isManager();
+      allow create: if isAspenResident()
+        && request.resource.data.keys().hasOnly(['requestId', 'kind'])
+        && aspenRequestIdOk(request.resource.data.requestId)
+        && request.resource.data.kind in ['addr', 'hour']
+        && (
+          (request.resource.data.kind == 'addr'
+            && slotId == 'a_' + aspenDayKey() + '_'
+              + getAfter(/databases/$(database)/documents/residentRequests/$(request.resource.data.requestId)).data.addressId
+              + '_'
+              + getAfter(/databases/$(database)/documents/residentRequests/$(request.resource.data.requestId)).data.addrSlot)
+          || (request.resource.data.kind == 'hour'
+            && slotId == 'h_' + aspenHourKey() + '_'
+              + getAfter(/databases/$(database)/documents/residentRequests/$(request.resource.data.requestId)).data.hourSlot)
+        );
+      allow update: if false;
+      allow delete: if isManager();
+    }
+
+    // ---- end Aspen Ridge resident portal ----
+
+    // ---- Fitness (personal, owner-only) — from repo firestore.fitness.rules (PR #27) ----
+    // FRAGMENT — paste this inside the existing
+    //   match /databases/{database}/documents { ... }
+    // block, next to the other matches. Do not deploy this file by itself.
+    // It is not a complete ruleset. The live rules file is not in this
+    // repository. The owner publishes rules separately. Do not deploy until
+    // the owner approves.
+    //
+    // This is personal health data (body weight, photos, measurements, DEXA).
+    // It is NOT part of Diamond Ops. Do not reuse isManager(). Do not let crew
+    // phones, anonymous auth, or any other account read it.
+    //
+    // How to publish (Firebase Console or the CLI — same result):
+    // 1. Open the LIVE Firestore rules. That file is not in this repo. In the
+    //    console: Build → Firestore Database → Rules. Copy them out before
+    //    editing so you can undo.
+    // 2. Inside the existing `match /databases/{database}/documents { ... }`
+    //    block, paste the functions and the `match /fitness/{uid}` block from
+    //    this file. Put them next to the other collection matches. Do not wrap
+    //    them in a second `service cloud.firestore` block. Do not delete or
+    //    edit the Diamond Ops matches (properties, routes, crew, bills,
+    //    jobCosting, receptionistCalls, and the rest).
+    // 3. Search the live file for a catch-all such as
+    //      match /{document=**} { allow read: if request.auth != null; }
+    //    Firestore ORs every matching allow. A broader allow wins over this
+    //    fragment and would let every signed-in client — including anonymous
+    //    crew phones — read every fitness document. If that catch-all exists,
+    //    narrow it BEFORE relying on this file. This fragment cannot override
+    //    an allow.
+    // 4. Publish. Rules usually take about a minute. Then sign in at
+    //    /fitness/ and save a weigh-in.
+    // 5. Playground check (Rules → Playground), using the real uid from
+    //    Authentication → Users:
+    //      - Signed out, read fitness/{uid}                         → deny
+    //      - Anonymous auth, read fitness/{uid}                     → deny
+    //      - Password auth, email NOT verified, read fitness/{uid}  → deny
+    //      - Verified password auth whose uid matches the path      → allow
+    //      - Verified password auth whose uid does NOT match        → deny
+    //
+    // CLI, only if the owner already deploys a combined rules file from his
+    // own machine: paste this fragment into THAT file, then
+    //   firebase deploy --only firestore:rules
+    // Never point the CLI at this fragment alone. `firebase deploy` replaces
+    // the entire live ruleset with the file you give it.
+    //
+    // Docs, all under the signed-in account's own uid:
+    //   fitness/{uid}
+    //     profile + plan + macros. One document.
+    //   fitness/{uid}/checkins/{YYYY-MM-DD}
+    //   fitness/{uid}/sessions/{YYYY-MM-DD}
+    //   fitness/{uid}/measurements/{id}
+    //   fitness/{uid}/dexa/{id}
+    //     Jan 2, 2026 scan is dexa/2026-01-02.
+    //   fitness/{uid}/fluids/{YYYY-MM-DD}
+    //     That day's drinks: { date, entries: [{ id, name, kind, oz, at }], updatedAt }
+    //
+    // Photos are NOT in Firestore. They go to Cloud Storage at
+    // fitness/{uid}/... and need storage.fitness.rules pasted separately.
+    // Storage rules are a different ruleset. Publishing Firestore rules does
+    // not change them.
+    
+    function fitnessOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+    
+    function fitnessNum(n, lo, hi) {
+      return n is number && n >= lo && n <= hi;
+    }
+    
+    function fitnessNumOrNull(n, lo, hi) {
+      return n == null || fitnessNum(n, lo, hi);
+    }
+    
+    function fitnessDate(d) {
+      return d is string && d.size() == 10;
+    }
+    
+    function fitnessStamp(d) {
+      return d is string && d.size() >= 10 && d.size() <= 40;
+    }
+    
+    function fitnessClock(v) {
+      return v is string && v.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+    
+    // Slimmer than the 2026-11-16 10:45 AM ET ruleset (27dff6fd): the previous
+    // fitnessDayOk also typed key/name/notes and capped their lengths. Calling
+    // that on all 7 week days made fitnessProfileOk exceed Firestore's
+    // 1000-expression limit, so setDoc(seedProfile()) was denied as
+    // PERMISSION_DENIED even though the payload was valid. This keeps hasOnly,
+    // kind enum, and the exercises list cap, which is enough to stay under the
+    // budget. DRAFT ONLY — not published.
+    function fitnessDayOk(day) {
+      return day is map
+        && day.keys().hasOnly(['key', 'name', 'kind', 'notes', 'exercises'])
+        && day.kind in ['lift', 'recovery', 'rest']
+        && day.exercises is list
+        && day.exercises.size() <= 20;
+    }
+    
+    function fitnessProfileOk(data) {
+      return data.keys().hasOnly([
+          'v', 'heightIn', 'startDate', 'startWeightLb', 'targetWeightLb', 'targetBfPct',
+          'targetDate', 'vacationDate', 'deloadStart', 'deloadEnd',
+          'calories', 'proteinG', 'carbsG', 'fatG', 'stepsGoal', 'walkMin', 'plungeGapHours',
+          'fluidTrainOz', 'fluidRestOz', 'paceStart', 'paceEnd',
+          'remindOn', 'remindEveryMin', 'quietStart', 'quietEnd',
+          'equipment', 'guidelines', 'foods', 'week', 'createdAt', 'updatedAt'
+        ])
+        && data.v == 1
+        && fitnessNum(data.heightIn, 48, 96)
+        && fitnessDate(data.startDate)
+        && fitnessNum(data.startWeightLb, 50, 500)
+        && fitnessNum(data.targetWeightLb, 50, 500)
+        && fitnessNum(data.targetBfPct, 1, 60)
+        && fitnessDate(data.targetDate)
+        && fitnessDate(data.vacationDate)
+        && fitnessDate(data.deloadStart)
+        && fitnessDate(data.deloadEnd)
+        && fitnessNum(data.calories, 0, 20000)
+        && fitnessNum(data.proteinG, 0, 2000)
+        && fitnessNum(data.carbsG, 0, 2000)
+        && fitnessNum(data.fatG, 0, 2000)
+        && fitnessNum(data.stepsGoal, 0, 100000)
+        && fitnessNum(data.walkMin, 0, 300)
+        && fitnessNum(data.plungeGapHours, 0, 48)
+        && fitnessNum(data.fluidTrainOz, 16, 400)
+        && fitnessNum(data.fluidRestOz, 16, 400)
+        && fitnessClock(data.paceStart)
+        && fitnessClock(data.paceEnd)
+        && data.remindOn is bool
+        && fitnessNum(data.remindEveryMin, 15, 360)
+        && fitnessClock(data.quietStart)
+        && fitnessClock(data.quietEnd)
+        && data.equipment is list
+        && data.equipment.size() <= 40
+        && data.guidelines is list
+        && data.guidelines.size() <= 20
+        && data.foods is list
+        && data.foods.size() <= 200
+        && data.week is list
+        && data.week.size() == 7
+        && fitnessDayOk(data.week[0])
+        && fitnessDayOk(data.week[1])
+        && fitnessDayOk(data.week[2])
+        && fitnessDayOk(data.week[3])
+        && fitnessDayOk(data.week[4])
+        && fitnessDayOk(data.week[5])
+        && fitnessDayOk(data.week[6])
+        && fitnessStamp(data.createdAt)
+        && fitnessStamp(data.updatedAt);
+    }
+    
+    function fitnessCheckinOk(data, uid) {
+      return data.keys().hasOnly([
+          'date', 'weightLb', 'steps', 'calories', 'protein', 'carbs', 'fat', 'sleepHours',
+          'sauna', 'coldPlunge', 'notes', 'meals', 'photoPath', 'updatedAt'
+        ])
+        && fitnessDate(data.date)
+        && fitnessNumOrNull(data.weightLb, 50, 500)
+        && fitnessNumOrNull(data.steps, 0, 200000)
+        && fitnessNumOrNull(data.calories, 0, 20000)
+        && fitnessNumOrNull(data.protein, 0, 2000)
+        && fitnessNumOrNull(data.carbs, 0, 2000)
+        && fitnessNumOrNull(data.fat, 0, 2000)
+        && fitnessNumOrNull(data.sleepHours, 0, 24)
+        && data.sauna is bool
+        && data.coldPlunge is bool
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.meals is list
+        && data.meals.size() <= 30
+        && data.photoPath is string
+        && data.photoPath.size() <= 300
+        && (data.photoPath == '' || data.photoPath.matches('^fitness/' + uid + '/.+'))
+        && fitnessStamp(data.updatedAt);
+    }
+    
+    function fitnessSessionOk(data) {
+      return data.keys().hasOnly([
+          'date', 'dayKey', 'planName', 'kind', 'deload', 'notes', 'walkDone', 'exercises', 'updatedAt'
+        ])
+        && fitnessDate(data.date)
+        && data.dayKey is string
+        && data.dayKey.size() <= 12
+        && data.planName is string
+        && data.planName.size() <= 80
+        && data.kind in ['lift', 'recovery', 'rest']
+        && data.deload is bool
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && data.walkDone is bool
+        && data.exercises is list
+        && data.exercises.size() <= 24
+        && fitnessStamp(data.updatedAt);
+    }
+    
+    function fitnessMeasureOk(data) {
+      return data.keys().hasOnly([
+          'date', 'waistIn', 'armIn', 'shoulderIn', 'calfIn', 'notes', 'updatedAt'
+        ])
+        && fitnessDate(data.date)
+        && fitnessNumOrNull(data.waistIn, 0, 100)
+        && fitnessNumOrNull(data.armIn, 0, 100)
+        && fitnessNumOrNull(data.shoulderIn, 0, 100)
+        && fitnessNumOrNull(data.calfIn, 0, 100)
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && fitnessStamp(data.updatedAt);
+    }
+    
+    function fitnessFluidOk(data) {
+      return data.keys().hasOnly(['date', 'entries', 'updatedAt'])
+        && fitnessDate(data.date)
+        && data.entries is list
+        && data.entries.size() <= 80
+        && fitnessStamp(data.updatedAt);
+    }
+    
+    function fitnessFoodLogOk(data) {
+      return data.keys().hasOnly(['date', 'entries', 'updatedAt'])
+        && fitnessDate(data.date)
+        && data.entries is list
+        && data.entries.size() <= 40
+        && fitnessStamp(data.updatedAt);
+    }
+
+    function fitnessDexaOk(data) {
+      return data.keys().hasOnly([
+          'date', 'weightLb', 'bfPct', 'fatMassG', 'leanBmcG', 'visceralFatG',
+          'androidPct', 'gynoidPct', 'notes', 'updatedAt'
+        ])
+        && fitnessDate(data.date)
+        && fitnessNum(data.weightLb, 50, 500)
+        && fitnessNum(data.bfPct, 1, 80)
+        && fitnessNum(data.fatMassG, 0, 200000)
+        && fitnessNum(data.leanBmcG, 0, 200000)
+        && fitnessNum(data.visceralFatG, 0, 20000)
+        && fitnessNum(data.androidPct, 0, 80)
+        && fitnessNum(data.gynoidPct, 0, 80)
+        && data.notes is string
+        && data.notes.size() <= 2000
+        && fitnessStamp(data.updatedAt);
+    }
+    
+    match /fitness/{uid} {
+      allow read: if fitnessOwner(uid);
+      allow create, update: if fitnessOwner(uid) && fitnessProfileOk(request.resource.data);
+      allow delete: if fitnessOwner(uid);
+    
+      match /checkins/{day} {
+        allow read: if fitnessOwner(uid);
+        allow create, update: if fitnessOwner(uid)
+          && fitnessCheckinOk(request.resource.data, uid)
+          && request.resource.data.date == day;
+        allow delete: if fitnessOwner(uid);
+      }
+    
+      match /sessions/{day} {
+        allow read: if fitnessOwner(uid);
+        allow create, update: if fitnessOwner(uid)
+          && fitnessSessionOk(request.resource.data)
+          && request.resource.data.date == day;
+        allow delete: if fitnessOwner(uid);
+      }
+    
+      match /measurements/{id} {
+        allow read: if fitnessOwner(uid);
+        allow create, update: if fitnessOwner(uid) && fitnessMeasureOk(request.resource.data);
+        allow delete: if fitnessOwner(uid);
+      }
+    
+      match /dexa/{id} {
+        allow read: if fitnessOwner(uid);
+        allow create, update: if fitnessOwner(uid) && fitnessDexaOk(request.resource.data);
+        allow delete: if fitnessOwner(uid);
+      }
+    
+      match /fluids/{day} {
+        allow read: if fitnessOwner(uid);
+        allow create, update: if fitnessOwner(uid)
+          && fitnessFluidOk(request.resource.data)
+          && request.resource.data.date == day;
+        allow delete: if fitnessOwner(uid);
+      }
+
+      match /foodlog/{day} {
+        allow read: if fitnessOwner(uid);
+        allow create, update: if fitnessOwner(uid)
+          && fitnessFoodLogOk(request.resource.data)
+          && request.resource.data.date == day;
+        allow delete: if fitnessOwner(uid);
+      }
+    }
+    // ---- end Fitness ----
+
+    // ---- PROJECTS RULES BEGIN (2026-12-11) ----
+    // Inserted into a byte-for-byte copy of the live Firestore rules.
+    // No existing rule was edited. isCrewAuth() and isManager() above
+    // are used as they stand and are not defined again in this block.
+    // FRAGMENT — paste this inside the existing
+    //   match /databases/{database}/documents { ... }
+    // block, next to the other matches. Do not deploy this file by itself.
+    // It is not a complete ruleset. Deploying it alone REPLACES every
+    // Firestore rule. The live rules file is not in this repository.
+    // The owner publishes rules separately. Do not deploy until the owner
+    // approves.
+    //
+    // Projects are booked jobs the crew photograph and mark done.
+    // Crew (anonymous sign-in) can read every project and section, because
+    // a collection listen fails entirely if any one document is unreadable,
+    // and every project is created assignedTo "__team__" (General Team).
+    // Crew can update only photo and completion fields, and only while the
+    // section is open. They cannot create or delete a project, and they
+    // cannot write the job text.
+    //
+    // projectPrivate holds the contract amount and office notes. Crew,
+    // the Aspen resident login, and the Aspen onsite login cannot read it.
+    // isManager() is the existing helper and is not redefined here.
+    //
+    // isCrewAuth() is the same helper as firestore.residentPortal.rules.
+    // Paste it once. If the live file already defines isCrewAuth(), delete
+    // the function below and keep the matches.
+    //
+    // Money checks here are $ € £ and a cents amount (125.00). The app also
+    // rejects the words invoice, estimate, and quote next to a number before
+    // it writes. That longer pattern is not repeated here: a section update
+    // that re-checks every photo blows past Firestore's 1000-expression
+    // limit. Office notes on projectPrivate are not crew-visible and may
+    // contain amounts.
+    //
+    // Crew photo updates validate only the newly added photo. Earlier photos
+    // must be unchanged. Marking a section done is a separate write and does
+    // not re-check the photo bodies. The manager cannot rewrite the photo
+    // lists; reopening only clears the completion fields.
+
+    function projText(s, lo, hi) {
+      return s is string
+        && s.size() >= lo
+        && s.size() <= hi
+        && !s.matches('.*[$€£].*')
+        && !s.matches('.*[0-9]+\\.[0-9]{2}.*');
+    }
+
+    function projStamp(s, lo, hi) {
+      return s is string && s.size() >= lo && s.size() <= hi && !s.matches('.*[$€£].*');
+    }
+
+    function projIdOk(id) {
+      return id is string && id.matches('^prj_[a-z0-9]{8,22}$');
+    }
+
+    function secIdOk(id) {
+      return id is string && id.matches('^sec_[a-z0-9]{8,22}$');
+    }
+
+    function projectShape() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'name', 'propertyId', 'propertyName', 'addressLabel', 'unitId',
+          'date', 'description', 'assignedTo', 'kind',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && projText(d.name, 1, 120)
+        && projText(d.propertyId, 0, 80)
+        && projText(d.propertyName, 0, 200)
+        && projText(d.addressLabel, 0, 300)
+        && projText(d.unitId, 0, 160)
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && projText(d.description, 0, 2000)
+        && d.assignedTo == '__team__'
+        && d.kind in ['single', 'stops']
+        && projStamp(d.createdAt, 10, 40)
+        && projStamp(d.updatedAt, 10, 40)
+        && projText(d.createdBy, 1, 80);
+    }
+
+    function sectionKeys(d) {
+      return d.keys().hasOnly([
+        'projectId', 'stopKey', 'stopLabel', 'stopDescription', 'name', 'description',
+        'sort', 'stopSort', 'status', 'beforePhotos', 'afterPhotos',
+        'completedAt', 'completedBy', 'unitId'
+      ]);
+    }
+
+    function sectionTextSame() {
+      let d = request.resource.data;
+      return d.projectId == resource.data.projectId
+        && d.stopKey == resource.data.stopKey
+        && d.stopLabel == resource.data.stopLabel
+        && d.stopDescription == resource.data.stopDescription
+        && d.name == resource.data.name
+        && d.description == resource.data.description
+        && d.sort == resource.data.sort
+        && d.stopSort == resource.data.stopSort
+        && d.unitId == resource.data.unitId;
+    }
+
+    function photoMapOk(p, projectId, sectionId, kind) {
+      return p.keys().hasOnly(['url', 'path', 'at', 'by'])
+        && p.url is string && p.url.size() > 12 && p.url.size() < 2000
+        && p.url.matches('^https://.*')
+        && p.path is string
+        && p.path.matches('^projects/' + projectId + '/' + sectionId + '/' + kind + '_[a-z0-9]{6,20}\\.jpg$')
+        && p.at is string && p.at.size() > 8 && p.at.size() < 40
+        && p.by is string && p.by.size() > 0 && p.by.size() < 80
+        && !p.by.matches('.*[$€£].*');
+    }
+
+    function addedPhoto(next, prev, projectId, sectionId, kind) {
+      return next is list && prev is list && next.size() == prev.size() + 1 && next.size() <= 4 && (
+        (prev.size() == 0 && photoMapOk(next[0], projectId, sectionId, kind))
+        || (prev.size() == 1 && next[0] == prev[0] && photoMapOk(next[1], projectId, sectionId, kind))
+        || (prev.size() == 2 && next[0] == prev[0] && next[1] == prev[1] && photoMapOk(next[2], projectId, sectionId, kind))
+        || (prev.size() == 3 && next[0] == prev[0] && next[1] == prev[1] && next[2] == prev[2] && photoMapOk(next[3], projectId, sectionId, kind))
+      );
+    }
+
+    function projectIsTeam(projectId) {
+      return exists(/databases/$(database)/documents/projects/$(projectId))
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.assignedTo == '__team__';
+    }
+
+    function crewSectionUpdate(id) {
+      let d = request.resource.data;
+      let changed = d.diff(resource.data).affectedKeys();
+      return isCrewAuth()
+        && resource.data.status == 'open'
+        && sectionKeys(d)
+        && sectionTextSame()
+        && projectIsTeam(resource.data.projectId)
+        && (
+          (changed.hasOnly(['beforePhotos'])
+            && d.afterPhotos == resource.data.afterPhotos
+            && d.status == 'open' && d.completedAt == '' && d.completedBy == ''
+            && addedPhoto(d.beforePhotos, resource.data.beforePhotos, d.projectId, id, 'before'))
+          || (changed.hasOnly(['afterPhotos'])
+            && d.beforePhotos == resource.data.beforePhotos
+            && d.status == 'open' && d.completedAt == '' && d.completedBy == ''
+            && addedPhoto(d.afterPhotos, resource.data.afterPhotos, d.projectId, id, 'after'))
+          || (changed.hasOnly(['status', 'completedAt', 'completedBy'])
+            && d.beforePhotos == resource.data.beforePhotos
+            && d.afterPhotos == resource.data.afterPhotos
+            && d.status == 'complete'
+            && resource.data.beforePhotos.size() >= 1
+            && resource.data.afterPhotos.size() >= 1
+            && d.completedAt is string && d.completedAt.size() > 8 && d.completedAt.size() < 40
+            && d.completedBy is string && d.completedBy.size() > 0 && d.completedBy.size() < 80
+            && !d.completedBy.matches('.*[$€£].*'))
+        );
+    }
+
+    function managerSectionUpdate(id) {
+      let d = request.resource.data;
+      return isManager()
+        && sectionKeys(d)
+        && d.projectId == resource.data.projectId
+        && d.projectId is string && d.projectId.matches('^prj_[a-z0-9]{8,22}$')
+        && projText(d.stopKey, 1, 80)
+        && projText(d.stopLabel, 1, 300)
+        && projText(d.stopDescription, 0, 2000)
+        && projText(d.name, 1, 120)
+        && projText(d.description, 0, 2000)
+        && projText(d.unitId, 0, 160)
+        && d.sort is int && d.sort >= 0 && d.sort <= 999
+        && d.stopSort is int && d.stopSort >= 0 && d.stopSort <= 999
+        && d.beforePhotos == resource.data.beforePhotos
+        && d.afterPhotos == resource.data.afterPhotos
+        && (
+          (d.status == 'open' && d.completedAt == '' && d.completedBy == '')
+          || (d.status == 'complete'
+            && d.beforePhotos.size() >= 1
+            && d.afterPhotos.size() >= 1
+            && d.completedAt is string && d.completedAt.size() > 8 && d.completedAt.size() < 40
+            && d.completedBy is string && d.completedBy.size() > 0 && d.completedBy.size() < 80
+            && !d.completedBy.matches('.*[$€£].*'))
+        );
+    }
+
+    function privateShape() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['contractAmount', 'notes', 'updatedAt', 'updatedBy'])
+        && (d.contractAmount == null
+          || (d.contractAmount is number && d.contractAmount >= 0 && d.contractAmount <= 10000000))
+        && d.notes is string && d.notes.size() <= 2000
+        && projStamp(d.updatedAt, 10, 40)
+        && d.updatedBy is string && d.updatedBy.size() > 0 && d.updatedBy.size() <= 80;
+    }
+
+    match /projects/{projectId} {
+      allow read: if isCrewAuth() || isManager();
+      allow create: if isManager() && projIdOk(projectId) && projectShape();
+      allow update: if isManager()
+        && projIdOk(projectId)
+        && projectShape()
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.kind == resource.data.kind
+        && request.resource.data.assignedTo == '__team__';
+      allow delete: if isManager();
+    }
+
+    match /projectSections/{sectionId} {
+      allow read: if isCrewAuth() || isManager();
+      allow create: if isManager()
+        && secIdOk(sectionId)
+        && sectionKeys(request.resource.data)
+        && request.resource.data.projectId is string
+        && request.resource.data.projectId.matches('^prj_[a-z0-9]{8,22}$')
+        && projText(request.resource.data.stopKey, 1, 80)
+        && projText(request.resource.data.stopLabel, 1, 300)
+        && projText(request.resource.data.stopDescription, 0, 2000)
+        && projText(request.resource.data.name, 1, 120)
+        && projText(request.resource.data.description, 0, 2000)
+        && projText(request.resource.data.unitId, 0, 160)
+        && request.resource.data.sort is int
+        && request.resource.data.sort >= 0
+        && request.resource.data.sort <= 999
+        && request.resource.data.stopSort is int
+        && request.resource.data.stopSort >= 0
+        && request.resource.data.stopSort <= 999
+        && request.resource.data.status == 'open'
+        && request.resource.data.beforePhotos is list
+        && request.resource.data.beforePhotos.size() == 0
+        && request.resource.data.afterPhotos is list
+        && request.resource.data.afterPhotos.size() == 0
+        && request.resource.data.completedAt == ''
+        && request.resource.data.completedBy == ''
+        && projectIsTeam(request.resource.data.projectId);
+      allow update: if secIdOk(sectionId) && (
+        managerSectionUpdate(sectionId) || crewSectionUpdate(sectionId)
+      );
+      allow delete: if isManager();
+    }
+
+    match /projectPrivate/{projectId} {
+      allow read: if isManager();
+      allow create, update: if isManager() && projIdOk(projectId) && privateShape();
+      allow delete: if isManager();
+    }
+    // ---- PROJECTS RULES END ----
+    match /{document=**} { allow read, write: if false; }
+  }
+}

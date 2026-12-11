@@ -997,6 +997,14 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
         <button class="btn btn-green" onclick="switchTab('routes')" style="margin-top:4px;">View All Routes →</button>
       </div>
 
+      <div class="card" id="dash-projects-card" style="display:none;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div class="sec-title" style="margin-bottom:0;">Projects</div>
+          <button class="btn-sm" onclick="switchTab('projects')" style="background:rgba(63,185,80,.12);color:var(--green);border:1px solid rgba(63,185,80,.3);">Open</button>
+        </div>
+        <div id="dash-projects-list"></div>
+      </div>
+
       <div class="card" id="dash-pnl-card" style="display:none;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <div class="sec-title" style="margin-bottom:0;">Today's P&L</div>
@@ -1384,6 +1392,11 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
     </div>
 
 
+    <!-- ══════ PROJECTS ══════ -->
+    <div id="screen-projects" class="screen">
+      <div id="projects-root"></div>
+    </div>
+
     <!-- ══════ WORK ORDERS — MANAGER ══════ -->
     <div id="screen-workorders" class="screen">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
@@ -1746,8 +1759,11 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   <button class="cbn-btn" data-tab="crew-week" onclick="switchTab('crew-week');updateCrewBottomNav('crew-week')">
     <i class="ti ti-calendar-week" style="font-size:20px;"></i><span class="cbn-label">My Week</span>
   </button>
+  <button class="cbn-btn" data-tab="projects" onclick="switchTab('projects');updateCrewBottomNav('projects')">
+    <i class="ti ti-camera" style="font-size:20px;"></i><span class="cbn-label">Projects</span>
+  </button>
   <button class="cbn-btn" data-tab="wo-crew" onclick="switchTab('wo-crew');updateCrewBottomNav('wo-crew')">
-    <i class="ti ti-clipboard-check" style="font-size:20px;"></i><span class="cbn-label">Work Orders</span>
+    <i class="ti ti-clipboard-check" style="font-size:20px;"></i><span class="cbn-label">Orders</span>
   </button>
   <button class="cbn-btn" id="cbn-properties" data-tab="properties" onclick="switchTab('properties');updateCrewBottomNav('properties')" style="display:none;">
     <i class="ti ti-home" style="font-size:20px;"></i><span class="cbn-label">Properties</span>
@@ -1780,6 +1796,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   </div>
 
 <script src="scripts/bills-model.js"></script>
+<script src="scripts/projects-model.js?v=20261211a"></script>
+<script src="scripts/projects-ui.js?v=20261211a"></script>
 <script>
 // ─── DATA ────────────────────────────────────────────────────────────────
 const SERVICES = ['Mow & Edge','Blow & Clean','Mulch Refresh','Rock Refresh','Irrigation Check','Fertilize','Trim Shrubs','Weed Control','Aeration','Leaf Removal'];
@@ -1795,10 +1813,10 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-10-v82'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-11-v83'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
-// ?fixture=calls, ?fixture=jobcost, ?fixture=bills, or ?fixture=headsup.
+// ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
 // Never set on the live GitHub Pages host, so a test cannot publish a version
 // or write production Firestore.
 window._dlFixture = false;
@@ -1807,7 +1825,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -1841,6 +1859,9 @@ let state = {
   propertyDirectory: [], // name + address only. Crew property list reads this, never properties.
   crewPrivate: [], // PAY SPLIT: always kept empty in state/cache — daily rates live only in _crewPrivateById (manager memory)
   jobCosting: [], // site days + break-even. Manager memory only — never cached, never shown to crew.
+  projects: [],
+  projectSections: [],
+  projectPrivate: [], // contract amount + office notes. Manager memory only — never cached, never shown to crew.
   wetChecks: [],
   treatments: [], // pest & fertilization service reports. Collection: treatments.
   routeWeeks: {},
@@ -1931,6 +1952,13 @@ async function load() {
   // in _crewPrivateById after a verified manager listener, never in IndexedDB.
   state.crewPrivate = [];
   state.jobCosting = [];
+  state.projectPrivate = [];
+  if (!Array.isArray(state.projects)) state.projects = [];
+  if (!Array.isArray(state.projectSections)) state.projectSections = [];
+  state.projects.forEach(function(p) {
+    if (!p) return;
+    ['contractAmount','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
+  });
   state.finance = [];
   state.bills = [];
   state.billPayments = [];
@@ -1955,7 +1983,7 @@ async function load() {
       var pqFiltered = pq.filter(function(item) {
         if (!item) return false;
         if (typeof _billsPrivateTable === 'function' && _billsPrivateTable(item.table)) return false;
-        if (item.table !== 'crewPrivate' && item.table !== 'jobCosting') return true;
+        if (item.table !== 'crewPrivate' && item.table !== 'jobCosting' && item.table !== 'projectPrivate') return true;
         return item.op === 'delete'; // id only — never keep a queued pay or job-cost payload
       });
       if (pqFiltered.length !== pq.length) localStorage.setItem('dl_pending_writes', JSON.stringify(pqFiltered));
@@ -1994,6 +2022,13 @@ function save() {
     // listener briefly assigned the collection or a crew doc still carried it.
     slim.crewPrivate = [];
     slim.jobCosting = []; // site days and break-even stay in manager memory, not the shared cache
+    slim.projectPrivate = [];
+    if (Array.isArray(slim.projects)) {
+      slim.projects.forEach(function(p) {
+        if (!p) return;
+        ['contractAmount','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
+      });
+    }
     slim.finance = [];
     slim.bills = [];
     slim.billPayments = [];
@@ -2081,6 +2116,7 @@ function switchTab(tab) {
   if (tab === 'properties' && state.role === 'field' && !crewCanViewPropertyList()) {
     tab = 'field';
   }
+  if (tab !== 'projects' && typeof closeProjectOverlay === 'function') closeProjectOverlay();
   var callSheet = document.getElementById('call-sheet');
   if (callSheet && tab !== 'calls') callSheet.remove();
   // Leaving Work Orders resets the community selection, so coming back
@@ -2118,7 +2154,7 @@ function switchTab(tab) {
     schedule: renderSchedule, 'crew-week': renderCrewWeek, field: renderFieldView,
     workorders: renderWorkOrders, 'wo-crew': renderCrewWorkOrders, attendance: renderAttendance,
     customerrequests: renderCustomerRequests, calls: renderReceptionistCalls, calendar: renderCalendar,
-    jobcost: renderJobCost, bills: renderBills };
+    jobcost: renderJobCost, bills: renderBills, projects: window.renderProjects };
   renders[tab]?.();
 }
 
@@ -2239,6 +2275,7 @@ async function managerEmailLogin() {
     if (typeof _ensureCrewPrivateListener === 'function') _ensureCrewPrivateListener();
     if (typeof _ensureJobCostListener === 'function') _ensureJobCostListener();
     if (typeof _ensureBillsListener === 'function') _ensureBillsListener();
+    if (typeof _ensureProjectPrivateListener === 'function') _ensureProjectPrivateListener();
     if (typeof _ensureResidentPortalListener === 'function') _ensureResidentPortalListener();
   } catch (e) {
     console.warn('Manager email sign-in failed:', e && e.message);
@@ -2292,6 +2329,8 @@ function applyRole(r) {
   if (r !== 'manager' && typeof _clearCrewPrivate === 'function') _clearCrewPrivate(); // PAY SPLIT: never carry crew pay into crew/guest
   if (r !== 'manager' && typeof _clearJobCost === 'function') _clearJobCost(); // job costing is rates and break-even — crew screens stay clear of it
   if (r !== 'manager' && typeof _clearBills === 'function') _clearBills(); // bills are bank balances and must-pays — crew screens stay clear of them
+  if (r !== 'manager' && typeof _clearProjectPrivate === 'function') _clearProjectPrivate();
+  if (r === 'manager' && typeof _ensureProjectPrivateListener === 'function') _ensureProjectPrivateListener();
   if (r === 'manager' && typeof _ensurePropertyPrivateListener === 'function') _ensurePropertyPrivateListener(); // no-op until a verified manager auth session exists
   if (r === 'manager' && typeof _ensureCrewPrivateListener === 'function') _ensureCrewPrivateListener(); // no-op until a verified manager auth session exists
   if (r === 'manager' && typeof _ensureJobCostListener === 'function') _ensureJobCostListener();
@@ -2338,6 +2377,7 @@ function applyRole(r) {
     <button class="nb" onclick="switchTab('routes')" data-tab="routes"><span class="ni"><i class="ti ti-route"></i></span><span class="nl">Routes</span></button>
     <button class="nb" onclick="switchTab('schedule')" data-tab="schedule"><span class="ni"><i class="ti ti-calendar-week"></i></span><span class="nl">Schedule</span></button>
     <button class="nb" onclick="switchTab('workorders')" data-tab="workorders"><span class="ni"><i class="ti ti-clipboard-list"></i></span><span class="nl">Work Orders</span></button>
+    <button class="nb" onclick="switchTab('projects')" data-tab="projects"><span class="ni"><i class="ti ti-camera"></i></span><span class="nl">Projects</span></button>
     <button class="nb" onclick="switchTab('customerrequests')" data-tab="customerrequests"><span class="ni"><i class="ti ti-message-circle-2"></i></span><span class="nl">Customer Requests</span><span class="n-count" id="nav-creq-count"></span></button>
     <button class="nb" onclick="switchTab('calls')" data-tab="calls"><span class="ni"><i class="ti ti-phone-incoming"></i></span><span class="nl">Calls</span><span class="n-badge" id="nav-calls-count" style="display:none;"></span></button>
     <button class="nb" onclick="switchTab('calendar')" data-tab="calendar"><span class="ni"><i class="ti ti-calendar"></i></span><span class="nl">Calendar</span></button>
@@ -2399,6 +2439,7 @@ const tdEl = document.getElementById('topbar-date'); if(tdEl) tdEl.textContent =
   document.getElementById('dash-crew-active').textContent = activeCrew;
 
   try { renderDashCalls(); } catch (eCalls) { console.warn('calls card failed', eCalls); }
+  try { if (window.renderProjectsDash) renderProjectsDash(); } catch (eProj) { console.warn('projects card failed', eProj); }
 
   // routes summary
   const dr = document.getElementById('dash-routes');
@@ -7239,6 +7280,18 @@ var UI_ES = {
   'No properties on the list yet.': 'Aún no hay propiedades en la lista.',
   'No matching properties.':      'Ninguna propiedad coincide.',
   'Property list is not available yet.': 'La lista de propiedades aún no está disponible.',
+  'Projects':                     'Proyectos',
+  'To do':                        'Por hacer',
+  'Done':                         'Hecho',
+  'All':                          'Todas',
+  'No projects assigned right now.': 'No hay proyectos asignados ahora.',
+  'Before and after photos':      'Fotos de antes y después',
+  'PROJECTS TODAY':               'PROYECTOS DE HOY',
+  'Camera':                       'Cámara',
+  'Library':                      'Galería',
+  'Mark this done':               'Marcar terminado',
+  'Add a before and an after photo': 'Agrega una foto de antes y una de después',
+  'Go':                           'Ir',
 };
 function t(str) {
   // Translation is only for the crew-facing daily workflow — the language
@@ -10164,7 +10217,7 @@ function loadFieldView() {
   const route = findRouteForDate(myRoutes, todayISO, today);
   if (!route) {
     const dueWOsHtml = buildDueWOsHTML(crewId);
-    el.innerHTML = dueWOsHtml +
+    el.innerHTML = dueWOsHtml + (typeof projectsFieldBannerHtml === 'function' ? projectsFieldBannerHtml() : '') +
       `<div class="card" style="text-align:center;color:var(--text4);font-size:13px;padding:20px;">
         ${t('No route assigned for today')}
       </div>`;
@@ -10186,6 +10239,7 @@ function loadFieldView() {
   const done = stops.filter(s=>s.completed).length;
   el.innerHTML = `
     ${buildDueWOsHTML(crewId)}
+    ${(typeof projectsFieldBannerHtml === 'function' ? projectsFieldBannerHtml() : '')}
     <div style="background:linear-gradient(135deg,var(--green3),var(--green2));border-radius:14px;padding:12px 14px;margin-bottom:10px;color:#fff;">
       <div style="font-size:11px;font-weight:700;opacity:.7;letter-spacing:1px;text-transform:uppercase;">${t('Your Route Today')}</div>
       <div style="font-size:22px;font-weight:800;margin-top:2px;">${route.name}</div>
@@ -11811,6 +11865,7 @@ function signOut() {
   if (typeof _clearCrewPrivate === 'function') _clearCrewPrivate(); // PAY SPLIT: drop crew pay before the save() below caches state
   if (typeof _clearJobCost === 'function') _clearJobCost();
   if (typeof _clearBills === 'function') _clearBills();
+  if (typeof _clearProjectPrivate === 'function') _clearProjectPrivate();
   window._crewWOSelectedCommunity = ''; // don't carry over to the next crew member on this device
   window._crewWOVillage = '';
   window._crewWOType = '';
@@ -11843,6 +11898,7 @@ function signOut() {
     <button class="nb" onclick="switchTab('reports')" data-tab="reports"><span class="ni">📊</span><span class="nl">Reports</span></button>
     <button class="nb" onclick="switchTab('jobcost')" data-tab="jobcost"><span class="ni">🧮</span><span class="nl">Job costing</span></button>
     <button class="nb" onclick="switchTab('workorders')" data-tab="workorders"><span class="ni">📋</span><span class="nl">Work Orders</span></button>
+    <button class="nb" onclick="switchTab('projects')" data-tab="projects"><span class="ni"><i class="ti ti-camera"></i></span><span class="nl">Projects</span></button>
     <button class="nb" onclick="switchTab('customerrequests')" data-tab="customerrequests"><span class="ni">💬</span><span class="nl">Customer Requests</span></button>
     <button class="nb" onclick="switchTab('calls')" data-tab="calls"><span class="ni"><i class="ti ti-phone-incoming"></i></span><span class="nl">Calls</span><span class="n-badge" id="nav-calls-count" style="display:none;"></span></button>
     <button class="nb" onclick="switchTab('calendar')" data-tab="calendar"><span class="ni">🗓️</span><span class="nl">Calendar</span></button>
@@ -11912,6 +11968,7 @@ function _renderActiveTab() {
     calls:      renderReceptionistCalls,
     jobcost:    renderJobCost,
     bills:      renderBills,
+    projects:   window.renderProjects,
   };
   try { if (renders[tab]) renders[tab](); } catch(e) { console.warn('render error:', e); }
   if (tab !== 'dashboard') try { renderDashboard(); } catch(e) {}
@@ -12389,6 +12446,27 @@ function _listenCollection(name) {
           if (state.currentTab === 'properties' && !crewCanViewPropertyList()) switchTab('field');
         }
       }
+      if (name === 'projects') {
+        state.projects = (state.projects || []).filter(Boolean).map(function(p) {
+          ['contractAmount','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete p[k]; });
+          return p;
+        });
+        window._projectsUnreadable = false;
+      }
+      if (name === 'projectSections') {
+        (state.projectSections || []).forEach(function(s) {
+          if (!s) return;
+          if (!Array.isArray(s.beforePhotos)) s.beforePhotos = [];
+          if (!Array.isArray(s.afterPhotos)) s.afterPhotos = [];
+        });
+        window._projectsUnreadable = false;
+      }
+      if (name === 'projectPrivate') {
+        window._projectPrivateById = {};
+        docs.forEach(function(d) { if (d && d.id) window._projectPrivateById[d.id] = d; });
+        state.projectPrivate = [];
+        window._projectPrivateUnreadable = false;
+      }
       if (name === 'workOrders') {
         state.workOrders.forEach(function(w) {
           if (!w.status) w.status = 'open';
@@ -12456,6 +12534,19 @@ function _listenCollection(name) {
         // hours still calculate. Don't mark the rest of the app offline.
         window._jobCostUnreadable = true;
         try { if (state.currentTab === 'jobcost') renderJobCost(); } catch (eJc) {}
+        return;
+      }
+      if (name === 'projects' || name === 'projectSections') {
+        window._projectsUnreadable = true;
+        if (!Array.isArray(state[name])) state[name] = [];
+        try { if (window.renderProjects) renderProjects(); } catch (eProj) {}
+        return;
+      }
+      if (name === 'projectPrivate') {
+        window._projectPrivateUnreadable = true;
+        window._projectPrivateById = {};
+        state.projectPrivate = [];
+        try { if (window.renderProjects && state.currentTab === 'projects') renderProjects(); } catch (ePriv) {}
         return;
       }
       if (name === 'financeTransactions' || name === 'financeAccounts') {
@@ -12581,6 +12672,9 @@ function gsLoad() {
         uploadString:   stMod.uploadString,
         getDownloadURL: stMod.getDownloadURL,
         deleteObject:   stMod.deleteObject,
+        updateDoc:      fsMod.updateDoc,
+        runTransaction: fsMod.runTransaction,
+        uploadBytesResumable: stMod.uploadBytesResumable,
         serverTimestamp: fsMod.serverTimestamp,
       };
 
@@ -12683,7 +12777,7 @@ function gsLoad() {
 
           // Start live listeners — critical first, then defer secondary
           var CRITICAL = ['crew','routes','flags'];
-          var SECONDARY = ['properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments'];
+          var SECONDARY = ['properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections'];
           CRITICAL.forEach(function(name) { _listenCollection(name); });
           // Private rate/pay listeners start from managerEmailLogin after
           // password sign-in on this load. A restored session is not one.
@@ -12691,6 +12785,7 @@ function gsLoad() {
           if (window._managerSessionUnlocked && typeof _ensureCrewPrivateListener === 'function') _ensureCrewPrivateListener();
           if (window._managerSessionUnlocked && typeof _ensureJobCostListener === 'function') _ensureJobCostListener();
           if (window._managerSessionUnlocked && typeof _ensureBillsListener === 'function') _ensureBillsListener();
+          if (window._managerSessionUnlocked && typeof _ensureProjectPrivateListener === 'function') _ensureProjectPrivateListener();
           // Defer secondary collections by 800ms so UI loads fast
           setTimeout(function() {
             SECONDARY.forEach(function(name) { _listenCollection(name); });
@@ -12703,7 +12798,7 @@ function gsLoad() {
           console.warn('Firebase anon auth failed:', err.message);
           window._authReady = true;
           var CRITICAL = ['crew','routes','flags'];
-          var SECONDARY = ['properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments'];
+          var SECONDARY = ['properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections'];
           CRITICAL.forEach(function(name) { _listenCollection(name); });
           setTimeout(function() {
             SECONDARY.forEach(function(name) { _listenCollection(name); });
@@ -12735,7 +12830,7 @@ function gsLoad() {
 // item, so there's no sign anything went wrong, but the record survives on
 // the server and every other device keeps seeing it.
 function queuePendingWrite(table, record) {
-  if (table === 'crewPrivate' || table === 'jobCosting' || (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table))) {
+  if (table === 'crewPrivate' || table === 'jobCosting' || table === 'projectPrivate' || (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table))) {
     // Pay, job costing, and bills stay in manager memory. Never land the
     // payload in localStorage, where a shared crew phone could keep it.
     console.warn(table + ' is kept in memory only — not queued to localStorage');
@@ -12802,6 +12897,11 @@ function gsSave(table, record, _attempt) {
   if (table === 'properties') _publishPropertyDirectory(toSave); // name + address projection; no-op unless a manager is signed in
   if (table === 'receptionistCalls') delete toSave.id; // doc id is the CallSid; do not store a separate id field
   if (table === 'crew' || table === 'routes' || table === 'attendance') delete toSave.dailyRate; // PAY SPLIT: pay is crewPrivate-only
+  if (table === 'projects' || table === 'projectSections') {
+    delete toSave.id;
+    ['contractAmount','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete toSave[k]; });
+  }
+  if (table === 'projectPrivate') delete toSave.id;
   if (toSave.completedPhoto && toSave.completedPhoto.startsWith('data:')) toSave.completedPhoto = '';
   if (toSave.photo          && toSave.photo.startsWith('data:'))          toSave.photo          = '';
   if (toSave.resolvePhoto   && toSave.resolvePhoto.startsWith('data:'))   toSave.resolvePhoto   = '';
@@ -12821,8 +12921,9 @@ function gsSave(table, record, _attempt) {
       } else if (typeof _financeImportTable === 'function' && _financeImportTable(table)) {
         window._financeImportUnreadable = true;
         console.warn('gsSave: ' + table + ' was not saved. Transaction rules are not published. Nothing was stored on this phone.', record.id);
-      } else if (table === 'crewPrivate' || table === 'jobCosting' || (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table))) {
+      } else if (table === 'crewPrivate' || table === 'jobCosting' || table === 'projectPrivate' || (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table))) {
         if (table === 'jobCosting') window._jobCostUnreadable = true;
+        if (table === 'projectPrivate') window._projectPrivateUnreadable = true;
         if (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table)) window._billsUnreadable = true;
         console.warn('gsSave: ' + table + ' write failed and was not stored locally. Publish the manager rules, then save again.', record.id);
       } else {
@@ -12853,7 +12954,7 @@ function gsDelete(table, id, _attempt) {
       if ((_attempt||0) < 3) {
         setTimeout(function() { gsDelete(table, id, (_attempt||0)+1); },
           Math.pow(2, (_attempt||0)+1) * 1000);
-      } else if (table === 'crewPrivate' || table === 'jobCosting' || (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table))) {
+      } else if (table === 'crewPrivate' || table === 'jobCosting' || table === 'projectPrivate' || (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table))) {
         console.warn('gsDelete: ' + table + ' was not stored locally. Publish the manager rules, then delete again.', id);
       } else {
         // Exhausted retries — don't let this delete silently vanish. The
@@ -12960,6 +13061,8 @@ function _ppApply(e, url) {
     } catch (err) {}
     saveAndSync('workOrders', wo);
     if (document.getElementById('wo-detail-sheet')) refreshWODetailPhoto(wo.id);
+  } else if (e.kind === 'projectPhoto' && window.projectsAttachUploadedPhoto) {
+    window.projectsAttachUploadedPhoto(e, url);
   }
 }
 
@@ -13496,6 +13599,7 @@ const MANAGER_MENU = [
   { tab:'jobcost',   icon:'🧮', label:'Job costing' },
   { tab:'schedule',  icon:'📅', label:'Schedule' },
   { tab:'workorders', icon:'📋', label:'Work Orders' },
+  { tab:'projects', icon:'📷', label:'Projects' },
   { tab:'customerrequests', icon:'💬', label:'Customer Requests' },
   { tab:'calls', icon:'📞', label:'Calls' },
   { tab:'calendar', icon:'🗓️', label:'Calendar' },
@@ -13505,6 +13609,7 @@ const CREW_MENU = [
   { tab:'field',     icon:'📋', label:'My Jobs' },
   { tab:'crew-week', icon:'📅', label:'My Week' },
   { tab:'wo-crew',   icon:'📋', label:'Work Orders' },
+  { tab:'projects',  icon:'📷', label:'Projects' },
 ];
 
 // Returns the menu for the currently logged-in crew member.
@@ -13525,6 +13630,7 @@ function getCrewMenu() {
   ];
   if (canViewPropertyList) menu.push({ tab:'properties', icon:'🏡', label:'Properties' });
   if (canViewRoutes)  menu.push({ tab:'routes',     icon:'🗺️', label:'Routes' });
+  menu.push({ tab:'projects', icon:'📷', label:'Projects' });
   menu.push({ tab:'wo-crew', icon:'📋', label:'Work Orders' });
   if (isSupervisor)   menu.push({ tab:'attendance', icon:'📅', label:'Attendance' });
   return menu;
@@ -13538,7 +13644,7 @@ function buildDrawerItems(menuItems, activeTab) {
   // Tabler icon map for mobile drawer
   const iconMap = {
     'dashboard':  'ti-layout-dashboard', 'routes':     'ti-route',
-    'schedule':   'ti-calendar-week',    'workorders': 'ti-clipboard-list',
+    'schedule':   'ti-calendar-week',    'workorders': 'ti-clipboard-list', 'projects': 'ti-camera',
     'customerrequests': 'ti-message-circle-2', 'aspenrequests': 'ti-home-plus', 'calls': 'ti-phone-incoming', 'calendar': 'ti-calendar',
     'properties': 'ti-home',             'propmap':    'ti-map-pin',
     'crew':       'ti-users',
@@ -13569,7 +13675,7 @@ function buildDrawerItems(menuItems, activeTab) {
     // so the mobile drawer and desktop nav look consistent, not like two different apps.
     var groups = [
       { label: 'Overview',  tabs: ['dashboard','bills'] },
-      { label: 'Operations',tabs: ['routes','schedule','workorders','customerrequests','calls','calendar'] },
+      { label: 'Operations',tabs: ['routes','schedule','workorders','projects','customerrequests','calls','calendar'] },
       { label: 'Data',      tabs: ['properties','propmap','crew','inventory','equipment'] },
       { label: 'Reporting', tabs: ['reports','jobcost','attendance'] },
     ];
@@ -13612,6 +13718,7 @@ function rebuildCrewNav(activeTab) {
     'routes':     'ti-route',
     'properties': 'ti-home',
     'wo-crew':    'ti-clipboard-check',
+    'projects':   'ti-camera',
     'attendance': 'ti-calendar-check'
   };
 
@@ -18039,6 +18146,107 @@ function startCallsFixture() {
   setTimeout(function() { switchTab('dashboard'); updateCallsNavBadge(); }, 400);
 }
 
+// Local-only fixture (?fixture=projects on localhost). Sample TEST jobs for
+// the projects screen. Never starts Firebase. Add &as=crew to open the
+// crew phone. These are not Lexington or Jay's real jobs.
+function startProjectsFixture() {
+  if (window._dlFixtureName !== 'projects' || !window.Projects) return;
+  function swatch(label, color) {
+    var c = document.createElement('canvas');
+    c.width = 640; c.height = 480;
+    var g = c.getContext('2d');
+    g.fillStyle = color; g.fillRect(0, 0, 640, 480);
+    g.fillStyle = '#f0fdf4';
+    g.font = 'bold 48px sans-serif';
+    g.fillText(label, 40, 250);
+    return c.toDataURL('image/jpeg', 0.8);
+  }
+  var now = new Date();
+  var today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+  var when = now.toISOString();
+  state.properties = [
+    { id: 'test-jay', name: 'TEST Hummingbird', address: '1317 Example Dr', services: [], serviceDays: [] },
+    { id: 'test-lex', name: 'TEST Lexington Club', address: '7799 Example Blvd', services: [], serviceDays: [], community: { enabled: true, villages: [{ name: 'Village 1', sort: 1, addresses: [
+      { id: 'u1', streetNumber: '100', unit: '', street: 'Example Lane', fullAddress: '100 Example Lane', label: '100' },
+      { id: 'u2', streetNumber: '102', unit: '', street: 'Example Lane', fullAddress: '102 Example Lane', label: '102' },
+      { id: 'u3', streetNumber: '104', unit: '', street: 'Example Lane', fullAddress: '104 Example Lane', label: '104' }
+    ] }] } }
+  ];
+  state.crew = [{ id: 'test-crew', name: 'TEST Crew', role: 'Crew', phone: '' }];
+  state.routes = [];
+  state.workOrders = [];
+  var jay = window.Projects.plan({
+    name: 'TEST sectioned job',
+    date: today,
+    description: 'Each area needs its own before and after.',
+    propertyId: 'test-jay',
+    propertyName: 'TEST Hummingbird',
+    addressLabel: '1317 Example Dr',
+    sections: [
+      { name: 'Podocarpus hedge', description: 'Side fence' },
+      { name: 'Back fence', description: '' },
+      { name: 'Low-maintenance bed', description: 'By the equipment pad' },
+      { name: 'Rock walkway', description: 'Side yard' },
+      { name: 'Irrigation', description: '' },
+      { name: 'Front bed', description: '' }
+    ],
+    contractAmount: '1250',
+    privateNotes: 'TEST office note. Not for the crew.',
+    createdBy: 'TEST Manager',
+    now: when
+  });
+  var batch = window.Projects.plan({
+    name: 'TEST multi-home batch',
+    date: today,
+    description: 'Front yard at each home.',
+    propertyId: 'test-lex',
+    propertyName: 'TEST Lexington Club',
+    mode: 'stops',
+    sectionName: 'Front yard',
+    paste: '100 Example Lane | Front yard install\n102 Example Lane | Front yard install\n104 Example Lane | Front yard install',
+    addresses: [
+      { id: 'u1', fullAddress: '100 Example Lane', label: '100' },
+      { id: 'u2', fullAddress: '102 Example Lane', label: '102' },
+      { id: 'u3', fullAddress: '104 Example Lane', label: '104' }
+    ],
+    contractAmount: '',
+    createdBy: 'TEST Manager',
+    now: when
+  });
+  if (!jay.ok || !batch.ok) {
+    window._dlFixtureError = 'projects fixture failed';
+    return;
+  }
+  var hedge = jay.sections[0];
+  var before = swatch('BEFORE', '#14532d');
+  var after = swatch('AFTER', '#166534');
+  hedge = window.Projects.appendPhoto(hedge, 'before', { url: before, path: 'fixture/before.jpg', at: when, by: 'TEST Crew' }).section;
+  hedge = window.Projects.appendPhoto(hedge, 'after', { url: after, path: 'fixture/after.jpg', at: when, by: 'TEST Crew' }).section;
+  hedge = window.Projects.completeSection(hedge, 'TEST Crew', when).section;
+  jay.sections[0] = hedge;
+  var bed = jay.sections[2];
+  jay.sections[2] = window.Projects.appendPhoto(bed, 'before', { url: before, path: 'fixture/bed-before.jpg', at: when, by: 'TEST Crew' }).section;
+  var home = batch.sections[0];
+  home = window.Projects.appendPhoto(home, 'before', { url: before, path: 'fixture/home-before.jpg', at: when, by: 'TEST Crew' }).section;
+  home = window.Projects.appendPhoto(home, 'after', { url: after, path: 'fixture/home-after.jpg', at: when, by: 'TEST Crew' }).section;
+  batch.sections[0] = window.Projects.completeSection(home, 'TEST Crew', when).section;
+  state.projects = [batch.project, jay.project];
+  state.projectSections = batch.sections.concat(jay.sections);
+  window._projectPrivateById = {};
+  window._projectPrivateById[jay.project.id] = jay.privateDoc;
+  var asCrew = false;
+  try { asCrew = /(?:\?|&)as=crew(?:&|$)/.test(location.search || ''); } catch (eAs) {}
+  if (asCrew) {
+    state.loggedInCrewId = 'test-crew';
+    try { dismissLoginScreen('field'); } catch (e) { console.warn(e); }
+  } else {
+    try { dismissLoginScreen('manager'); } catch (e2) { console.warn(e2); }
+    window._projectPrivateById[jay.project.id] = jay.privateDoc;
+  }
+  window._dlFixtureReady = true;
+  setTimeout(function () { switchTab('projects'); }, 400);
+}
+
 // Local-only fixture (?fixture=lexington on localhost). Never starts Firebase,
 // so a test cannot write the production project or the live app version.
 function startLexingtonFixture() {
@@ -22454,6 +22662,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'jobcost') startJobCostFixture();
   else if (window._dlFixtureName === 'bills') startBillsFixture();
   else if (window._dlFixtureName === 'headsup') startHeadsUpFixture();
+  else if (window._dlFixtureName === 'projects') startProjectsFixture();
   else if (window._dlFixture) startLexingtonFixture();
 });
 // load live data from Google Sheets
