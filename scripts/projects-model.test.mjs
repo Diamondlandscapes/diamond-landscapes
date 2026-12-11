@@ -215,6 +215,28 @@ test('design drawings and Spanish text stay on the section without word-swapping
   assert.equal(removed.referenceImages.length, 0);
 });
 
+test('load sheet totals open plant and mulch lines, and the next home skips finished sections', function () {
+  const sections = [
+    { id: 'a', status: 'complete', stopSort: 0, sort: 0, checklist: [{ kind: 'plant', text: 'Mammy Croton', plant: 'Mammy Croton', size: '3 gal', qty: 9 }] },
+    { id: 'b', status: 'open', stopSort: 1, sort: 0, name: 'B', stopLabel: '7817 Example', checklist: [
+      { kind: 'plant', text: 'Mammy Croton', plant: 'Mammy Croton', size: '3 gal', qty: 2 },
+      { kind: 'plant', text: 'Mammy Croton', plant: 'Mammy Croton', size: '3 gal', qty: 4 },
+      { kind: 'mulch', text: 'Brown mulch', plant: 'Brown mulch', size: 'bag', qty: 3 }
+    ] },
+    { id: 'c', status: 'open', stopSort: 2, sort: 0, name: 'C', stopLabel: '7819 Example', checklist: [] }
+  ];
+  const lines = P.loadLines(sections);
+  const croton = lines.filter(function (l) { return l.name === 'Mammy Croton'; })[0];
+  assert.equal(croton.qty, 6);
+  assert.equal(croton.key, 'Mammy Croton|3 gal');
+  assert.equal(P.nextOpenSection(sections, 'b').id, 'c');
+  assert.equal(P.doneSummary({ stopLabel: '7817 Example', name: 'B' }, 12, 30), '7817 B done, 12 of 30');
+  const toggled = P.toggleChecklistItem({ checklist: [{ id: 'ck1', done: false, text: 'Keep' }] }, 'ck1', true, 'Alex', '2026-12-12T15:00:00.000Z');
+  assert.equal(toggled.checklist[0].done, true);
+  assert.equal(toggled.checklist[0].text, 'Keep');
+  assert.equal(P.openChecklistCount(toggled), 0);
+});
+
 test('rules fragments are not deployable on their own', function () {
   const firestore = fs.readFileSync(path.join(root, 'firestore.projects.rules'), 'utf8');
   const storage = fs.readFileSync(path.join(root, 'storage.projects.rules'), 'utf8');
