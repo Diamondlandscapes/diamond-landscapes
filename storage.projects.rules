@@ -1,0 +1,49 @@
+// FRAGMENT — paste this inside the existing
+//   match /b/{bucket}/o { ... }
+// block of the LIVE Cloud Storage rules. Do not deploy this file by itself.
+// It is not a complete ruleset. Deploying it alone REPLACES every Storage
+// rule and can lock Diamond Ops out of photos/ or open those files up.
+// The live Storage rules are not in this repository. Do not deploy until
+// the owner approves.
+//
+// Before/after photos for a project section:
+//   projects/{projectId}/{sectionId}/before_xxxxxxxx.jpg
+//   projects/{projectId}/{sectionId}/after_xxxxxxxx.jpg
+// The project must already exist, assigned to the General Team, and the
+// section must still be open. Crew can create the file and cannot delete
+// or replace it. A retry uses a new file name. The manager can delete.
+//
+// isCrewAuth() below is the Storage copy. Firestore rules need their own
+// copy (see firestore.projects.rules). isManager() is the existing Storage
+// helper and is not redefined here.
+//
+// If the live file still has a catch-all allow read/write for any
+// request.auth != null, that broader allow wins and the Aspen password
+// could read these files. Tighten that catch-all the same way
+// docs/aspen-resident-portal.md describes for photos/. Do not change
+// fitness/{uid}/.
+
+function isCrewAuth() {
+  return request.auth != null
+    && request.auth.token.firebase.sign_in_provider == 'anonymous';
+}
+
+function projectPhotoOpen(projectId, sectionId, fileName) {
+  return projectId.matches('^prj_[a-z0-9]{8,22}$')
+    && sectionId.matches('^sec_[a-z0-9]{8,22}$')
+    && fileName.matches('^(before|after)_[a-z0-9]{6,20}\\.jpg$')
+    && firestore.exists(/databases/(default)/documents/projects/$(projectId))
+    && firestore.get(/databases/(default)/documents/projects/$(projectId)).data.assignedTo == '__team__'
+    && firestore.exists(/databases/(default)/documents/projectSections/$(sectionId))
+    && firestore.get(/databases/(default)/documents/projectSections/$(sectionId)).data.projectId == projectId
+    && firestore.get(/databases/(default)/documents/projectSections/$(sectionId)).data.status == 'open';
+}
+
+match /projects/{projectId}/{sectionId}/{fileName} {
+  allow read: if isCrewAuth() || isManager();
+  allow create: if (isCrewAuth() || isManager())
+    && request.resource.size < 1500 * 1024
+    && request.resource.contentType == 'image/jpeg'
+    && projectPhotoOpen(projectId, sectionId, fileName);
+  allow update, delete: if isManager();
+}
