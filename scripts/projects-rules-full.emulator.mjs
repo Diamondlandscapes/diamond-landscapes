@@ -230,6 +230,47 @@ await updateDoc(doc(owner.db, 'projectSections', section.id), { status: 'open', 
 check('owner reopened and photos stayed', (await getDoc(doc(crew.db, 'projectSections', section.id))).data().beforePhotos.length === 1
   && (await getDoc(doc(crew.db, 'projectSections', section.id))).data().status === 'open');
 
+function checklistOf(n) {
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    rows.push({
+      id: 'ck' + i,
+      kind: 'plant',
+      text: 'Plant ' + i,
+      textEs: '',
+      qty: 1,
+      size: '3 gal',
+      plant: 'Plant ' + i,
+      done: false,
+      doneBy: '',
+      doneAt: ''
+    });
+  }
+  return rows;
+}
+
+for (const n of [1, 4, 13, 25]) {
+  const secId = 'sec_check' + String(n).padStart(4, '0');
+  const body = Object.assign({}, withoutId(section), {
+    name: 'Check ' + n,
+    checklist: checklistOf(n),
+    beforePhotos: [],
+    afterPhotos: [],
+    status: 'open',
+    completedAt: '',
+    completedBy: ''
+  });
+  await setDoc(doc(owner.db, 'projectSections', secId), body);
+  const ticked = checklistOf(n);
+  ticked[n - 1] = Object.assign({}, ticked[n - 1], { done: true, doneBy: 'Alex', doneAt: '2026-12-12T15:00:00.000Z' });
+  const allowed = await updateDoc(doc(crew.db, 'projectSections', secId), { checklist: ticked }).then(function () { return true; }, function (err) { return String(err.message || err); });
+  check('crew can tick a ' + n + '-line checklist', allowed === true);
+  const rewritten = checklistOf(n);
+  rewritten[0] = Object.assign({}, rewritten[0], { text: 'Changed by crew' });
+  check('crew cannot rewrite checklist text at size ' + n, await denied(updateDoc(doc(crew.db, 'projectSections', secId), { checklist: rewritten })));
+  await deleteDoc(doc(owner.db, 'projectSections', secId));
+}
+
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
 const upCrew = await storageCall('POST', crew.token, beforePath, jpeg, 'image/jpeg');
 check('crew can upload a project jpeg', upCrew.status >= 200 && upCrew.status < 300);
