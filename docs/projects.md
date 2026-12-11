@@ -29,24 +29,28 @@ A home or a section cannot be marked done until it has at least one before photo
 
 On a phone, the crew open **Projects**. Today’s jobs are listed, then anything still open. Each home opens to a before column and an after column. **Camera** uses the phone camera. **Library** picks a photo. Pictures are resized before upload, the bar shows progress, and a failed upload can be retried.
 
-## Rules
+## Rules to publish
 
-`firestore.projects.rules` and `storage.projects.rules` are fragments. Do not deploy either file by itself. Deploying a fragment alone replaces the live ruleset.
+Publish these two files as the entire rulesets. They are the live rules plus the Projects block. No other rule in them was edited. `isCrewAuth()` and `isManager()` were already in the live files and are not defined a second time.
 
-1. Copy the live Firestore rules and the live Storage rules out of the Firebase console before editing them.
-2. Paste `firestore.projects.rules` inside `match /databases/{database}/documents`. It calls `isManager()` and does not define it again. `isCrewAuth()` is the same helper as the Aspen fragment. Paste that function only once. If the live file already has it, delete the copy in this fragment and keep the matches.
-3. Paste `storage.projects.rules` inside `match /b/{bucket}/o`. Storage needs its own `isCrewAuth()`. It calls the existing Storage `isManager()`.
-4. If any live rule still says `allow read: if request.auth != null` (or a storage catch-all for any signed-in user), the Aspen password satisfies it. Tighten those the same way `docs/aspen-resident-portal.md` describes. This fragment cannot override a broader allow. Do not change the fitness rules.
-5. Publish both rulesets. In the rules playground: a crew anonymous user can read a project and add a photo, and cannot read `projectPrivate`. The manager can. `contact+aspen@yourdiamondlawn.com` and `onsite@myaspenridge.com` cannot read projects or project photos.
+- `firestore.rules.projects-full` — publish this as the complete Cloud Firestore rules.
+- `storage.rules.projects-full` — publish this as the complete Cloud Storage rules.
 
-Until those rules are published, the Projects tab shows a short notice and the rest of the app keeps working. No existing collection was changed.
+Do not deploy `firestore.projects.rules` or `storage.projects.rules` by themselves. Each of those is only the added block. Deploying a fragment alone replaces every live rule.
+
+The manager email stays `contact@yourdiamondlawn.com`. Crew phones stay anonymous. The Aspen resident and the onsite login still cannot read projects, project photos, properties, or rates. `projectPrivate` is manager-only.
+
+Until both rulesets are published, the Projects tab shows a short notice and the rest of the app keeps working. No existing collection was changed.
 
 ## Checks that do not touch the live project
 
 ```bash
 node --test scripts/projects-model.test.mjs
 node scripts/projects-rules.emulator.mjs
+node scripts/projects-rules-full.emulator.mjs
 ```
+
+The last command compiles `firestore.rules.projects-full` and `storage.rules.projects-full` and checks that crew, the manager, the Aspen resident, and the onsite login still have the same access to properties, rates, work orders, resident requests, and `photos/`.
 
 A local picture of the screens, with no Firebase:
 

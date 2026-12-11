@@ -1,0 +1,165 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Diamond Ops — same access as the previous catch-all (any signed-in user,
+    // incl. anonymous crew phones and the customer portal). Every path in the
+    // app (index.html, portal/) is under photos/. workOrders/ and flags/ are kept
+    // only because an old code comment names them as path examples.
+    // Previous live ruleset: 1a99e323-ed98-4b4a-8dd8-164db33b046e.
+    // 2026-12-10 Aspen portal go-live (owner OK 12/10 t1861u "Launch"): ops paths
+    // now require an anonymous (crew/portal) token or the verified manager.
+    // Password accounts (Aspen shared resident, onsite manager) get no access here.
+    function isManager() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'contact@yourdiamondlawn.com';
+    }
+    function isCrewAuth() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    match /photos/{allPaths=**} {
+      allow read, write: if isCrewAuth() || isManager();
+    }
+    match /workOrders/{allPaths=**} {
+      allow read, write: if isCrewAuth() || isManager();
+    }
+    match /flags/{allPaths=**} {
+      allow read, write: if isCrewAuth() || isManager();
+    }
+
+    // ---- Aspen Ridge resident photos (repo storage.residentPortal.rules, PR #33) ----
+    // FRAGMENT — paste this inside the existing
+    //   match /b/{bucket}/o { ... }
+    // block of the LIVE Cloud Storage rules. Do not deploy this file by itself.
+    // It is not a complete ruleset. Deploying it alone REPLACES every Storage
+    // rule and can lock Diamond Ops out of photos/ or open those files up.
+    // The live Storage rules are not in this repository. Do not deploy until
+    // the owner approves.
+    //
+    // Resident photos for one Aspen Ridge request:
+    //   residentRequests/{requestId}/{0-3}.jpg
+    // The Firestore request must already list that exact path, and the portal
+    // switch must be on. The shared resident account can create the file and
+    // cannot read it back. The owner and the onsite manager can read it.
+    // Crew do not read this path. The owner copies a download URL onto the
+    // work order, which already lives under photos/workOrders/.
+    //
+    // REQUIRED EDIT in the LIVE Storage file, same reason as Firestore.
+    // If photos/{allPaths=**} allows any request.auth != null, the resident
+    // password can read every job photo. Change that condition in place to
+    //   allow read: if isCrewAuth() || isManager();
+    // and keep the writes crew already use. isCrewAuth() is in the Firestore
+    // fragment. Storage rules need their own copy of the helpers below.
+    // Do not change the fitness/{uid}/ match.
+
+    // isCrewAuth() and isManager() are defined above with the ops paths.
+
+    function isManagerStorage() {
+      return isManager();
+    }
+
+    function isAspenResident() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email == 'contact+aspen@yourdiamondlawn.com';
+    }
+
+    function isAspenOnsite() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email == 'onsite@myaspenridge.com';
+    }
+
+    function aspenPhotoListed(requestId, fileName) {
+      return firestore.exists(/databases/(default)/documents/residentPortal/aspen)
+        && firestore.get(/databases/(default)/documents/residentPortal/aspen).data.enabled == true
+        && firestore.exists(/databases/(default)/documents/residentRequests/$(requestId))
+        && firestore.get(/databases/(default)/documents/residentRequests/$(requestId)).data.photoPaths
+          .hasAny(['residentRequests/' + requestId + '/' + fileName]);
+    }
+
+    match /residentRequests/{requestId}/{fileName} {
+      allow read: if isManagerStorage() || isAspenOnsite();
+      allow create: if isAspenResident()
+        && requestId.matches('^ar_[a-z0-9]{8,20}$')
+        && fileName.matches('^[0-3]\\.jpg$')
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && aspenPhotoListed(requestId, fileName);
+      allow update, delete: if isManagerStorage();
+    }
+
+    // ---- end Aspen Ridge resident photos ----
+
+    // ---- Fitness (personal, owner-only) — from repo storage.fitness.rules (PR #27) ----
+    function fitnessStorageOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    match /fitness/{uid}/{allPaths=**} {
+      allow read: if fitnessStorageOwner(uid);
+      allow create, update: if fitnessStorageOwner(uid)
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      allow delete: if fitnessStorageOwner(uid);
+    }
+    // ---- end Fitness ----
+
+    // ---- PROJECTS RULES BEGIN (2026-12-11) ----
+    // Inserted into a byte-for-byte copy of the live Storage rules.
+    // No existing rule was edited. isCrewAuth() and isManager() above
+    // are used as they stand and are not defined again in this block.
+    // FRAGMENT — paste this inside the existing
+    //   match /b/{bucket}/o { ... }
+    // block of the LIVE Cloud Storage rules. Do not deploy this file by itself.
+    // It is not a complete ruleset. Deploying it alone REPLACES every Storage
+    // rule and can lock Diamond Ops out of photos/ or open those files up.
+    // The live Storage rules are not in this repository. Do not deploy until
+    // the owner approves.
+    //
+    // Before/after photos for a project section:
+    //   projects/{projectId}/{sectionId}/before_xxxxxxxx.jpg
+    //   projects/{projectId}/{sectionId}/after_xxxxxxxx.jpg
+    // The project must already exist, assigned to the General Team, and the
+    // section must still be open. Crew can create the file and cannot delete
+    // or replace it. A retry uses a new file name. The manager can delete.
+    //
+    // isCrewAuth() below is the Storage copy. Firestore rules need their own
+    // copy (see firestore.projects.rules). isManager() is the existing Storage
+    // helper and is not redefined here.
+    //
+    // If the live file still has a catch-all allow read/write for any
+    // request.auth != null, that broader allow wins and the Aspen password
+    // could read these files. Tighten that catch-all the same way
+    // docs/aspen-resident-portal.md describes for photos/. Do not change
+    // fitness/{uid}/.
+
+    function projectPhotoOpen(projectId, sectionId, fileName) {
+      return projectId.matches('^prj_[a-z0-9]{8,22}$')
+        && sectionId.matches('^sec_[a-z0-9]{8,22}$')
+        && fileName.matches('^(before|after)_[a-z0-9]{6,20}\\.jpg$')
+        && firestore.exists(/databases/(default)/documents/projects/$(projectId))
+        && firestore.get(/databases/(default)/documents/projects/$(projectId)).data.assignedTo == '__team__'
+        && firestore.exists(/databases/(default)/documents/projectSections/$(sectionId))
+        && firestore.get(/databases/(default)/documents/projectSections/$(sectionId)).data.projectId == projectId
+        && firestore.get(/databases/(default)/documents/projectSections/$(sectionId)).data.status == 'open';
+    }
+
+    match /projects/{projectId}/{sectionId}/{fileName} {
+      allow read: if isCrewAuth() || isManager();
+      allow create: if (isCrewAuth() || isManager())
+        && request.resource.size < 1500 * 1024
+        && request.resource.contentType == 'image/jpeg'
+        && projectPhotoOpen(projectId, sectionId, fileName);
+      allow update, delete: if isManager();
+    }
+    // ---- PROJECTS RULES END ----
+    // No top-level catch-all: any other path is denied by default.
+  }
+}
