@@ -1226,6 +1226,10 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
       <div id="bills-root"></div>
     </div>
 
+    <div id="screen-finance" class="screen">
+      <div id="finance-root"></div>
+    </div>
+
     <div id="screen-reports" class="screen">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
         <div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:20px;font-weight:800;">Reports</div>
@@ -1797,6 +1801,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 
 <script src="scripts/bills-model.js"></script>
 <script src="scripts/projects-model.js?v=20261211d"></script>
+<script src="scripts/finance-dashboard-model.js?v=20261211c"></script>
+<script src="scripts/finance-ui.js?v=20261211d"></script>
 <script src="scripts/projects-ui.js?v=20261211d"></script>
 <script>
 // ─── DATA ────────────────────────────────────────────────────────────────
@@ -1813,7 +1819,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-11-v87'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-11-v88'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -1825,7 +1831,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'finance');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -2108,6 +2114,12 @@ function switchTab(tab) {
   if (tab === 'bills' && state.role !== 'manager') {
     tab = state.role === 'field' ? 'field' : 'dashboard';
   }
+  // Finance is the same money, plus projections. Crew never get it.
+  if (tab === 'finance' && state.role !== 'manager') {
+    var financeRoot = document.getElementById('finance-root');
+    if (financeRoot) financeRoot.innerHTML = '';
+    tab = state.role === 'field' ? 'field' : 'dashboard';
+  }
   // Property map is the full record (notes, rates, contact). Crew never get it.
   // The properties tab is the name/address list, and only with the permission.
   if (tab === 'propmap' && state.role !== 'manager') {
@@ -2154,7 +2166,7 @@ function switchTab(tab) {
     schedule: renderSchedule, 'crew-week': renderCrewWeek, field: renderFieldView,
     workorders: renderWorkOrders, 'wo-crew': renderCrewWorkOrders, attendance: renderAttendance,
     customerrequests: renderCustomerRequests, calls: renderReceptionistCalls, calendar: renderCalendar,
-    jobcost: renderJobCost, bills: renderBills, projects: window.renderProjects };
+    jobcost: renderJobCost, bills: renderBills, finance: window.renderFinance, projects: window.renderProjects };
   renders[tab]?.();
 }
 
@@ -2329,6 +2341,7 @@ function applyRole(r) {
   if (r !== 'manager' && typeof _clearCrewPrivate === 'function') _clearCrewPrivate(); // PAY SPLIT: never carry crew pay into crew/guest
   if (r !== 'manager' && typeof _clearJobCost === 'function') _clearJobCost(); // job costing is rates and break-even — crew screens stay clear of it
   if (r !== 'manager' && typeof _clearBills === 'function') _clearBills(); // bills are bank balances and must-pays — crew screens stay clear of them
+  if (r !== 'manager') { var financeRoot = document.getElementById('finance-root'); if (financeRoot) financeRoot.innerHTML = ''; }
   if (r !== 'manager' && typeof _clearProjectPrivate === 'function') _clearProjectPrivate();
   if (r === 'manager' && typeof _ensureProjectPrivateListener === 'function') _ensureProjectPrivateListener();
   if (r === 'manager' && typeof _ensurePropertyPrivateListener === 'function') _ensurePropertyPrivateListener(); // no-op until a verified manager auth session exists
@@ -2372,6 +2385,7 @@ function applyRole(r) {
     <div id="nav-tabs-wrap">
     <div class="nav-group-label">Overview</div>
     <button class="nb active" onclick="switchTab('dashboard')" data-tab="dashboard"><span class="ni"><i class="ti ti-layout-dashboard"></i></span><span class="nl">Dashboard</span></button>
+    <button class="nb" onclick="switchTab('finance')" data-tab="finance"><span class="ni"><i class="ti ti-cash"></i></span><span class="nl">Finance</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
     <button class="nb" onclick="switchTab('bills')" data-tab="bills"><span class="ni"><i class="ti ti-receipt"></i></span><span class="nl">Bills & Expenses</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
     <div class="nav-group-label" style="margin-top:10px;">Operations</div>
     <button class="nb" onclick="switchTab('routes')" data-tab="routes"><span class="ni"><i class="ti ti-route"></i></span><span class="nl">Routes</span></button>
@@ -11960,6 +11974,7 @@ function signOut() {
   // reset nav to manager default so it's ready
   document.getElementById('nav').innerHTML = `<div id="nav-tabs-wrap">
     <button class="nb active" onclick="switchTab('dashboard')" data-tab="dashboard"><span class="ni">⚡</span><span class="nl">Dashboard</span></button>
+    <button class="nb" onclick="switchTab('finance')" data-tab="finance"><span class="ni"><i class="ti ti-cash"></i></span><span class="nl">Finance</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
     <button class="nb" onclick="switchTab('bills')" data-tab="bills"><span class="ni"><i class="ti ti-receipt"></i></span><span class="nl">Bills & Expenses</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
     <button class="nb" onclick="switchTab('routes')" data-tab="routes"><span class="ni">🗺️</span><span class="nl">Routes</span></button>
     <button class="nb" onclick="switchTab('schedule')" data-tab="schedule"><span class="ni">📅</span><span class="nl">Schedule</span></button>
@@ -13661,6 +13676,7 @@ function exportDailyReport() {
 // ─── HAMBURGER DRAWER ─────────────────────────────────────────────────────
 const MANAGER_MENU = [
   { tab:'dashboard', icon:'⚡', label:'Dashboard' },
+  { tab:'finance',   icon:'💵', label:'Finance' },
   { tab:'bills',     icon:'🔒', label:'Bills & Expenses' },
   { tab:'routes',    icon:'🗺️', label:'Routes' },
   { tab:'properties',icon:'🏡', label:'Properties' },
@@ -13723,7 +13739,7 @@ function buildDrawerItems(menuItems, activeTab) {
     'crew':       'ti-users',
     'inventory':  'ti-package',          'equipment':  'ti-tool',
     'reports':    'ti-chart-bar',        'jobcost':    'ti-calculator',
-    'bills':      'ti-receipt',
+    'bills':      'ti-receipt', 'finance': 'ti-cash',
     'attendance': 'ti-calendar-check',
     'field':      'ti-clipboard-list',   'crew-week':  'ti-calendar-week',
     'wo-crew':    'ti-clipboard-check'
@@ -13736,7 +13752,7 @@ function buildDrawerItems(menuItems, activeTab) {
       var n = (typeof callsNewCount === 'function') ? callsNewCount() : 0;
       badge = '<span class="d-badge" id="drawer-calls-count" style="' + (n ? '' : 'display:none;') + '">' + (n || '') + '</span>';
     }
-    var lock = m.tab === 'bills' ? '<i class="ti ti-lock" aria-hidden="true" style="font-size:12px;margin-left:auto;opacity:.55;"></i>' : '';
+    var lock = (m.tab === 'bills' || m.tab === 'finance') ? '<i class="ti ti-lock" aria-hidden="true" style="font-size:12px;margin-left:auto;opacity:.55;"></i>' : '';
     return '<button class="drawer-item ' + (m.tab === activeTab ? 'active' : '') + '" onclick="drawerNav(\'' + m.tab + '\')">' +
       '<span class="d-icon"><i class="ti ' + icon + '" style="font-size:17px;"></i></span>' +
       '<span class="d-label">' + t(m.label) + '</span>' + badge + lock + '</button>';
@@ -13747,7 +13763,7 @@ function buildDrawerItems(menuItems, activeTab) {
     // Same grouping as the desktop sidebar (Overview / Operations / Data / Reporting)
     // so the mobile drawer and desktop nav look consistent, not like two different apps.
     var groups = [
-      { label: 'Overview',  tabs: ['dashboard','bills'] },
+      { label: 'Overview',  tabs: ['dashboard','finance','bills'] },
       { label: 'Operations',tabs: ['routes','schedule','workorders','projects','customerrequests','calls','calendar'] },
       { label: 'Data',      tabs: ['properties','propmap','crew','inventory','equipment'] },
       { label: 'Reporting', tabs: ['reports','jobcost','attendance'] },
@@ -22764,6 +22780,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'bills') startBillsFixture();
   else if (window._dlFixtureName === 'headsup') startHeadsUpFixture();
   else if (window._dlFixtureName === 'projects') startProjectsFixture();
+  else if (window._dlFixtureName === 'finance') startFinanceFixture();
   else if (window._dlFixture) startLexingtonFixture();
 });
 // load live data from Google Sheets
