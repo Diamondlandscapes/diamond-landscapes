@@ -1796,8 +1796,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   </div>
 
 <script src="scripts/bills-model.js"></script>
-<script src="scripts/projects-model.js?v=20261211b"></script>
-<script src="scripts/projects-ui.js?v=20261211c"></script>
+<script src="scripts/projects-model.js?v=20261211d"></script>
+<script src="scripts/projects-ui.js?v=20261211d"></script>
 <script>
 // ─── DATA ────────────────────────────────────────────────────────────────
 const SERVICES = ['Mow & Edge','Blow & Clean','Mulch Refresh','Rock Refresh','Irrigation Check','Fertilize','Trim Shrubs','Weed Control','Aeration','Leaf Removal'];
@@ -1813,7 +1813,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-11-v86'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-11-v87'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -7309,6 +7309,7 @@ var UI_ES = {
   'Library':                      'Galería',
   'Mark this done':               'Marcar terminado',
   'Add a before and an after photo': 'Agrega una foto de antes y una de después',
+  'Design drawing':              'Dibujo del diseño',
   'Go':                           'Ir',
   'My Jobs':                      'Mis trabajos',
   'My Week':                      'Mi semana',
@@ -18310,6 +18311,14 @@ function startProjectsFixture() {
   home = window.Projects.appendPhoto(home, 'before', { url: before, path: 'fixture/home-before.jpg', at: when, by: 'TEST Crew' }).section;
   home = window.Projects.appendPhoto(home, 'after', { url: after, path: 'fixture/home-after.jpg', at: when, by: 'TEST Crew' }).section;
   batch.sections[0] = window.Projects.completeSection(home, 'TEST Crew', when).section;
+  batch.project.nameEs = 'Instalación en Lexington, sábado 12/12';
+  batch.project.descriptionEs = '29 paradas en el orden de instalación: entrada delantera, luego las plantas como están en la lista. Tome una foto de antes y una de después del jardín delantero.';
+  var draw = batch.sections[1];
+  draw.referenceImages = [{
+    url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/5/5e/Green_grass.jpg/320px-Green_grass.jpg',
+    path: 'projects/' + batch.project.id + '/' + draw.id + '/ref_lawn1234.jpg',
+    caption: 'Entrada delantera'
+  }];
   state.projects = [batch.project, jay.project];
   state.projectSections = batch.sections.concat(jay.sections);
   window._projectPrivateById = {};
