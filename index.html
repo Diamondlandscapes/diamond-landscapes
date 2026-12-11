@@ -1813,7 +1813,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-11-v84'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-11-v85'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -10149,12 +10149,24 @@ function renderFieldView() {
 }
 
 
+// Same exclusions as the crew Work Orders tab, plus the flags the archive
+// action writes (status archived, archivedAt, or an archived boolean).
+// A due list that only skips completed/placeholder still shows archived
+// team work orders on every crew phone.
+function woIsOffActiveList(w) {
+  if (!w) return true;
+  if (w.status === 'completed' || w.status === 'placeholder' || w.status === 'archived') return true;
+  if (w.archived === true) return true;
+  if (w.archivedAt) return true;
+  return false;
+}
+
 function buildDueWOsHTML(crewId) {
   var todayISO = new Date().toISOString().slice(0,10);
   var today = new Date(); today.setHours(0,0,0,0);
   var crew = (state.crew||[]).find(function(c) { return c.id === crewId; });
   var dueWOs = (state.workOrders||[]).filter(function(w) {
-    if (w.status === 'completed' || w.status === 'placeholder') return false;
+    if (woIsOffActiveList(w)) return false;
     if (!w.dueDate) return false;
     // Match by crew ID OR crew name (in case WO was assigned by name)
     var assignedToMe = w.assignedTo === crewId || (crew && w.assignedTo === crew.name) || w.assignedTo === '__team__';
@@ -11943,7 +11955,7 @@ function _renderActiveTab() {
   var crewCount = document.getElementById('nav-crew-count');
   if (crewCount) crewCount.textContent = (state.crew||[]).length || '';
   // Update open WO badge
-  var woCount = (state.workOrders||[]).filter(function(w){return w.status==='open';}).length;
+  var woCount = (state.workOrders||[]).filter(function(w){return w.status==='open' && !woIsOffActiveList(w);}).length;
   document.querySelectorAll('[data-tab="workorders"] .n-badge, [data-tab="wo-crew"] .n-badge').forEach(function(el){
     el.textContent = woCount || ''; el.style.display = woCount ? '' : 'none';
   });
@@ -19427,8 +19439,8 @@ function renderWorkOrders() {
   });
   communities.forEach(function(comm) {
     var commWOs = wos.filter(function(w) { return w.community === comm && w.status !== 'placeholder'; });
-    var open = commWOs.filter(function(w) { return w.status === 'open'; }).length;
-    var inProgress = commWOs.filter(function(w) { return w.status === 'in_progress'; }).length;
+    var open = commWOs.filter(function(w) { return w.status === 'open' && !woIsOffActiveList(w); }).length;
+    var inProgress = commWOs.filter(function(w) { return w.status === 'in_progress' && !woIsOffActiveList(w); }).length;
     var completed = commWOs.filter(function(w) { return w.status === 'completed'; }).length;
     var archived = commWOs.filter(function(w) { return w.status === 'archived'; }).length;
     var landscape = commWOs.filter(function(w) { return w.type === 'landscape' && w.status !== 'archived'; }).length;
@@ -19568,8 +19580,8 @@ function openCommunityWO(community) {
     var filtered=typed;
     if(vf) filtered=filtered.filter(function(w){return (w.village||'').toString().trim()===vf;});
     filtered=applyDF(filtered,df,dt);
-    var openWOs=sortV(filtered.filter(function(w){return w.status==='open';}));
-    var inProg=sortV(filtered.filter(function(w){return w.status==='in_progress';}));
+    var openWOs=sortV(filtered.filter(function(w){return w.status==='open' && !woIsOffActiveList(w);}));
+    var inProg=sortV(filtered.filter(function(w){return w.status==='in_progress' && !woIsOffActiveList(w);}));
     var done=sortV(filtered.filter(function(w){return w.status==='completed';}));
     var woRows='';
     [['Open',openWOs,'red'],['In Progress',inProg,'yellow'],['Completed',done,'green']].forEach(function(g){
@@ -20410,7 +20422,7 @@ function openWOReport(community, filterType) {
   var allWOs = (state.workOrders||[]).filter(function(w){ return w.community===community && w.status!=='archived'; });
   var wos = filterType==='all' ? allWOs : allWOs.filter(function(w){ return w.type===filterType; });
   var completed = wos.filter(function(w){ return w.status==='completed'; });
-  var open = wos.filter(function(w){ return w.status!=='completed' && w.status!=='placeholder'; });
+  var open = wos.filter(function(w){ return !woIsOffActiveList(w); });
 
   var existing = document.getElementById('wo-report-sheet');
   if (existing) existing.remove();
@@ -20544,8 +20556,7 @@ async function exportWOPDF(community, filterType) {
       && (filterType === 'all' || w.type === filterType);
   });
   var open = (state.workOrders||[]).filter(function(w) {
-    return w.community === community && w.status !== 'completed'
-      && w.status !== 'placeholder' && w.status !== 'archived'
+    return w.community === community && !woIsOffActiveList(w)
       && (filterType === 'all' || w.type === filterType);
   });
 
@@ -20767,7 +20778,7 @@ function renderCrewWorkOrders() {
     if(w.assignedTo===crewId&&w.community&&!myCommunities.includes(w.community)) myCommunities.push(w.community);
   });
   var myWOsAll = allWOs.filter(function(w){
-    if(w.status==='completed'||w.status==='placeholder'||w.status==='archived') return false;
+    if(woIsOffActiveList(w)) return false;
     if(w.assignedTo===crewId) return true;
     if(crew&&w.assignedTo===crew.name) return true;
     // Always show General Team WOs — any crew member can action them
