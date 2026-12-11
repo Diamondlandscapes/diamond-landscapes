@@ -152,6 +152,7 @@
       beforePhotos: [],
       afterPhotos: [],
       referenceImages: [],
+      checklist: Array.isArray(spec.checklist) ? spec.checklist : [],
       completedAt: '',
       completedBy: '',
       unitId: spec.unitId || ''
@@ -322,12 +323,17 @@
     if (list.length >= MAX_PHOTOS) return { ok: false, error: '4 photos is the limit on this side. The ones you have are kept.' };
     var next = {};
     Object.keys(section).forEach(function (k) { next[k] = section[k]; });
-    next[field] = list.concat([{
+    var entry = {
       url: String(photo.url),
       path: String(photo.path),
       at: cleanText(photo.at, 40),
-      by: cleanText(photo.by, 80) || 'Crew'
-    }]);
+      by: cleanText(photo.by, 80) || 'Crew',
+      takenAt: cleanText(photo.takenAt, 40)
+    };
+    if (photo.lat != null && isFinite(Number(photo.lat))) entry.lat = Math.round(Number(photo.lat) * 1e6) / 1e6;
+    if (photo.lng != null && isFinite(Number(photo.lng))) entry.lng = Math.round(Number(photo.lng) * 1e6) / 1e6;
+    if (photo.accuracy != null && isFinite(Number(photo.accuracy))) entry.accuracy = Math.round(Number(photo.accuracy));
+    next[field] = list.concat([entry]);
     return { ok: true, section: next };
   }
 
@@ -347,6 +353,136 @@
     Object.keys(section).forEach(function (k) { next[k] = section[k]; });
     next.referenceImages = list.concat([{ url: url, path: path, caption: caption }]);
     return { ok: true, section: next };
+  }
+
+  var CHECK_KINDS = { remove: 1, plant: 1, mulch: 1, other: 1 };
+
+  function checklistItem(raw) {
+    raw = raw || {};
+    var kind = String(raw.kind || '');
+    if (!CHECK_KINDS[kind]) return { ok: false, error: 'Checklist type must be remove, plant, mulch, or other.' };
+    var text = cleanText(raw.text, 200);
+    var textEs = cleanText(raw.textEs, 200);
+    if (!textOk(text, 1, 200)) return { ok: false, error: 'Each checklist line needs text, with no price.' };
+    if (textEs && !textOk(textEs, 1, 200)) return { ok: false, error: 'Spanish checklist text has a price in it.' };
+    var qty = raw.qty == null || raw.qty === '' ? null : Number(raw.qty);
+    if (qty != null && (!isFinite(qty) || qty < 0 || qty > 10000)) return { ok: false, error: 'Quantity must be a number.' };
+    var size = cleanText(raw.size, 40);
+    var plant = cleanText(raw.plant, 80);
+    if (hasMoney(size) || hasMoney(plant)) return { ok: false, error: 'Checklist size or plant has a price in it.' };
+    var id = cleanText(raw.id, 40);
+    if (!id) id = newId('ck_').replace(/[^a-z0-9]/g, '').slice(0, 16);
+    return {
+      ok: true,
+      item: {
+        id: id,
+        kind: kind,
+        text: text,
+        textEs: textEs,
+        qty: qty == null ? null : Math.round(qty * 100) / 100,
+        size: size,
+        plant: plant,
+        done: raw.done === true,
+        doneBy: cleanText(raw.doneBy, 80),
+        doneAt: cleanText(raw.doneAt, 40)
+      }
+    };
+  }
+
+  function normalizeChecklist(list) {
+    var items = [];
+    var errors = [];
+    (list || []).forEach(function (raw) {
+      if (errors.length) return;
+      if (items.length >= 25) { errors.push('25 checklist lines is the limit.'); return; }
+      var built = checklistItem(raw);
+      if (!built.ok) errors.push(built.error);
+      else items.push(built.item);
+    });
+    return { ok: errors.length === 0, items: items, errors: errors };
+  }
+
+  function copySection(section) {
+    var next = {};
+    Object.keys(section || {}).forEach(function (k) { next[k] = section[k]; });
+    return next;
+  }
+
+  function toggleChecklistItem(section, itemId, done, by, at) {
+    if (!section) return section;
+    var next = copySection(section);
+    next.checklist = (section.checklist || []).map(function (item) {
+      if (!item || item.id !== itemId) return item;
+      var row = {};
+      Object.keys(item).forEach(function (k) { row[k] = item[k]; });
+      row.done = !!done;
+      row.doneBy = done ? cleanText(by, 80) : '';
+      row.doneAt = done ? cleanText(at, 40) : '';
+      return row;
+    });
+    return next;
+  }
+
+  function openChecklistCount(section) {
+    var n = 0;
+    (section && section.checklist || []).forEach(function (item) { if (item && !item.done) n++; });
+    return n;
+  }
+
+  function loadLines(sections) {
+    var map = {};
+    (sections || []).forEach(function (s) {
+      if (!s || s.status === 'complete') return;
+      (s.checklist || []).forEach(function (item) {
+        if (!item || (item.kind !== 'plant' && item.kind !== 'mulch')) return;
+        var name = item.plant || item.text || '';
+        if (!name) return;
+        var size = item.size || '';
+        var key = name + '|' + size;
+        if (!map[key]) map[key] = { key: key, kind: item.kind, name: name, nameEs: item.textEs || '', size: size, qty: 0 };
+        var q = item.qty == null || item.qty === '' ? 1 : Number(item.qty);
+        if (!isFinite(q) || q < 0) q = 1;
+        map[key].qty = Math.round((map[key].qty + q) * 100) / 100;
+        if (!map[key].nameEs && item.textEs) map[key].nameEs = item.textEs;
+      });
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) {
+      return String(a.name).localeCompare(String(b.name)) || String(a.size).localeCompare(String(b.size));
+    });
+  }
+
+  function nextOpenSection(sections, currentId) {
+    var list = (sections || []).slice().sort(function (a, b) {
+      var ds = (a.stopSort || 0) - (b.stopSort || 0);
+      if (ds) return ds;
+      var so = (a.sort || 0) - (b.sort || 0);
+      if (so) return so;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+    var idx = -1;
+    list.forEach(function (s, i) { if (s && s.id === currentId) idx = i; });
+    var i;
+    for (i = idx + 1; i < list.length; i++) if (list[i] && list[i].status !== 'complete') return list[i];
+    for (i = 0; i < idx; i++) if (list[i] && list[i].status !== 'complete') return list[i];
+    return null;
+  }
+
+  function issuePath(projectId, sectionId) {
+    var alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    var body = '';
+    while (body.length < 8) body += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+    return 'projects/' + projectId + '/' + sectionId + '/issue_' + body + '.jpg';
+  }
+
+  function houseBit(label) {
+    var m = /^\s*(\d+)/.exec(String(label || ''));
+    return m ? m[1] : cleanText(label, 40);
+  }
+
+  function doneSummary(section, done, total) {
+    var house = houseBit(section && section.stopLabel);
+    var area = cleanText(section && section.name, 40);
+    return (house ? house + ' ' : '') + (area ? area + ' ' : '') + 'done, ' + done + ' of ' + total;
   }
 
   function removeReference(section, path) {
@@ -566,6 +702,14 @@
     parseAmount: parseAmount,
     photoPath: photoPath,
     referencePath: referencePath,
+    issuePath: issuePath,
+    checklistItem: checklistItem,
+    normalizeChecklist: normalizeChecklist,
+    toggleChecklistItem: toggleChecklistItem,
+    openChecklistCount: openChecklistCount,
+    loadLines: loadLines,
+    nextOpenSection: nextOpenSection,
+    doneSummary: doneSummary,
     addReference: addReference,
     removeReference: removeReference,
     plan: plan,

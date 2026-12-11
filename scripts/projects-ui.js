@@ -26,6 +26,8 @@
       '.pj-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}',
       '.pj-shot{width:100%;border-radius:8px;display:block;background:var(--bg4);aspect-ratio:4/3;object-fit:cover;}',
       '.pj-drawing{width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:8px;background:var(--bg4);display:block;}',
+      '.pj-check{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);}',
+      '.pj-check input{width:22px;height:22px;margin-top:2px;flex-shrink:0;}',
       '.pj-actions{display:flex;flex-direction:column;gap:8px;margin-top:10px;}',
       '.pj-actions button,.pj-go{min-height:48px;}',
       '.pj-file{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}',
@@ -323,6 +325,7 @@
     var u = window._fbAuth && window._fbAuth.currentUser;
     if (!u || u.isAnonymous || !u.emailVerified) return;
     if (typeof _listenCollection === 'function') _listenCollection('projectPrivate');
+    if (typeof _listenCollection === 'function' && !(window._listeners && window._listeners.projectIssues)) _listenCollection('projectIssues');
   };
 
   window._clearProjectPrivate = function () {
@@ -421,7 +424,7 @@
       + '<div style="font-weight:800;font-size:16px;line-height:1.25;">' + showRecord(p, 'name') + '</div>'
       + '<div style="font-size:12px;font-weight:800;color:' + (prog.complete ? 'var(--green)' : 'var(--text3)') + ';white-space:nowrap;">' + (prog.complete ? 'Done' : 'Open') + '</div>'
       + '</div>'
-      + '<div class="pj-muted" style="margin-top:4px;">' + esc(formatDay(p.date) || '') + (where ? ' · ' + where : '') + ' · ' + esc(progLabel(prog, p)) + '</div>'
+      + '<div class="pj-muted" style="margin-top:4px;">' + esc(formatDay(p.date) || '') + (where ? ' · ' + where : '') + ' · ' + esc(progLabel(prog, p)) + issueBadge(p.id) + '</div>'
       + bar(prog)
       + '<div class="pj-money">'
       + moneyCell('Contract', moneyText(fin.contractAmount))
@@ -538,9 +541,14 @@
       var prog = progressOf(p);
       return !prog.complete && (p.date === today || p.date < today);
     }).slice(0, 4);
-    if (!rows.length) { card.style.display = 'none'; return; }
+    var issues = (window._projectIssues || []).filter(function (row) { return row && row.kind === 'issue'; }).slice(0, 6);
+    if (!rows.length && !issues.length) { card.style.display = 'none'; return; }
     card.style.display = '';
-    list.innerHTML = rows.map(function (p) {
+    var issueHtml = issues.map(function (row) {
+      return '<div class="pj-muted" style="margin-bottom:6px;"><b style="color:var(--red);">' + esc(row.summary || 'Problem') + '</b>'
+        + (row.note ? '<br>' + esc(row.note) : '') + '</div>';
+    }).join('');
+    list.innerHTML = issueHtml + rows.map(function (p) {
       var prog = progressOf(p);
       return '<button class="card-flat" style="width:100%;text-align:left;cursor:pointer;margin-bottom:6px;color:inherit;font:inherit;border:1px solid var(--border);" onclick="switchTab(\'projects\');setTimeout(function(){openProject(\'' + esc(p.id) + '\');},30);">'
         + '<div style="display:flex;justify-content:space-between;gap:8px;"><div style="font-weight:700;">' + showRecord(p, 'name') + '</div>'
@@ -625,6 +633,8 @@
       + '<div class="pj-muted" style="margin-top:4px;">' + esc(progLabel(prog, project)) + (project.propertyName && showCrewText(project.propertyName) ? ' · ' + showCrewText(project.propertyName) : '') + '</div>'
       + '</div><button class="close-btn" onclick="closeProjectOverlay()" aria-label="Close">✕</button></div>';
     html += bar(prog);
+    html += loadSheetHtml(project);
+    if (manager) html += projectIssuesHtml(project);
     if (desc) html += '<div class="card" style="margin-top:12px;font-size:14px;line-height:1.45;">' + desc + '</div>';
     if (!desc && P().hasMoney(project.description)) {
       html += '<div class="card" style="margin-top:12px;color:var(--yellow);">A description was hidden because it contained a price. '
@@ -702,6 +712,7 @@
   function photoTile(photo, caption) {
     var when = formatWhen(photo.at);
     var by = showCrewText(photo.by);
+    if (state.role === 'manager' && photo.takenAt) when = formatWhen(photo.takenAt) || photo.takenAt;
     var cap = [when, by].filter(Boolean).join(' · ');
     return '<button type="button" onclick="openPhoto(\'' + esc(photo.url) + '\',\'' + esc(cap || caption) + '\')" style="display:block;width:100%;padding:0;border:none;background:none;cursor:zoom-in;margin-bottom:8px;">'
       + '<img class="pj-shot" alt="' + esc(caption) + '" src="' + esc(photo.url) + '" referrerpolicy="no-referrer"/>'
@@ -773,8 +784,10 @@
       + '<div style="font-size:22px;font-weight:800;line-height:1.15;">' + (showCrewText(section.stopLabel) || '') + '</div>'
       + '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (showRecord(section, 'name') || tSafe('Section')) + '</div>'
       + '</div><button class="close-btn" onclick="closeProjectOverlay()">✕</button></div>';
-    if (job && section.stopKey === 'main') html += '<div class="card" style="margin-bottom:10px;font-size:14px;line-height:1.45;">' + job + '</div>';
-    if (note) html += '<div class="card" style="margin-bottom:10px;font-size:14px;line-height:1.45;">' + note + '</div>';
+    html += checklistHtml(section);
+    if (job && section.stopKey === 'main') html += '<details style="margin-bottom:10px;"><summary style="font-weight:800;cursor:pointer;">' + tSafe('Details') + '</summary><div class="card" style="margin-top:8px;font-size:14px;line-height:1.45;">' + job + '</div></details>';
+    else if (note) html += '<details style="margin-bottom:10px;"><summary style="font-weight:800;cursor:pointer;">' + tSafe('Details') + '</summary><div class="card" style="margin-top:8px;font-size:14px;line-height:1.45;">' + note + '</div></details>';
+    else if (job) html += '<details style="margin-bottom:10px;"><summary style="font-weight:800;cursor:pointer;">' + tSafe('Details') + '</summary><div class="card" style="margin-top:8px;font-size:14px;line-height:1.45;">' + job + '</div></details>';
     var href = mapsHref(section.stopLabel);
     if (href && project && project.kind === 'stops') {
       html += '<a class="pj-go" href="' + esc(href) + '" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;margin-bottom:10px;background:rgba(88,166,255,.15);border:1px solid rgba(88,166,255,.3);border-radius:12px;color:var(--blue);text-decoration:none;font-weight:800;">' + tSafe('Go') + '</a>';
@@ -787,11 +800,14 @@
       html += '<button class="btn btn-green" style="width:100%;margin-top:12px;min-height:52px;font-size:16px;' + (ready ? '' : 'opacity:.45;') + '" '
         + (ready ? 'onclick="completeProjectSection(\'' + esc(section.id) + '\')"' : 'disabled')
         + '>' + (ready ? tSafe('Mark this done') : tSafe('Add a before and an after photo')) + '</button>';
+      html += '<button type="button" class="btn btn-outline" style="width:100%;margin-top:8px;min-height:48px;" onclick="openProjectProblem(\'' + esc(section.id) + '\')">' + tSafe('Problem') + '</button>';
+      html += nextHomeButton(section);
     } else {
       html += '<div class="card" style="margin-top:12px;border:1px solid rgba(63,185,80,.35);">'
         + '<div style="font-weight:800;color:var(--green);">✓ ' + tSafe('Done') + '</div>'
         + '<div class="pj-muted">' + esc(formatWhen(section.completedAt)) + (showCrewText(section.completedBy) ? ' · ' + showCrewText(section.completedBy) : '') + '</div></div>';
       if (manager) html += '<button class="btn btn-outline" style="width:100%;margin-top:10px;min-height:48px;" onclick="reopenProjectSection(\'' + esc(section.id) + '\')">Reopen this section</button>';
+      html += nextHomeButton(section);
     }
     if (manager) {
       html += '<div class="card" style="margin-top:10px;">'
@@ -963,9 +979,11 @@
     window._projectUploadBusy = true;
     setUpload(sectionId, kind, { progress: 0.02, error: '', blob: null, path: '' });
     paintSection(sectionId);
-    compressFile(file).then(function (blob) {
+    Promise.all([compressFile(file), captureStamp()]).then(function (pair) {
+      var blob = pair[0];
+      var stamp = pair[1];
       var path = P().photoPath(section.projectId, sectionId, kind);
-      setUpload(sectionId, kind, { blob: blob, path: path, by: who(), at: new Date().toISOString(), progress: 0.08, error: '' });
+      setUpload(sectionId, kind, { blob: blob, path: path, by: who(), at: new Date().toISOString(), takenAt: stamp.takenAt, lat: stamp.lat, lng: stamp.lng, accuracy: stamp.accuracy, progress: 0.08, error: '' });
       return uploadBlob(blob, path, function (frac) {
         setUpload(sectionId, kind, { progress: 0.08 + frac * 0.84 });
         var node = document.querySelector('#pj-overlay .pj-bar > div');
@@ -975,7 +993,8 @@
       var st = (window._projectUploadState || {})[sectionId + ':' + kind] || {};
       setUpload(sectionId, kind, { progress: 0.96, url: url });
       return attachPhoto(sectionId, kind, {
-        url: url, path: st.path, at: st.at || new Date().toISOString(), by: st.by || who()
+        url: url, path: st.path, at: st.at || new Date().toISOString(), by: st.by || who(),
+        takenAt: st.takenAt || '', lat: st.lat, lng: st.lng, accuracy: st.accuracy
       });
     }).then(function () {
       setUpload(sectionId, kind, { clear: true });
@@ -1145,13 +1164,297 @@
     }).catch(function () { _flushingPatches = false; });
   }
 
+  function captureStamp() {
+    var stamp = { takenAt: new Date().toISOString(), lat: null, lng: null, accuracy: null };
+    return new Promise(function (resolve) {
+      var settled = false;
+      function finish() { if (!settled) { settled = true; resolve(stamp); } }
+      if (!navigator.geolocation) { finish(); return; }
+      var timer = setTimeout(finish, 4000);
+      try {
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          clearTimeout(timer);
+          if (pos && pos.coords) {
+            stamp.lat = Math.round(pos.coords.latitude * 1e6) / 1e6;
+            stamp.lng = Math.round(pos.coords.longitude * 1e6) / 1e6;
+            if (pos.coords.accuracy != null && isFinite(pos.coords.accuracy)) stamp.accuracy = Math.round(pos.coords.accuracy);
+          }
+          finish();
+        }, function () { clearTimeout(timer); finish(); }, { enableHighAccuracy: true, timeout: 3500, maximumAge: 120000 });
+      } catch (e) { clearTimeout(timer); finish(); }
+    });
+  }
+
+  function checklistLabel(item) {
+    var text = crewSeesSpanish() && item.textEs ? item.textEs : item.text;
+    var bits = [tSafe(item.kind === 'remove' ? 'Remove' : item.kind === 'plant' ? 'Plant' : item.kind === 'mulch' ? 'Mulch' : 'Other')];
+    if (text) bits.push(text);
+    if (item.size) bits.push(item.size);
+    if (item.qty != null && item.qty !== '') bits.push('× ' + item.qty);
+    return bits.join(' · ');
+  }
+
+  function checklistHtml(section) {
+    var items = section.checklist || [];
+    var manager = state.role === 'manager';
+    if (!items.length && !manager) return '';
+    var html = '<div class="card" style="margin-bottom:10px;"><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--text3);margin-bottom:4px;">' + tSafe('Checklist') + '</div>';
+    items.forEach(function (item) {
+      if (!item) return;
+      html += '<label class="pj-check"><input type="checkbox"' + (item.done ? ' checked' : '') + (manager ? ' disabled' : '') + ' onchange="toggleProjectCheck(\'' + esc(section.id) + '\',\'' + esc(item.id) + '\', this.checked)">'
+        + '<span style="' + (item.done ? 'opacity:.55;text-decoration:line-through;' : '') + '">' + esc(checklistLabel(item)) + '</span></label>';
+    });
+    if (!items.length) html += '<div class="pj-muted">' + tSafe('No checklist yet.') + '</div>';
+    if (manager) html += '<button type="button" class="btn btn-outline" style="width:100%;min-height:44px;margin-top:8px;" onclick="openChecklistEditor(\'' + esc(section.id) + '\')">' + tSafe('Edit checklist') + '</button>';
+    html += '</div>';
+    return html;
+  }
+
+  function nextHomeButton(section) {
+    var project = findProject(section.projectId);
+    if (!project) return '';
+    var next = P().nextOpenSection(sectionsOf(project.id), section.id);
+    if (!next || next.id === section.id) return '';
+    var label = showCrewText(next.stopLabel) || showRecord(next, 'name') || tSafe('Next home');
+    return '<button type="button" class="btn btn-outline" style="width:100%;margin-top:8px;min-height:52px;font-weight:800;" onclick="openProjectSection(\'' + esc(next.id) + '\')">' + tSafe('Next home') + ' · ' + label + '</button>';
+  }
+
+  function loadSheetHtml(project) {
+    var lines = P().loadLines(sectionsOf(project.id));
+    if (!lines.length) return '';
+    var checks = project.loadSheetChecks || {};
+    var html = '<div class="card" style="margin-top:12px;"><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--text3);margin-bottom:4px;">' + tSafe('Load sheet') + '</div>';
+    lines.forEach(function (line) {
+      var name = crewSeesSpanish() && line.nameEs ? line.nameEs : line.name;
+      var label = name + (line.size ? ' ' + line.size : '') + ' × ' + line.qty;
+      html += '<label class="pj-check"><input type="checkbox"' + (checks[line.key] ? ' checked' : '') + ' onchange="toggleLoadLine(\'' + esc(project.id) + '\',\'' + esc(line.key) + '\', this.checked)">'
+        + '<span>' + esc(label) + '</span></label>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function issuesFor(projectId) {
+    return (window._projectIssues || []).filter(function (row) { return row && row.projectId === projectId && row.kind === 'issue'; });
+  }
+
+  function issueBadge(projectId) {
+    var n = issuesFor(projectId).length;
+    if (!n || state.role !== 'manager') return '';
+    return ' · ' + n + ' ' + (n === 1 ? tSafe('problem') : tSafe('problems'));
+  }
+
+  function projectIssuesHtml(project) {
+    var rows = (window._projectIssues || []).filter(function (row) { return row && row.projectId === project.id; });
+    if (!rows.length) return '';
+    rows = rows.slice().sort(function (a, b) { return String(b.createdAt || '').localeCompare(String(a.createdAt || '')); });
+    var html = '<div class="card" style="margin-top:12px;border:1px solid rgba(248,81,73,.35);"><div style="font-size:11px;font-weight:800;letter-spacing:1px;color:var(--red);margin-bottom:6px;">' + tSafe('Problems') + '</div>';
+    rows.slice(0, 12).forEach(function (row) {
+      html += '<div class="pj-muted" style="margin-bottom:6px;"><b style="color:var(--text);">' + esc(row.summary || row.issueType || row.kind) + '</b>';
+      if (row.note) html += '<br>' + esc(row.note);
+      html += '</div>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function writeNotice(doc) {
+    window._projectIssues = (window._projectIssues || []).filter(function (row) { return row.id !== doc.id; }).concat([doc]);
+    if (window._dlFixture || !window._db || !window._fbSDK) return Promise.resolve();
+    var body = JSON.parse(JSON.stringify(doc));
+    delete body.id;
+    return window._fbSDK.setDoc(window._fbSDK.doc(window._db, 'projectIssues', doc.id), body);
+  }
+
+  window.toggleProjectCheck = function (sectionId, itemId, done) {
+    if (state.role === 'manager') return;
+    var section = findSection(sectionId);
+    if (!section) return;
+    var next = P().toggleChecklistItem(section, itemId, done, who(), new Date().toISOString());
+    replaceSection(next);
+    save();
+    if (window._dlFixture || !window._db || !window._fbSDK) { paintSection(sectionId); return; }
+    window._fbSDK.updateDoc(window._fbSDK.doc(window._db, 'projectSections', sectionId), { checklist: next.checklist })
+      .then(function () { paintSection(sectionId); })
+      .catch(function () { toast(tSafe('Saved on this phone. The server did not take the check yet.')); paintSection(sectionId); });
+  };
+
+  window.toggleLoadLine = function (projectId, key, on) {
+    var project = findProject(projectId);
+    if (!project) return;
+    var checks = {};
+    Object.keys(project.loadSheetChecks || {}).forEach(function (k) { checks[k] = project.loadSheetChecks[k]; });
+    if (on) checks[key] = true;
+    else delete checks[key];
+    project.loadSheetChecks = checks;
+    save();
+    if (!window._dlFixture && window._db && window._fbSDK) {
+      window._fbSDK.updateDoc(window._fbSDK.doc(window._db, 'projects', projectId), { loadSheetChecks: checks }).catch(function () {
+        toast(tSafe('Saved on this phone. The server did not take the load sheet yet.'));
+      });
+    }
+    if (window._pjScreen && window._pjScreen.type === 'project') paintProject(projectId);
+  };
+
+  window.openProjectProblem = function (sectionId) {
+    var section = findSection(sectionId);
+    if (!section) return;
+    var types = [['missing_plant', 'Missing plant'], ['irrigation', 'Irrigation'], ['resident', 'Resident'], ['damage', 'Damage'], ['other', 'Other']];
+    var html = '<div class="pj-top"><div style="font-size:22px;font-weight:800;">' + tSafe('Problem') + '</div><button class="close-btn" onclick="openProjectSection(\'' + esc(sectionId) + '\')">✕</button></div>';
+    html += '<div class="pills" style="margin-bottom:10px;">';
+    types.forEach(function (pair, i) {
+      html += '<button type="button" class="pill' + (i === 0 ? ' active' : '') + '" data-issue="' + pair[0] + '" onclick="document.querySelectorAll(\'[data-issue]\').forEach(function(b){b.classList.remove(\'active\');});this.classList.add(\'active\');">' + tSafe(pair[1]) + '</button>';
+    });
+    html += '</div><label class="pj-muted">' + tSafe('Note') + '</label><textarea class="inp" id="pj-issue-note" style="min-height:72px;margin:4px 0 10px;"></textarea>';
+    html += '<input class="pj-file" id="pj-issue-photo" type="file" accept="image/*" capture="environment">';
+    html += '<button type="button" class="btn btn-outline" style="width:100%;min-height:44px;margin-bottom:8px;" onclick="document.getElementById(\'pj-issue-photo\').click()">' + tSafe('Add photo') + '</button>';
+    html += '<button type="button" class="btn btn-green" style="width:100%;min-height:52px;" onclick="saveProjectProblem(\'' + esc(sectionId) + '\')">' + tSafe('Send problem') + '</button>';
+    openOverlay().innerHTML = html;
+  };
+
+  window.saveProjectProblem = function (sectionId) {
+    var section = findSection(sectionId);
+    var project = section && findProject(section.projectId);
+    if (!section || !project) return;
+    var active = document.querySelector('#pj-overlay .pill.active');
+    var issueType = active ? active.getAttribute('data-issue') : 'other';
+    var note = P().cleanText((document.getElementById('pj-issue-note') || {}).value, 500);
+    if (P().hasMoney(note)) { toast(tSafe('Remove any prices from the note.')); return; }
+    var file = (document.getElementById('pj-issue-photo') || {}).files && document.getElementById('pj-issue-photo').files[0];
+    var id = P().newId('iss_');
+    var stampPromise = captureStamp();
+    var photoPromise = file ? Promise.all([compressFile(file), stampPromise]).then(function (pair) {
+      var path = P().issuePath(section.projectId, section.id);
+      return uploadBlob(pair[0], path).then(function (url) {
+        return { url: url, path: path, stamp: pair[1] };
+      });
+    }) : stampPromise.then(function (stamp) { return { url: '', path: '', stamp: stamp }; });
+    photoPromise.then(function (photo) {
+      var doc = {
+        id: id,
+        projectId: project.id,
+        sectionId: section.id,
+        stopLabel: section.stopLabel || '',
+        sectionName: section.name || '',
+        kind: 'issue',
+        issueType: issueType,
+        note: note,
+        photoUrl: photo.url || '',
+        photoPath: photo.path || '',
+        takenAt: photo.stamp.takenAt || '',
+        lat: photo.stamp.lat,
+        lng: photo.stamp.lng,
+        accuracy: photo.stamp.accuracy,
+        createdAt: new Date().toISOString(),
+        createdBy: who(),
+        progressDone: 0,
+        progressTotal: 0,
+        summary: (section.stopLabel || section.name || 'Section') + ' · ' + (issueType === 'missing_plant' ? 'Missing plant' : issueType === 'irrigation' ? 'Irrigation' : issueType === 'resident' ? 'Resident' : issueType === 'damage' ? 'Damage' : 'Other')
+      };
+      return writeNotice(doc);
+    }).then(function () {
+      toast(tSafe('Problem sent'));
+      paintSection(sectionId);
+    }).catch(function (err) {
+      toast((err && err.message) || tSafe('Upload failed.'));
+    });
+  };
+
+  window.openChecklistEditor = function (sectionId) {
+    if (state.role !== 'manager') return;
+    var section = findSection(sectionId);
+    if (!section) return;
+    window._pjChecklistDraft = (section.checklist || []).map(function (item) { return item; });
+    paintChecklistEditor(sectionId);
+  };
+
+  function paintChecklistEditor(sectionId) {
+    var rows = window._pjChecklistDraft || [];
+    var html = '<div class="pj-top"><div style="font-size:22px;font-weight:800;">' + tSafe('Edit checklist') + '</div><button class="close-btn" onclick="openProjectSection(\'' + esc(sectionId) + '\')">✕</button></div>';
+    rows.forEach(function (item, i) {
+      html += '<div class="card" style="margin-bottom:8px;"><b>' + esc(item.kind) + '</b> · ' + esc(item.text) + (item.size ? ' · ' + esc(item.size) : '') + (item.qty != null ? ' × ' + esc(String(item.qty)) : '')
+        + '<button type="button" class="btn btn-outline" style="margin-top:6px;min-height:36px;" onclick="removeChecklistDraft(' + i + ',\'' + esc(sectionId) + '\')">Remove</button></div>';
+    });
+    html += '<label class="pj-muted">Type</label><select class="inp" id="pj-ck-kind" style="margin:4px 0 8px;"><option value="plant">plant</option><option value="mulch">mulch</option><option value="remove">remove</option><option value="other">other</option></select>';
+    html += '<label class="pj-muted">Text</label><input class="inp" id="pj-ck-text" style="margin:4px 0 8px;">';
+    html += '<label class="pj-muted">Spanish text</label><input class="inp" id="pj-ck-text-es" style="margin:4px 0 8px;">';
+    html += '<label class="pj-muted">Plant name for the load sheet</label><input class="inp" id="pj-ck-plant" style="margin:4px 0 8px;">';
+    html += '<label class="pj-muted">Size</label><input class="inp" id="pj-ck-size" placeholder="3 gal" style="margin:4px 0 8px;">';
+    html += '<label class="pj-muted">Qty</label><input class="inp" id="pj-ck-qty" inputmode="decimal" style="margin:4px 0 8px;">';
+    html += '<button type="button" class="btn btn-outline" style="width:100%;min-height:44px;margin-bottom:8px;" onclick="addChecklistDraft(\'' + esc(sectionId) + '\')">Add line</button>';
+    html += '<button type="button" class="btn btn-green" style="width:100%;min-height:48px;" onclick="saveChecklistDraft(\'' + esc(sectionId) + '\')">Save checklist</button>';
+    openOverlay().innerHTML = html;
+  }
+
+  window.removeChecklistDraft = function (index, sectionId) {
+    (window._pjChecklistDraft || []).splice(index, 1);
+    paintChecklistEditor(sectionId);
+  };
+
+  window.addChecklistDraft = function (sectionId) {
+    var built = P().checklistItem({
+      kind: (document.getElementById('pj-ck-kind') || {}).value,
+      text: (document.getElementById('pj-ck-text') || {}).value,
+      textEs: (document.getElementById('pj-ck-text-es') || {}).value,
+      plant: (document.getElementById('pj-ck-plant') || {}).value,
+      size: (document.getElementById('pj-ck-size') || {}).value,
+      qty: (document.getElementById('pj-ck-qty') || {}).value
+    });
+    if (!built.ok) { toast(built.error); return; }
+    window._pjChecklistDraft = (window._pjChecklistDraft || []).concat([built.item]);
+    paintChecklistEditor(sectionId);
+  };
+
+  window.saveChecklistDraft = function (sectionId) {
+    if (state.role !== 'manager') return;
+    var section = findSection(sectionId);
+    if (!section) return;
+    var normalized = P().normalizeChecklist(window._pjChecklistDraft || []);
+    if (!normalized.ok) { toast(normalized.errors[0]); return; }
+    section.checklist = normalized.items;
+    saveSectionDoc(section).then(function () { paintSection(sectionId); }).catch(function () {
+      toast('Saved on this phone. The server did not take the checklist yet.');
+      paintSection(sectionId);
+    });
+  };
+
   window.completeProjectSection = function (id) {
     var section = findSection(id);
     if (!section) return;
+    var openItems = P().openChecklistCount(section);
+    if (openItems > 0) {
+      var warn = tSafe('Some checklist items are not checked. Mark this section done anyway?');
+      if (!window.confirm(warn)) return;
+    }
     var result = P().completeSection(section, who(), new Date().toISOString());
     if (!result.ok) { toast(result.error); return; }
     replaceSection(result.section);
     save();
+    var project = findProject(section.projectId);
+    var sections = sectionsOf(section.projectId);
+    var prog = P().progress(sections);
+    var summary = P().doneSummary(result.section, prog.done, prog.total);
+    writeNotice({
+      id: P().newId('iss_'),
+      projectId: section.projectId,
+      sectionId: section.id,
+      stopLabel: section.stopLabel || '',
+      sectionName: section.name || '',
+      kind: 'section_done',
+      issueType: '',
+      note: '',
+      photoUrl: '',
+      photoPath: '',
+      takenAt: new Date().toISOString(),
+      lat: null,
+      lng: null,
+      accuracy: null,
+      createdAt: new Date().toISOString(),
+      createdBy: who(),
+      progressDone: prog.done,
+      progressTotal: prog.total,
+      summary: summary
+    }).catch(function () {});
     var refPromise = Promise.resolve();
     if (!window._dlFixture && window._db && window._fbSDK) {
       refPromise = window._fbSDK.updateDoc(window._fbSDK.doc(window._db, 'projectSections', id), {
@@ -1164,8 +1467,10 @@
       });
     }
     refPromise.then(function () {
-      toast(tSafe('Done'));
-      paintSection(id);
+      toast(summary);
+      var next = project && P().nextOpenSection(sectionsOf(project.id), id);
+      if (next) openProjectSection(next.id);
+      else paintSection(id);
     });
   };
 

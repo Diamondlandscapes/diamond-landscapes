@@ -135,7 +135,7 @@ service firebase.storage {
     function projectFileNameOk(projectId, sectionId, fileName) {
       return projectId.matches('^prj_[a-z0-9]{8,22}$')
         && sectionId.matches('^sec_[a-z0-9]{8,22}$')
-        && fileName.matches('^(before|after|ref)_[a-z0-9]{6,20}\\.jpg$');
+        && fileName.matches('^(before|after|ref|issue)_[a-z0-9]{6,20}\\.jpg$');
     }
 
     match /projects/{projectId}/{sectionId}/{fileName} {
@@ -145,6 +145,7 @@ service firebase.storage {
         && projectFileNameOk(projectId, sectionId, fileName)
         && (
           (fileName.matches('^(before|after)_[a-z0-9]{6,20}\\.jpg$') && (isCrewAuth() || isManager()))
+          || (fileName.matches('^issue_[a-z0-9]{6,20}\\.jpg$') && (isCrewAuth() || isManager()))
           || (fileName.matches('^ref_[a-z0-9]{6,20}\\.jpg$') && isManager())
         );
       allow update, delete: if isManager();

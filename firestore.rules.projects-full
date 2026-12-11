@@ -1298,7 +1298,7 @@ service cloud.firestore {
       return d.keys().hasOnly([
           'name', 'nameEs', 'propertyId', 'propertyName', 'addressLabel', 'unitId',
           'date', 'description', 'descriptionEs', 'assignedTo', 'kind',
-          'createdAt', 'updatedAt', 'createdBy'
+          'loadSheetChecks', 'createdAt', 'updatedAt', 'createdBy'
         ])
         && projText(d.name, 1, 120)
         && (!('nameEs' in d) || projText(d.nameEs, 0, 120))
@@ -1313,7 +1313,8 @@ service cloud.firestore {
         && d.kind in ['single', 'stops']
         && projStamp(d.createdAt, 10, 40)
         && projStamp(d.updatedAt, 10, 40)
-        && projText(d.createdBy, 1, 80);
+        && projText(d.createdBy, 1, 80)
+        && (!('loadSheetChecks' in d) || (d.loadSheetChecks is map && d.loadSheetChecks.size() <= 80));
     }
 
     function sectionKeys(d) {
@@ -1321,7 +1322,7 @@ service cloud.firestore {
         'projectId', 'stopKey', 'stopLabel', 'stopDescription', 'stopDescriptionEs',
         'name', 'nameEs', 'description', 'descriptionEs',
         'sort', 'stopSort', 'status', 'beforePhotos', 'afterPhotos', 'referenceImages',
-        'completedAt', 'completedBy', 'unitId'
+        'checklist', 'completedAt', 'completedBy', 'unitId'
       ]);
     }
 
@@ -1380,14 +1381,56 @@ service cloud.firestore {
     }
 
     function photoMapOk(p, projectId, sectionId, kind) {
-      return p.keys().hasOnly(['url', 'path', 'at', 'by'])
+      return p.keys().hasOnly(['url', 'path', 'at', 'by', 'takenAt', 'lat', 'lng', 'accuracy'])
         && p.url is string && p.url.size() > 12 && p.url.size() < 2000
         && p.url.matches('^https://.*')
         && p.path is string
         && p.path.matches('^projects/' + projectId + '/' + sectionId + '/' + kind + '_[a-z0-9]{6,20}\\.jpg$')
         && p.at is string && p.at.size() > 8 && p.at.size() < 40
         && p.by is string && p.by.size() > 0 && p.by.size() < 80
-        && !p.by.matches('.*[$€£].*');
+        && !p.by.matches('.*[$€£].*')
+        && (!('takenAt' in p) || (p.takenAt is string && p.takenAt.size() < 40))
+        && (!('lat' in p) || p.lat == null || p.lat is number)
+        && (!('lng' in p) || p.lng == null || p.lng is number)
+        && (!('accuracy' in p) || p.accuracy == null || (p.accuracy is number && p.accuracy >= 0 && p.accuracy < 100000));
+    }
+
+    function checkCore(a, b) {
+      return a.id == b.id && a.kind == b.kind && a.text == b.text && a.textEs == b.textEs
+        && a.qty == b.qty && a.size == b.size && a.plant == b.plant
+        && a.keys().hasOnly(['id', 'kind', 'text', 'textEs', 'qty', 'size', 'plant', 'done', 'doneBy', 'doneAt'])
+        && a.done is bool
+        && a.doneBy is string && a.doneBy.size() < 80 && !a.doneBy.matches('.*[$€£].*')
+        && a.doneAt is string && a.doneAt.size() < 40;
+    }
+
+    function checklistTickOk(next, prev) {
+      return next is list && prev is list && next.size() == prev.size() && next.size() <= 25
+        && (next.size() == 0 || checkCore(next[0], prev[0]))
+        && (next.size() <= 1 || checkCore(next[1], prev[1]))
+        && (next.size() <= 2 || checkCore(next[2], prev[2]))
+        && (next.size() <= 3 || checkCore(next[3], prev[3]))
+        && (next.size() <= 4 || checkCore(next[4], prev[4]))
+        && (next.size() <= 5 || checkCore(next[5], prev[5]))
+        && (next.size() <= 6 || checkCore(next[6], prev[6]))
+        && (next.size() <= 7 || checkCore(next[7], prev[7]))
+        && (next.size() <= 8 || checkCore(next[8], prev[8]))
+        && (next.size() <= 9 || checkCore(next[9], prev[9]))
+        && (next.size() <= 10 || checkCore(next[10], prev[10]))
+        && (next.size() <= 11 || checkCore(next[11], prev[11]))
+        && (next.size() <= 12 || checkCore(next[12], prev[12]))
+        && (next.size() <= 13 || checkCore(next[13], prev[13]))
+        && (next.size() <= 14 || checkCore(next[14], prev[14]))
+        && (next.size() <= 15 || checkCore(next[15], prev[15]))
+        && (next.size() <= 16 || checkCore(next[16], prev[16]))
+        && (next.size() <= 17 || checkCore(next[17], prev[17]))
+        && (next.size() <= 18 || checkCore(next[18], prev[18]))
+        && (next.size() <= 19 || checkCore(next[19], prev[19]))
+        && (next.size() <= 20 || checkCore(next[20], prev[20]))
+        && (next.size() <= 21 || checkCore(next[21], prev[21]))
+        && (next.size() <= 22 || checkCore(next[22], prev[22]))
+        && (next.size() <= 23 || checkCore(next[23], prev[23]))
+        && (next.size() <= 24 || checkCore(next[24], prev[24]));
     }
 
     function addedPhoto(next, prev, projectId, sectionId, kind) {
@@ -1422,9 +1465,15 @@ service cloud.firestore {
             && d.beforePhotos == resource.data.beforePhotos
             && d.status == 'open' && d.completedAt == '' && d.completedBy == ''
             && addedPhoto(d.afterPhotos, resource.data.afterPhotos, d.projectId, id, 'after'))
+          || (changed.hasOnly(['checklist'])
+            && d.beforePhotos == resource.data.beforePhotos
+            && d.afterPhotos == resource.data.afterPhotos
+            && d.status == 'open' && d.completedAt == '' && d.completedBy == ''
+            && checklistTickOk(d.checklist, resource.data.checklist))
           || (changed.hasOnly(['status', 'completedAt', 'completedBy'])
             && d.beforePhotos == resource.data.beforePhotos
             && d.afterPhotos == resource.data.afterPhotos
+            && (!('checklist' in d) && !('checklist' in resource.data) || (('checklist' in d) && ('checklist' in resource.data) && d.checklist == resource.data.checklist))
             && d.status == 'complete'
             && resource.data.beforePhotos.size() >= 1
             && resource.data.afterPhotos.size() >= 1
@@ -1452,6 +1501,7 @@ service cloud.firestore {
         && d.sort is int && d.sort >= 0 && d.sort <= 999
         && d.stopSort is int && d.stopSort >= 0 && d.stopSort <= 999
         && (!('referenceImages' in d) || refImagesOk(d.referenceImages, d.projectId, id))
+        && (!('checklist' in d) || (d.checklist is list && d.checklist.size() <= 25))
         && d.beforePhotos == resource.data.beforePhotos
         && d.afterPhotos == resource.data.afterPhotos
         && (
@@ -1488,13 +1538,22 @@ service cloud.firestore {
     match /projects/{projectId} {
       allow read: if isCrewAuth() || isManager();
       allow create: if isManager() && projIdOk(projectId) && projectShape();
-      allow update: if isManager()
-        && projIdOk(projectId)
-        && projectShape()
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.createdBy == resource.data.createdBy
-        && request.resource.data.kind == resource.data.kind
-        && request.resource.data.assignedTo == '__team__';
+      allow update: if projIdOk(projectId) && (
+        (isManager()
+          && projectShape()
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.kind == resource.data.kind
+          && request.resource.data.assignedTo == '__team__')
+        || (isCrewAuth()
+          && projectIsTeam(projectId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['loadSheetChecks'])
+          && request.resource.data.loadSheetChecks is map
+          && request.resource.data.loadSheetChecks.size() <= 80
+          && request.resource.data.name == resource.data.name
+          && request.resource.data.description == resource.data.description
+          && request.resource.data.assignedTo == '__team__')
+      );
       allow delete: if isManager();
     }
 
@@ -1514,6 +1573,7 @@ service cloud.firestore {
         && (!('descriptionEs' in request.resource.data) || projText(request.resource.data.descriptionEs, 0, 2000))
         && (!('stopDescriptionEs' in request.resource.data) || projText(request.resource.data.stopDescriptionEs, 0, 2000))
         && (!('referenceImages' in request.resource.data) || refImagesOk(request.resource.data.referenceImages, request.resource.data.projectId, sectionId))
+        && (!('checklist' in request.resource.data) || (request.resource.data.checklist is list && request.resource.data.checklist.size() <= 25))
         && projText(request.resource.data.unitId, 0, 160)
         && request.resource.data.sort is int
         && request.resource.data.sort >= 0
@@ -1533,6 +1593,44 @@ service cloud.firestore {
         managerSectionUpdate(sectionId) || crewSectionUpdate(sectionId)
       );
       allow delete: if isManager();
+    }
+
+    match /projectIssues/{issueId} {
+      allow read: if isManager() || isBot();
+      allow create: if (isCrewAuth() || isManager())
+        && issueId.matches('^iss_[a-z0-9]{8,22}$')
+        && projectIssueOk(issueId);
+      allow update, delete: if isManager();
+    }
+
+    function projectIssueOk(issueId) {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'projectId', 'sectionId', 'stopLabel', 'sectionName', 'kind', 'issueType',
+          'note', 'photoUrl', 'photoPath', 'takenAt', 'lat', 'lng', 'accuracy',
+          'createdAt', 'createdBy', 'progressDone', 'progressTotal', 'summary'
+        ])
+        && d.projectId is string && d.projectId.matches('^prj_[a-z0-9]{8,22}$')
+        && d.sectionId is string && d.sectionId.matches('^sec_[a-z0-9]{8,22}$')
+        && projText(d.stopLabel, 0, 300)
+        && projText(d.sectionName, 0, 120)
+        && d.kind in ['issue', 'section_done']
+        && d.issueType in ['', 'missing_plant', 'irrigation', 'resident', 'damage', 'other']
+        && d.note is string && d.note.size() <= 500 && !d.note.matches('.*[$€£].*')
+        && d.photoUrl is string && d.photoUrl.size() < 2000
+        && (d.photoUrl == '' || d.photoUrl.matches('^https://.*'))
+        && d.photoPath is string && d.photoPath.size() < 240
+        && (d.photoPath == '' || d.photoPath.matches('^projects/' + d.projectId + '/' + d.sectionId + '/issue_[a-z0-9]{6,20}\\.jpg$'))
+        && d.takenAt is string && d.takenAt.size() < 40
+        && (d.lat == null || d.lat is number)
+        && (d.lng == null || d.lng is number)
+        && (d.accuracy == null || (d.accuracy is number && d.accuracy >= 0 && d.accuracy < 100000))
+        && projStamp(d.createdAt, 10, 40)
+        && projText(d.createdBy, 1, 80)
+        && d.progressDone is int && d.progressDone >= 0 && d.progressDone <= 500
+        && d.progressTotal is int && d.progressTotal >= 0 && d.progressTotal <= 500
+        && d.summary is string && d.summary.size() <= 200 && !d.summary.matches('.*[$€£].*')
+        && projectIsTeam(d.projectId);
     }
 
     match /projectPrivate/{projectId} {

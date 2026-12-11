@@ -1800,10 +1800,10 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   </div>
 
 <script src="scripts/bills-model.js"></script>
-<script src="scripts/projects-model.js?v=20261211d"></script>
+<script src="scripts/projects-model.js?v=20261211e"></script>
 <script src="scripts/finance-dashboard-model.js?v=20261211c"></script>
 <script src="scripts/finance-ui.js?v=20261211d"></script>
-<script src="scripts/projects-ui.js?v=20261211d"></script>
+<script src="scripts/projects-ui.js?v=20261211e"></script>
 <script>
 // ─── DATA ────────────────────────────────────────────────────────────────
 const SERVICES = ['Mow & Edge','Blow & Clean','Mulch Refresh','Rock Refresh','Irrigation Check','Fertilize','Trim Shrubs','Weed Control','Aeration','Leaf Removal'];
@@ -1819,7 +1819,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-11-v88'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-11-v89'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -2029,6 +2029,7 @@ function save() {
     slim.crewPrivate = [];
     slim.jobCosting = []; // site days and break-even stay in manager memory, not the shared cache
     slim.projectPrivate = [];
+    slim.projectIssues = [];
     if (Array.isArray(slim.projects)) {
       slim.projects.forEach(function(p) {
         if (!p) return;
@@ -7324,6 +7325,30 @@ var UI_ES = {
   'Mark this done':               'Marcar terminado',
   'Add a before and an after photo': 'Agrega una foto de antes y una de después',
   'Design drawing':              'Dibujo del diseño',
+  'Checklist':                    'Lista',
+  'Details':                      'Detalles',
+  'Next home':                    'Siguiente casa',
+  'Load sheet':                   'Hoja de carga',
+  'Problem':                      'Problema',
+  'Problems':                     'Problemas',
+  'problem':                      'problema',
+  'problems':                     'problemas',
+  'Missing plant':                'Falta una planta',
+  'Resident':                     'Residente',
+  'Damage':                       'Daño',
+  'Remove':                       'Quitar',
+  'Plant':                        'Planta',
+  'Mulch':                        'Mantillo',
+  'Note':                         'Nota',
+  'Add photo':                    'Agregar foto',
+  'Send problem':                 'Enviar problema',
+  'Problem sent':                 'Problema enviado',
+  'Edit checklist':               'Editar lista',
+  'No checklist yet.':            'Aún no hay lista.',
+  'Some checklist items are not checked. Mark this section done anyway?': 'Hay cosas de la lista sin marcar. ¿Marcar esta sección como hecha de todos modos?',
+  'Saved on this phone. The server did not take the check yet.': 'Guardado en este teléfono. El servidor aún no tomó la marca.',
+  'Saved on this phone. The server did not take the load sheet yet.': 'Guardado en este teléfono. El servidor aún no tomó la hoja de carga.',
+  'Remove any prices from the note.': 'Quita cualquier precio de la nota.',
   'Go':                           'Ir',
   'My Jobs':                      'Mis trabajos',
   'My Week':                      'Mi semana',
@@ -12554,6 +12579,12 @@ function _listenCollection(name) {
         docs.forEach(function(d) { if (d && d.id) window._projectPrivateById[d.id] = d; });
         state.projectPrivate = [];
         window._projectPrivateUnreadable = false;
+      }
+      if (name === 'projectIssues') {
+        window._projectIssues = docs || [];
+        state.projectIssues = [];
+        if (state.currentTab === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
+        if (state.currentTab === 'projects' && typeof renderProjects === 'function') renderProjects();
       }
       if (name === 'workOrders') {
         state.workOrders.forEach(function(w) {
@@ -18327,6 +18358,13 @@ function startProjectsFixture() {
   home = window.Projects.appendPhoto(home, 'before', { url: before, path: 'fixture/home-before.jpg', at: when, by: 'TEST Crew' }).section;
   home = window.Projects.appendPhoto(home, 'after', { url: after, path: 'fixture/home-after.jpg', at: when, by: 'TEST Crew' }).section;
   batch.sections[0] = window.Projects.completeSection(home, 'TEST Crew', when).section;
+  batch.sections.forEach(function (s, i) {
+    s.checklist = [
+      { id: 'ckplant' + i, kind: 'plant', text: 'Mammy Croton', textEs: 'Croton Mammy', qty: 2, size: '3 gal', plant: 'Mammy Croton', done: false, doneBy: '', doneAt: '' },
+      { id: 'ckmulch' + i, kind: 'mulch', text: 'Brown mulch', textEs: 'Mantillo café', qty: 1, size: 'bag', plant: 'Brown mulch', done: i === 0, doneBy: i === 0 ? 'TEST Crew' : '', doneAt: i === 0 ? when : '' }
+    ];
+  });
+  batch.project.loadSheetChecks = {};
   batch.project.nameEs = 'Instalación en Lexington, sábado 12/12';
   batch.project.descriptionEs = '29 paradas en el orden de instalación: entrada delantera, luego las plantas como están en la lista. Tome una foto de antes y una de después del jardín delantero.';
   var draw = batch.sections[1];
