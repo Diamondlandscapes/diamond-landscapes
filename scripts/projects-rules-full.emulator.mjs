@@ -185,6 +185,22 @@ check('resident cannot read the project', await denied(getDoc(doc(resident.db, '
 check('onsite cannot read the project', await denied(getDoc(doc(onsite.db, 'projects', project.id))));
 check('onsite cannot read the office amount', await denied(getDoc(doc(onsite.db, 'projectPrivate', project.id))));
 check('owner can read the office amount', (await getDoc(doc(owner.db, 'projectPrivate', project.id))).data().contractAmount === 900);
+await setDoc(doc(owner.db, 'projectPrivate', project.id), {
+  contractAmount: 8700,
+  materialsCost: 3200,
+  otherCost: 400,
+  laborCost: 2100,
+  laborCovered: false,
+  notes: 'TEST costs',
+  updatedAt: '2026-12-11T15:00:00.000Z',
+  updatedBy: MANAGER
+});
+const books = (await getDoc(doc(owner.db, 'projectPrivate', project.id))).data();
+check('owner can save materials, other, and labor', books.materialsCost === 3200 && books.otherCost === 400 && books.laborCost === 2100 && books.laborCovered === false);
+check('crew still cannot read the cost fields', await denied(getDoc(doc(crew.db, 'projectPrivate', project.id))));
+check('a negative cost is blocked', await denied(setDoc(doc(owner.db, 'projectPrivate', project.id), {
+  contractAmount: 8700, materialsCost: -1, notes: '', updatedAt: '2026-12-11T15:00:00.000Z', updatedBy: MANAGER
+})));
 check('a price in the crew description is blocked', await denied(updateDoc(doc(owner.db, 'projects', project.id), { description: 'Do this for $40' })));
 
 const beforePath = 'projects/' + project.id + '/' + section.id + '/before_abc123.jpg';

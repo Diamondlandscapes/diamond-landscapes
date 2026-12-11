@@ -1416,14 +1416,24 @@ service cloud.firestore {
         );
     }
 
+    function privateMoney(v) {
+      return v == null || (v is number && v >= 0 && v <= 10000000);
+    }
+
     function privateShape() {
       let d = request.resource.data;
-      return d.keys().hasOnly(['contractAmount', 'notes', 'updatedAt', 'updatedBy'])
-        && (d.contractAmount == null
-          || (d.contractAmount is number && d.contractAmount >= 0 && d.contractAmount <= 10000000))
-        && d.notes is string && d.notes.size() <= 2000
-        && projStamp(d.updatedAt, 10, 40)
-        && d.updatedBy is string && d.updatedBy.size() > 0 && d.updatedBy.size() <= 80;
+      return d.keys().hasOnly([
+          'contractAmount', 'materialsCost', 'otherCost', 'laborCost', 'laborCovered',
+          'notes', 'updatedAt', 'updatedBy'
+        ])
+        && (!('contractAmount' in d) || privateMoney(d.contractAmount))
+        && (!('materialsCost' in d) || privateMoney(d.materialsCost))
+        && (!('otherCost' in d) || privateMoney(d.otherCost))
+        && (!('laborCost' in d) || privateMoney(d.laborCost))
+        && (!('laborCovered' in d) || d.laborCovered is bool)
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 2000))
+        && (!('updatedAt' in d) || projStamp(d.updatedAt, 10, 40))
+        && (!('updatedBy' in d) || (d.updatedBy is string && d.updatedBy.size() > 0 && d.updatedBy.size() <= 80));
     }
 
     match /projects/{projectId} {

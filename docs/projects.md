@@ -42,6 +42,19 @@ The manager email stays `contact@yourdiamondlawn.com`. Crew phones stay anonymou
 
 Until both rulesets are published, the Projects tab shows a short notice and the rest of the app keeps working. No existing collection was changed.
 
+The manager dashboard reads money only from `projectPrivate/{projectId}`:
+
+- `contractAmount` — number, or null if not entered
+- `materialsCost` — number, or null
+- `otherCost` — rentals, delivery, dump fees; number, or null
+- `laborCost` — number, or null
+- `laborCovered` — true when that labor is already paid on a regular service day; profit then ignores `laborCost`
+- `notes` — office notes; the crew cannot read them
+- `updatedAt` — ISO time string
+- `updatedBy` — who saved it
+
+Profit is contract minus materials minus other costs, minus labor unless `laborCovered` is true. Leave a cost null until you know it; null counts as zero once a contract amount is set.
+
 ## Checks that do not touch the live project
 
 ```bash
