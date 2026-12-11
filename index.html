@@ -1797,7 +1797,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 
 <script src="scripts/bills-model.js"></script>
 <script src="scripts/projects-model.js?v=20261211b"></script>
-<script src="scripts/projects-ui.js?v=20261211b"></script>
+<script src="scripts/projects-ui.js?v=20261211c"></script>
 <script>
 // ─── DATA ────────────────────────────────────────────────────────────────
 const SERVICES = ['Mow & Edge','Blow & Clean','Mulch Refresh','Rock Refresh','Irrigation Check','Fertilize','Trim Shrubs','Weed Control','Aeration','Leaf Removal'];
@@ -1813,7 +1813,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-11-v85'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-11-v86'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -7111,14 +7111,32 @@ var _esWordMap = {
   'high':'alto', 'medium':'medio', 'low':'bajo',
   'open':'abierto', 'resolved':'resuelto',
   'other':'otro',
+  'front yard at each home':'jardín delantero en cada casa',
+  'front yard install':'instalación del jardín delantero',
+  'front yard':'jardín delantero',
+  'each area needs its own before and after':'cada área necesita su propio antes y después',
+  'side fence':'cerca lateral',
+  'side yard':'patio lateral',
+  'low-maintenance bed':'cama de bajo mantenimiento',
+  'rock walkway':'sendero de roca',
+  'by the equipment pad':'junto al equipo',
+  'hedge':'seto', 'fence':'cerca', 'bed':'cama',
+  'walkway':'sendero', 'install':'instalar',
+  'yard':'patio', 'front':'delantero', 'side':'lado',
+  'before':'antes', 'after':'después',
+  'photo':'foto', 'photos':'fotos',
+  'each home':'cada casa',
+  'section':'sección', 'sections':'secciones',
+  'area':'área',
+  'equipment':'equipo', 'maintenance':'mantenimiento',
 };
 
 function translateTextToSpanish(text) {
   if (!text) return text;
   var result = text;
-  // Case-insensitive word replacement
-  Object.keys(_esWordMap).forEach(function(en) {
-    var re = new RegExp('\\b' + en + '\\b', 'gi');
+  // Longer phrases first so "front yard" is not split into separate words.
+  Object.keys(_esWordMap).sort(function(a, b) { return b.length - a.length; }).forEach(function(en) {
+    var re = new RegExp('\\b' + en.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'gi');
     result = result.replace(re, function(match) {
       var t = _esWordMap[en];
       return match[0] === match[0].toUpperCase() ? t.charAt(0).toUpperCase() + t.slice(1) : t;
@@ -7292,6 +7310,48 @@ var UI_ES = {
   'Mark this done':               'Marcar terminado',
   'Add a before and an after photo': 'Agrega una foto de antes y una de después',
   'Go':                           'Ir',
+  'My Jobs':                      'Mis trabajos',
+  'My Week':                      'Mi semana',
+  'Work Orders':                  'Órdenes',
+  'Orders':                       'Órdenes',
+  'Menu':                         'Menú',
+  'Properties':                   'Propiedades',
+  'Attendance':                   'Asistencia',
+  'Routes':                       'Rutas',
+  'Retry upload':                 'Reintentar carga',
+  'Uploading':                    'Subiendo',
+  'Saving…':                      'Guardando…',
+  'Photo saved':                  'Foto guardada',
+  'Photo did not upload':         'La foto no se subió',
+  'Tap to dismiss':               'Toca para cerrar',
+  'Unknown error':                'Error desconocido',
+  'None yet':                     'Aún ninguna',
+  'No before':                    'Sin antes',
+  'before':                       'antes',
+  'no after':                     'sin después',
+  'after':                        'después',
+  'BEFORE':                       'ANTES',
+  'AFTER':                        'DESPUÉS',
+  'Before':                       'Antes',
+  'After':                        'Después',
+  'Section':                      'Sección',
+  'Home':                         'Casa',
+  'No sections yet':              'Aún no hay secciones',
+  'home':                         'casa',
+  'homes':                        'casas',
+  'section':                      'sección',
+  'sections':                     'secciones',
+  'Back':                         'Atrás',
+  '4 photos is the limit on this side.': 'El límite es 4 fotos de este lado.',
+  'Take the photo again.':        'Toma la foto otra vez.',
+  'Could not read that photo.':   'No se pudo leer esa foto.',
+  'Could not compress that photo.':'No se pudo comprimir esa foto.',
+  'That photo is still too large. Move closer and try again.': 'Esa foto sigue siendo muy grande. Acércate e inténtalo de nuevo.',
+  'That file is not a photo the phone can use.': 'Ese archivo no es una foto que el teléfono pueda usar.',
+  'Storage is still connecting. Retry in a moment.': 'El almacenamiento aún se está conectando. Reintenta en un momento.',
+  'Upload failed.':               'La carga falló.',
+  'That section is gone.':        'Esa sección ya no está.',
+  'Photo is here, but the server did not mark it done. Check the signal and tap again.': 'La foto está aquí, pero el servidor no la marcó como hecha. Revisa la señal e inténtalo de nuevo.',
 };
 function t(str) {
   // Translation is only for the crew-facing daily workflow — the language
@@ -13128,7 +13188,7 @@ function showUploadError(msg, path) {
   var b = document.createElement('div');
   b.id = 'upload-err-banner';
   b.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:9999;background:#7f1d1d;color:#fff;border:1px solid #f87171;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.4;box-shadow:0 6px 24px rgba(0,0,0,.5);';
-  b.innerHTML = '<div style="font-weight:800;margin-bottom:4px;">⚠️ Photo did not upload</div><div style="opacity:.95;word-break:break-word;">' + String(msg || 'Unknown error').replace(/</g,'&lt;') + '</div><div style="opacity:.7;font-size:11px;margin-top:4px;">Tap to dismiss</div>';
+  b.innerHTML = '<div style="font-weight:800;margin-bottom:4px;">⚠️ ' + t('Photo did not upload') + '</div><div style="opacity:.95;word-break:break-word;">' + String(msg || t('Unknown error')).replace(/</g,'&lt;') + '</div><div style="opacity:.7;font-size:11px;margin-top:4px;">' + t('Tap to dismiss') + '</div>';
   b.onclick = function() { b.remove(); };
   document.body.appendChild(b);
   setTimeout(function() { if (b.parentNode) b.remove(); }, 15000);
@@ -13678,7 +13738,7 @@ function buildDrawerItems(menuItems, activeTab) {
     var lock = m.tab === 'bills' ? '<i class="ti ti-lock" aria-hidden="true" style="font-size:12px;margin-left:auto;opacity:.55;"></i>' : '';
     return '<button class="drawer-item ' + (m.tab === activeTab ? 'active' : '') + '" onclick="drawerNav(\'' + m.tab + '\')">' +
       '<span class="d-icon"><i class="ti ' + icon + '" style="font-size:17px;"></i></span>' +
-      '<span class="d-label">' + m.label + '</span>' + badge + lock + '</button>';
+      '<span class="d-label">' + t(m.label) + '</span>' + badge + lock + '</button>';
   }
 
   let html;
@@ -13747,7 +13807,7 @@ function rebuildCrewNav(activeTab) {
       var icon = iconMap[m.tab] || 'ti-circle';
       navHtml += '<button class="nb' + (m.tab === activeTab ? ' active' : '') + '" onclick="switchTab(\'' + m.tab + '\')" data-tab="' + m.tab + '">'
         + '<span class="ni"><i class="ti ' + icon + '"></i></span>'
-        + '<span class="nl">' + m.label + '</span></button>';
+        + '<span class="nl">' + t(m.label) + '</span></button>';
     });
     navHtml += '</div><div id="nav-utils-inner">'
       + '<button class="nb" onclick="toggleCrewLang()"><span class="ni"><i class="ti ti-language"></i></span><span class="nl">' + (getCrewLang()==='es' ? '🇺🇸 English' : '🇪🇸 Español') + '</span></button>'
@@ -22099,8 +22159,19 @@ function parsePDFWorkOrders(b64data, community, done, fail) {
 
 
 function updateCrewBottomNav(activeTab) {
-  document.querySelectorAll('.cbn-btn').forEach(function(btn) {
+  var labels = {
+    field: 'My Jobs',
+    'crew-week': 'My Week',
+    projects: 'Projects',
+    'wo-crew': 'Orders',
+    properties: 'Properties',
+    attendance: 'Attendance',
+    menu: 'Menu'
+  };
+  document.querySelectorAll('#crew-bottom-nav .cbn-btn').forEach(function(btn) {
     btn.classList.toggle('active', btn.dataset.tab === activeTab);
+    var lab = btn.querySelector('.cbn-label');
+    if (lab && labels[btn.dataset.tab]) lab.textContent = t(labels[btn.dataset.tab]);
   });
 }
 
