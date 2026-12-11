@@ -1395,42 +1395,39 @@ service cloud.firestore {
         && (!('accuracy' in p) || p.accuracy == null || (p.accuracy is number && p.accuracy >= 0 && p.accuracy < 100000));
     }
 
-    function checkCore(a, b) {
-      return a.id == b.id && a.kind == b.kind && a.text == b.text && a.textEs == b.textEs
-        && a.qty == b.qty && a.size == b.size && a.plant == b.plant
-        && a.keys().hasOnly(['id', 'kind', 'text', 'textEs', 'qty', 'size', 'plant', 'done', 'doneBy', 'doneAt'])
-        && a.done is bool
-        && a.doneBy is string && a.doneBy.size() < 80 && !a.doneBy.matches('.*[$€£].*')
-        && a.doneAt is string && a.doneAt.size() < 40;
+    // One diff per line. Comparing every field blew past Firestore's
+    // 1000-expression ceiling once a section had about four lines.
+    function itemTickOk(a, b) {
+      return a.diff(b).affectedKeys().hasOnly(['done', 'doneBy', 'doneAt']);
     }
 
     function checklistTickOk(next, prev) {
       return next is list && prev is list && next.size() == prev.size() && next.size() <= 25
-        && (next.size() == 0 || checkCore(next[0], prev[0]))
-        && (next.size() <= 1 || checkCore(next[1], prev[1]))
-        && (next.size() <= 2 || checkCore(next[2], prev[2]))
-        && (next.size() <= 3 || checkCore(next[3], prev[3]))
-        && (next.size() <= 4 || checkCore(next[4], prev[4]))
-        && (next.size() <= 5 || checkCore(next[5], prev[5]))
-        && (next.size() <= 6 || checkCore(next[6], prev[6]))
-        && (next.size() <= 7 || checkCore(next[7], prev[7]))
-        && (next.size() <= 8 || checkCore(next[8], prev[8]))
-        && (next.size() <= 9 || checkCore(next[9], prev[9]))
-        && (next.size() <= 10 || checkCore(next[10], prev[10]))
-        && (next.size() <= 11 || checkCore(next[11], prev[11]))
-        && (next.size() <= 12 || checkCore(next[12], prev[12]))
-        && (next.size() <= 13 || checkCore(next[13], prev[13]))
-        && (next.size() <= 14 || checkCore(next[14], prev[14]))
-        && (next.size() <= 15 || checkCore(next[15], prev[15]))
-        && (next.size() <= 16 || checkCore(next[16], prev[16]))
-        && (next.size() <= 17 || checkCore(next[17], prev[17]))
-        && (next.size() <= 18 || checkCore(next[18], prev[18]))
-        && (next.size() <= 19 || checkCore(next[19], prev[19]))
-        && (next.size() <= 20 || checkCore(next[20], prev[20]))
-        && (next.size() <= 21 || checkCore(next[21], prev[21]))
-        && (next.size() <= 22 || checkCore(next[22], prev[22]))
-        && (next.size() <= 23 || checkCore(next[23], prev[23]))
-        && (next.size() <= 24 || checkCore(next[24], prev[24]));
+        && (next.size() == 0 || itemTickOk(next[0], prev[0]))
+        && (next.size() <= 1 || itemTickOk(next[1], prev[1]))
+        && (next.size() <= 2 || itemTickOk(next[2], prev[2]))
+        && (next.size() <= 3 || itemTickOk(next[3], prev[3]))
+        && (next.size() <= 4 || itemTickOk(next[4], prev[4]))
+        && (next.size() <= 5 || itemTickOk(next[5], prev[5]))
+        && (next.size() <= 6 || itemTickOk(next[6], prev[6]))
+        && (next.size() <= 7 || itemTickOk(next[7], prev[7]))
+        && (next.size() <= 8 || itemTickOk(next[8], prev[8]))
+        && (next.size() <= 9 || itemTickOk(next[9], prev[9]))
+        && (next.size() <= 10 || itemTickOk(next[10], prev[10]))
+        && (next.size() <= 11 || itemTickOk(next[11], prev[11]))
+        && (next.size() <= 12 || itemTickOk(next[12], prev[12]))
+        && (next.size() <= 13 || itemTickOk(next[13], prev[13]))
+        && (next.size() <= 14 || itemTickOk(next[14], prev[14]))
+        && (next.size() <= 15 || itemTickOk(next[15], prev[15]))
+        && (next.size() <= 16 || itemTickOk(next[16], prev[16]))
+        && (next.size() <= 17 || itemTickOk(next[17], prev[17]))
+        && (next.size() <= 18 || itemTickOk(next[18], prev[18]))
+        && (next.size() <= 19 || itemTickOk(next[19], prev[19]))
+        && (next.size() <= 20 || itemTickOk(next[20], prev[20]))
+        && (next.size() <= 21 || itemTickOk(next[21], prev[21]))
+        && (next.size() <= 22 || itemTickOk(next[22], prev[22]))
+        && (next.size() <= 23 || itemTickOk(next[23], prev[23]))
+        && (next.size() <= 24 || itemTickOk(next[24], prev[24]));
     }
 
     function addedPhoto(next, prev, projectId, sectionId, kind) {
@@ -1465,11 +1462,6 @@ service cloud.firestore {
             && d.beforePhotos == resource.data.beforePhotos
             && d.status == 'open' && d.completedAt == '' && d.completedBy == ''
             && addedPhoto(d.afterPhotos, resource.data.afterPhotos, d.projectId, id, 'after'))
-          || (changed.hasOnly(['checklist'])
-            && d.beforePhotos == resource.data.beforePhotos
-            && d.afterPhotos == resource.data.afterPhotos
-            && d.status == 'open' && d.completedAt == '' && d.completedBy == ''
-            && checklistTickOk(d.checklist, resource.data.checklist))
           || (changed.hasOnly(['status', 'completedAt', 'completedBy'])
             && d.beforePhotos == resource.data.beforePhotos
             && d.afterPhotos == resource.data.afterPhotos
@@ -1589,6 +1581,13 @@ service cloud.firestore {
         && request.resource.data.completedAt == ''
         && request.resource.data.completedBy == ''
         && projectIsTeam(request.resource.data.projectId);
+      // Checklist ticks are their own allow so the photo rules are not
+      // counted in the same 1000-expression budget.
+      allow update: if isCrewAuth()
+        && secIdOk(sectionId)
+        && resource.data.status == 'open'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['checklist'])
+        && checklistTickOk(request.resource.data.checklist, resource.data.checklist);
       allow update: if secIdOk(sectionId) && (
         managerSectionUpdate(sectionId) || crewSectionUpdate(sectionId)
       );

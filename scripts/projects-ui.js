@@ -27,7 +27,7 @@
       '.pj-shot{width:100%;border-radius:8px;display:block;background:var(--bg4);aspect-ratio:4/3;object-fit:cover;}',
       '.pj-drawing{width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:8px;background:var(--bg4);display:block;}',
       '.pj-check{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border);}',
-      '.pj-check input{width:22px;height:22px;margin-top:2px;flex-shrink:0;}',
+      '.pj-check input{-webkit-appearance:checkbox;appearance:auto;accent-color:var(--green);width:26px;height:26px;min-width:26px;min-height:26px;margin-top:2px;flex-shrink:0;}',
       '.pj-actions{display:flex;flex-direction:column;gap:8px;margin-top:10px;}',
       '.pj-actions button,.pj-go{min-height:48px;}',
       '.pj-file{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}',
@@ -1520,7 +1520,7 @@
       + amountField('pj-mat', 'Materials cost', '', fin.materialsCost)
       + amountField('pj-other', 'Other costs', 'Rentals, delivery, dump fees', fin.otherCost)
       + amountField('pj-labor', 'Labor cost', '', fin.laborCost)
-      + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 10px;"><input id="pj-labor-covered" type="checkbox"' + (fin.laborCovered ? ' checked' : '') + ' onchange="previewProjectProfit()" style="margin-top:2px;">'
+      + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 10px;"><input id="pj-labor-covered" type="checkbox"' + (fin.laborCovered ? ' checked' : '') + ' onchange="previewProjectProfit()" style="-webkit-appearance:checkbox;appearance:auto;accent-color:var(--green);width:26px;height:26px;min-width:26px;min-height:26px;margin-top:2px;flex-shrink:0;">'
       + '<span>Labor already covered by the regular service day. Profit will not subtract labor.</span></label>'
       + '<label class="pj-muted" for="pj-notes">Office notes</label>'
       + '<textarea class="inp" id="pj-notes" style="min-height:72px;margin:4px 0 8px;">' + esc(fin.notes || '') + '</textarea>'
@@ -1628,7 +1628,7 @@
       + '<label class="pj-muted">Materials cost</label><input class="inp" id="pj-mat" inputmode="decimal" placeholder="Optional" style="margin:4px 0 8px;">'
       + '<label class="pj-muted">Other costs</label><div class="pj-muted" style="font-size:11px;">Rentals, delivery, dump fees</div><input class="inp" id="pj-other" inputmode="decimal" placeholder="Optional" style="margin:4px 0 8px;">'
       + '<label class="pj-muted">Labor cost</label><input class="inp" id="pj-labor" inputmode="decimal" placeholder="Optional" style="margin:4px 0 8px;">'
-      + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 8px;"><input id="pj-labor-covered" type="checkbox" style="margin-top:2px;"><span>Labor already covered by the regular service day</span></label>'
+      + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:0 0 8px;"><input id="pj-labor-covered" type="checkbox" style="-webkit-appearance:checkbox;appearance:auto;accent-color:var(--green);width:26px;height:26px;min-width:26px;min-height:26px;margin-top:2px;flex-shrink:0;"><span>Labor already covered by the regular service day</span></label>'
       + '<label class="pj-muted">Office notes</label><textarea class="inp" id="pj-notes" style="min-height:64px;margin:4px 0 0;"></textarea>'
       + '</div>'
       + '<button class="btn btn-green" style="width:100%;min-height:52px;" onclick="saveNewProject()">Create project</button>';
