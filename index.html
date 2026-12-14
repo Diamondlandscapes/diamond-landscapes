@@ -12090,26 +12090,50 @@ function _offlineToManagerMode() {
   location.reload();
   return true;
 }
-// Unsynced durable writes, tracked so the pill and sign-out survive a reload.
+// Unsynced durable writes, journaled synchronously in localStorage so the
+// pill and sign-out survive a reload, and so a save made a split second
+// before the app is closed (before Firestore finished writing its own
+// IndexedDB queue, ~100-300 ms) is re-sent on the next open.
 var _FS_UNSYNCED = 'dl_fs_unsynced';
+var _FS_JOURNAL_MAX_AGE = 7 * 86400000;
 function _fsUnsyncedGet() { try { return JSON.parse(localStorage.getItem(_FS_UNSYNCED) || '{}') || {}; } catch (e) { return {}; } }
 function _fsUnsyncedSet(m) { try { localStorage.setItem(_FS_UNSYNCED, JSON.stringify(m)); } catch (e) {} }
 function _fsUnsyncedCount() { return Object.keys(_fsUnsyncedGet()).length; }
-function _fsUnsyncedAdd(key) {
+function _fsUnsyncedAdd(key, table, id, rec, merge) {
   if (!window._fsPersistent) return 0;
-  var m = _fsUnsyncedGet(); var t = Date.now() + Math.random(); m[key] = t; _fsUnsyncedSet(m); return t;
+  var m = _fsUnsyncedGet(); var t = Date.now() + Math.random();
+  m[key] = { t: t, table: table, id: String(id), rec: rec, merge: merge !== false };
+  try { localStorage.setItem(_FS_UNSYNCED, JSON.stringify(m)); }
+  catch (eQ) { m[key] = { t: t }; _fsUnsyncedSet(m); } // too big for localStorage: track only
+  return t;
 }
 function _fsUnsyncedDone(key, tok) {
   if (!tok) return;
-  var m = _fsUnsyncedGet(); if (m[key] === tok) { delete m[key]; _fsUnsyncedSet(m); }
+  var m = _fsUnsyncedGet(); if (m[key] && m[key].t === tok) { delete m[key]; _fsUnsyncedSet(m); }
 }
 // After a reload, writes saved offline in an earlier session are still in
 // Firestore's IndexedDB queue. Show the pill until the server takes them.
 function _fsResumeUnsynced() {
-  if (!window._fsPersistent || !_fsUnsyncedCount() || !window._fbSDK || !window._fbSDK.waitForPendingWrites) return;
-  var k = 'fs/earlier-session';
-  _svBegin(k);
-  window._fbSDK.waitForPendingWrites(_db).then(function() { _fsUnsyncedSet({}); _svOk(k); }).catch(function() { delete _sv.pending[k]; _svRender(); });
+  if (!window._fsPersistent || !_fsUnsyncedCount() || !window._fbSDK || !_db) return;
+  var m = _fsUnsyncedGet();
+  Object.keys(m).forEach(function(key) {
+    var e = m[key];
+    if (!e || !e.table || !e.id || !e.rec || (Date.now() - Math.floor(e.t || 0)) > _FS_JOURNAL_MAX_AGE) {
+      // Tracked only (or too old): Firestore's own queue still sends it.
+      if (!e || !e.t || (Date.now() - Math.floor(e.t)) > _FS_JOURNAL_MAX_AGE) { delete m[key]; _fsUnsyncedSet(m); }
+      return;
+    }
+    // Re-send the same content. If Firestore's queue already has it, the
+    // second write is identical.
+    _svBegin(key);
+    window._fbSDK.setDoc(window._fbSDK.doc(_db, e.table, e.id), e.rec, { merge: e.merge })
+      .then(function() { _fsUnsyncedDone(key, e.t); _svOk(key); })
+      .catch(function(err) {
+        console.warn('Re-send of offline save failed [' + key + ']:', err && err.message);
+        _fsUnsyncedDone(key, e.t); _svFail(key, true, err && err.code === 'permission-denied');
+        if (!(err && err.code === 'permission-denied')) queuePendingWrite(e.table, Object.assign({ id: e.id }, e.rec));
+      });
+  });
 }
 // Small bilingual offline banner.
 function _offlineBannerRender() {
@@ -13331,7 +13355,7 @@ function gsLoad() {
           fsMod.getDoc(fsMod.doc(_db, 'config', 'app')).then(function(snap) {
             var remoteVersion = snap.exists() ? (snap.data().version || '') : '';
             // Always write our version — we are the latest deployment
-            fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){}); // manager-only write; crew/anon denial is expected
+            if (!_isCrewSession()) fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){}); // manager-only write; crew/anon denial is expected (crew skip: offline it would sit in the queue)
             // Only reload if remote is strictly newer than us (another device deployed something newer)
             if (remoteVersion && remoteVersion !== APP_VERSION) {
               if (isVersionNewer(remoteVersion, APP_VERSION)) {
@@ -13347,7 +13371,7 @@ function gsLoad() {
             }
           }).catch(function() {
             // Config read failed — just write our version silently
-            fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){});
+            if (!_isCrewSession()) fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){});
           });
 
           // Flush any writes that were queued before auth was ready
@@ -13497,7 +13521,7 @@ function gsSave(table, record, _attempt) {
   var replaceDoc = (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table));
   var _svKey = table + '/' + record.id;
   _svBegin(_svKey);
-  var _svTok = _fsUnsyncedAdd(_svKey);
+  var _svTok = _fsUnsyncedAdd(_svKey, table, record.id, safe, !replaceDoc);
   window._fbSDK.setDoc(window._fbSDK.doc(_db, table, String(record.id)), safe, { merge: !replaceDoc })
     .then(function() { syncOnline = true; _fsUnsyncedDone(_svKey, _svTok); _svOk(_svKey); })
     .catch(function(err) {

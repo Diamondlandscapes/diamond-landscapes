@@ -99,12 +99,12 @@ function networkFirst(req, cacheKeys) {
     }
     return res;
   }).catch(function(err) {
-    return caches.match(req).then(function(hit) {
+    return caches.match(req, { ignoreVary: true }).then(function(hit) {
       if (hit) return hit;
-      return caches.match(req, { ignoreSearch: true }).then(function(hit2) {
+      return caches.match(req, { ignoreSearch: true, ignoreVary: true }).then(function(hit2) {
         if (hit2) return hit2;
         if (!cacheKeys || !cacheKeys.length) throw err;
-        return caches.match(cacheKeys[0]).then(function(hit3) {
+        return caches.match(cacheKeys[0], { ignoreVary: true }).then(function(hit3) {
           if (hit3) return hit3;
           throw err;
         });
@@ -114,7 +114,8 @@ function networkFirst(req, cacheKeys) {
 }
 
 function cacheFirst(req) {
-  return caches.match(req).then(function(hit) {
+  // ignoreVary: the precached copy was fetched without the page's Origin header.
+  return caches.match(req, { ignoreVary: true }).then(function(hit) {
     if (hit) return hit;
     return fetch(req).then(function(res) {
       if (res && (res.status === 200 || res.type === 'opaque')) {
