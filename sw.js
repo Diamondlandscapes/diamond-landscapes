@@ -2,7 +2,7 @@
 // Firebase-aware: never caches HTML, the Aspen portal, or Firebase SDK URLs.
 // New version activates immediately and drops the previous cache.
 
-const CACHE_NAME = 'diamond-static-v6';
+const CACHE_NAME = 'diamond-static-v7';
 
 // URLs that should never be cached. Aspen pages and scripts are included so a
 // deploy is visible on the next load instead of a stale cache-first copy.

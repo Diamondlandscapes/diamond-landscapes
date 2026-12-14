@@ -25,6 +25,7 @@ function buildRules() {
   if (goldenPath) {
     const g = fs.readFileSync(goldenPath, 'utf8');
     const anchor = '    match /{document=**} { allow read, write: if false; }';
+    if (g.includes('// ---- PLANT HEALTH CHECKS RULES END ----')) return g; // already merged: test the exact deployed bytes
     if (!g.includes(anchor)) throw new Error('golden has no catch-all anchor');
     return g.replace(anchor, () => fragment + '\n' + anchor);
   }
