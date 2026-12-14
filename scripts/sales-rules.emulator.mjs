@@ -109,7 +109,7 @@ try {
   const rulesText = buildRules();
   const lr = await fetch('http://127.0.0.1:' + PORT + '/emulator/v1/projects/' + PROJECT + ':securityRules', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { files: [{ name: 'firestore.rules', content: rulesText }] } }) });
   const lt = await lr.text();
-  if (!lr.ok) { console.error('rules load failed', lr.status, lt.slice(0, 2000)); process.exit(1); }
+  if (!lr.ok) { console.error('rules load failed', lr.status, lt.slice(0, 2000)); emu.kill('SIGTERM'); process.exit(1); }
   console.log('rules loaded' + (goldenPath ? ' (golden + fragment: ' + path.basename(goldenPath) + ')' : ' (minimal wrapper)'));
 
   const now = new Date().toISOString();
