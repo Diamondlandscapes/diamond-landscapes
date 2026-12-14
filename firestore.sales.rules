@@ -1,0 +1,95 @@
+// FRAGMENT — SALES CRM (branch crm-1214). Paste inside the existing
+//   match /databases/{database}/documents { ... }
+// block of the CURRENT golden ruleset, next to the other matches and
+// BEFORE the final catch-all  match /{document=**} { allow read, write: if false; }
+// Do not deploy this file by itself: it is not a complete ruleset.
+// rules .matches() is a full-string match, so the patterns carry no ^ or $.
+//
+// Manager-only. Crew (anonymous), the Aspen resident/onsite logins, the
+// fitness login, read-bot and sync-bot get nothing: no read, no write.
+// Uses the existing isManager() helper (verified contact@yourdiamondlawn.com).
+// New collections only; no existing match changes.
+//
+//   salesDeals/{dealId}          one deal (company/community, contacts, stage...)
+//   salesActivities/{activityId} one logged touch: email, call, dropoff, walkthrough, proposal
+//   salesGoals/{year}            editable goals, e.g. salesGoals/2027
+//
+// ---- SALES RULES START ----
+    function salesStr(v, max) { return v is string && v.size() <= max; }
+    function salesOptStr(d, k, max) { return !(k in d) || salesStr(d[k], max); }
+    function salesOptNum(d, k, max) {
+      return !(k in d) || d[k] == null || (d[k] is number && d[k] >= 0 && d[k] <= max);
+    }
+    function salesIdOk(id) { return id is string && id.matches('[A-Za-z0-9_-]{1,100}'); }
+
+    function salesDealOk(dealId, d) {
+      return salesIdOk(dealId)
+        && d.keys().hasAll(['id', 'name', 'stage', 'owner', 'type'])
+        && d.keys().hasOnly(['id', 'name', 'propertyType', 'city', 'address', 'units', 'mgmtCompany',
+             'contacts', 'currentLandscaper', 'type', 'monthlyValue', 'installValue', 'owner', 'stage',
+             'nextFollowUp', 'source', 'rank', 'contractRenewal', 'notes', 'lostReason', 'lostFromStage',
+             'currentCustomer', 'stageChangedAt', 'lastActivityAt', 'wonAt', 'lostAt', 'createdAt',
+             'updatedAt', 'updatedBy'])
+        && d.id == dealId
+        && salesStr(d.name, 160) && d.name.size() >= 2
+        && d.stage in ['lead', 'contacted', 'walkthrough', 'proposal', 'negotiating', 'won', 'lost']
+        && d.owner in ['dustin', 'ae']
+        && d.type in ['maintenance', 'install']
+        && salesOptNum(d, 'monthlyValue', 1000000)
+        && salesOptNum(d, 'installValue', 10000000)
+        && (!('contacts' in d) || (d.contacts is list && d.contacts.size() <= 30))
+        && (!('currentCustomer' in d) || d.currentCustomer is bool)
+        && salesOptStr(d, 'propertyType', 120) && salesOptStr(d, 'city', 120) && salesOptStr(d, 'address', 300)
+        && salesOptStr(d, 'units', 200) && salesOptStr(d, 'mgmtCompany', 200) && salesOptStr(d, 'currentLandscaper', 200)
+        && salesOptStr(d, 'nextFollowUp', 10) && salesOptStr(d, 'source', 400) && salesOptStr(d, 'rank', 4)
+        && salesOptStr(d, 'contractRenewal', 10) && salesOptStr(d, 'notes', 5000) && salesOptStr(d, 'lostReason', 400)
+        && salesOptStr(d, 'lostFromStage', 20) && salesOptStr(d, 'stageChangedAt', 40) && salesOptStr(d, 'lastActivityAt', 40)
+        && salesOptStr(d, 'wonAt', 40) && salesOptStr(d, 'lostAt', 40) && salesOptStr(d, 'createdAt', 40)
+        && salesOptStr(d, 'updatedAt', 40) && salesOptStr(d, 'updatedBy', 40);
+    }
+
+    function salesActivityOk(activityId, a) {
+      return salesIdOk(activityId)
+        && a.keys().hasAll(['id', 'dealId', 'type', 'owner', 'date'])
+        && a.keys().hasOnly(['id', 'dealId', 'dealName', 'type', 'owner', 'date', 'note', 'amount',
+             'createdAt', 'updatedAt', 'updatedBy', 'source'])
+        && a.id == activityId
+        && salesIdOk(a.dealId)
+        && a.type in ['email', 'call', 'dropoff', 'walkthrough', 'proposal']
+        && a.owner in ['dustin', 'ae']
+        && salesStr(a.date, 10) && a.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && salesOptStr(a, 'dealName', 160) && salesOptStr(a, 'note', 2000) && salesOptNum(a, 'amount', 10000000)
+        && salesOptStr(a, 'createdAt', 40) && salesOptStr(a, 'updatedAt', 40) && salesOptStr(a, 'updatedBy', 40)
+        && salesOptStr(a, 'source', 80);
+    }
+
+    function salesGoalsOk(year, g) {
+      return year.matches('20[0-9]{2}')
+        && g.keys().hasOnly(['id', 'year', 'source', 'annualRevenueGoal', 'newMrrGoal', 'installGoal',
+             'baseMaintMonthly', 'months', 'shares', 'sharesConfirmed', 'stageWeights', 'staleDays',
+             'updatedAt', 'updatedBy'])
+        && g.id == year
+        && (!('months' in g) || (g.months is list && g.months.size() <= 12))
+        && (!('shares' in g) || g.shares is map)
+        && (!('stageWeights' in g) || g.stageWeights is map)
+        && (!('staleDays' in g) || g.staleDays is map)
+        && salesOptNum(g, 'annualRevenueGoal', 100000000) && salesOptNum(g, 'newMrrGoal', 10000000)
+        && salesOptNum(g, 'installGoal', 100000000) && salesOptNum(g, 'baseMaintMonthly', 10000000);
+    }
+
+    match /salesDeals/{dealId} {
+      allow read: if isManager();
+      allow create, update: if isManager() && salesDealOk(dealId, request.resource.data);
+      allow delete: if isManager();
+    }
+    match /salesActivities/{activityId} {
+      allow read: if isManager();
+      allow create, update: if isManager() && salesActivityOk(activityId, request.resource.data);
+      allow delete: if isManager();
+    }
+    match /salesGoals/{year} {
+      allow read: if isManager();
+      allow create, update: if isManager() && salesGoalsOk(year, request.resource.data);
+      allow delete: if false;
+    }
+// ---- SALES RULES END ----

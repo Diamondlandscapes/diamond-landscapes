@@ -1400,6 +1400,10 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
     <div id="screen-projects" class="screen">
       <div id="projects-root"></div>
     </div>
+    <!-- SALES CRM: manager-only. scripts/sales-*.js load on first open by a manager. -->
+    <div id="screen-sales" class="screen">
+      <div id="sales-root"></div>
+    </div>
 
     <!-- ══════ WORK ORDERS — MANAGER ══════ -->
     <div id="screen-workorders" class="screen">
@@ -1831,7 +1835,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'finance');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -2121,6 +2125,10 @@ function switchTab(tab) {
     if (financeRoot) financeRoot.innerHTML = '';
     tab = state.role === 'field' ? 'field' : 'dashboard';
   }
+  // SALES CRM is manager-only. Crew never load it.
+  if (tab === 'sales' && state.role !== 'manager') {
+    tab = state.role === 'field' ? 'field' : 'dashboard';
+  }
   // Property map is the full record (notes, rates, contact). Crew never get it.
   // The properties tab is the name/address list, and only with the permission.
   if (tab === 'propmap' && state.role !== 'manager') {
@@ -2167,11 +2175,41 @@ function switchTab(tab) {
     schedule: renderSchedule, 'crew-week': renderCrewWeek, field: renderFieldView,
     workorders: renderWorkOrders, 'wo-crew': renderCrewWorkOrders, attendance: renderAttendance,
     customerrequests: renderCustomerRequests, calls: renderReceptionistCalls, calendar: renderCalendar,
-    jobcost: renderJobCost, bills: renderBills, finance: window.renderFinance, projects: window.renderProjects };
+    jobcost: renderJobCost, bills: renderBills, finance: window.renderFinance, projects: window.renderProjects,
+    sales: renderSalesTab };
   renders[tab]?.();
 }
 
 function closePanel(id) { document.getElementById(id).classList.remove('open'); }
+
+// SALES CRM (manager-only). The module files load the first time a manager
+// opens Sales, so crew phones never download them. Firestore rules
+// (firestore.sales.rules) keep the data manager-only either way.
+var SALES_ASSET_VER = '20261214a';
+function renderSalesTab() {
+  if (state.role !== 'manager') return;
+  if (typeof window.renderSales === 'function') { window.renderSales(); return; }
+  if (window._salesLoading) return;
+  window._salesLoading = true;
+  var root = document.getElementById('sales-root');
+  if (root) root.innerHTML = '<div style="padding:16px;color:var(--text3);">Loading sales…</div>';
+  var css = document.createElement('link');
+  css.rel = 'stylesheet'; css.href = 'scripts/sales.css?v=' + SALES_ASSET_VER;
+  document.head.appendChild(css);
+  function add(src, done) {
+    var el = document.createElement('script');
+    el.src = src + '?v=' + SALES_ASSET_VER;
+    el.onload = done;
+    el.onerror = function() { window._salesLoading = false; if (typeof toast === 'function') toast('Could not load Sales'); };
+    document.head.appendChild(el);
+  }
+  add('scripts/sales-model.js', function() {
+    add('scripts/sales-ui.js', function() {
+      window._salesLoading = false;
+      if (state.role === 'manager' && state.currentTab === 'sales') window.renderSales();
+    });
+  });
+}
 
 // Shared panel-opener — closes any other open static panel first, then
 // opens the one requested. This exact "close others first" step used to be
@@ -2343,6 +2381,7 @@ function applyRole(r) {
   if (r !== 'manager' && typeof _clearJobCost === 'function') _clearJobCost(); // job costing is rates and break-even — crew screens stay clear of it
   if (r !== 'manager' && typeof _clearBills === 'function') _clearBills(); // bills are bank balances and must-pays — crew screens stay clear of them
   if (r !== 'manager') { var financeRoot = document.getElementById('finance-root'); if (financeRoot) financeRoot.innerHTML = ''; }
+  if (r !== 'manager' && typeof window.salesTeardown === 'function') window.salesTeardown(); // SALES CRM: drop deals and listeners
   if (r !== 'manager' && typeof _clearProjectPrivate === 'function') _clearProjectPrivate();
   if (r === 'manager' && typeof _ensureProjectPrivateListener === 'function') _ensureProjectPrivateListener();
   if (r === 'manager' && typeof _ensurePropertyPrivateListener === 'function') _ensurePropertyPrivateListener(); // no-op until a verified manager auth session exists
@@ -2393,6 +2432,7 @@ function applyRole(r) {
     <button class="nb" onclick="switchTab('schedule')" data-tab="schedule"><span class="ni"><i class="ti ti-calendar-week"></i></span><span class="nl">Schedule</span></button>
     <button class="nb" onclick="switchTab('workorders')" data-tab="workorders"><span class="ni"><i class="ti ti-clipboard-list"></i></span><span class="nl">Work Orders</span></button>
     <button class="nb" onclick="switchTab('projects')" data-tab="projects"><span class="ni"><i class="ti ti-camera"></i></span><span class="nl">Projects</span></button>
+    <button class="nb" onclick="switchTab('sales')" data-tab="sales"><span class="ni"><i class="ti ti-chart-funnel"></i></span><span class="nl">Sales</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
     <button class="nb" onclick="switchTab('customerrequests')" data-tab="customerrequests"><span class="ni"><i class="ti ti-message-circle-2"></i></span><span class="nl">Customer Requests</span><span class="n-count" id="nav-creq-count"></span></button>
     <button class="nb" onclick="switchTab('calls')" data-tab="calls"><span class="ni"><i class="ti ti-phone-incoming"></i></span><span class="nl">Calls</span><span class="n-badge" id="nav-calls-count" style="display:none;"></span></button>
     <button class="nb" onclick="switchTab('calendar')" data-tab="calendar"><span class="ni"><i class="ti ti-calendar"></i></span><span class="nl">Calendar</span></button>
@@ -5699,6 +5739,17 @@ function renderBills() {
   }
   html += '</div>';
   root.innerHTML = html;
+}
+
+// SALES CRM fixture: localhost ?fixture=sales only. Uses TEST rows (or a
+// local, uncommitted sales-seed.local.json). &as=crew checks the crew guard.
+function startSalesFixture() {
+  if (window._dlFixtureName !== 'sales') return;
+  var asCrew = false;
+  try { asCrew = new URLSearchParams(location.search).get('as') === 'crew'; } catch (e) {}
+  try { dismissLoginScreen(asCrew ? 'field' : 'manager'); } catch (e2) { console.warn(e2); }
+  if (asCrew) applyRole('field');
+  setTimeout(function() { switchTab('sales'); window._salesFixtureReady = true; }, 400);
 }
 
 function startBillsFixture() {
@@ -12012,6 +12063,7 @@ function signOut() {
     <button class="nb" onclick="switchTab('jobcost')" data-tab="jobcost"><span class="ni">🧮</span><span class="nl">Job costing</span></button>
     <button class="nb" onclick="switchTab('workorders')" data-tab="workorders"><span class="ni">📋</span><span class="nl">Work Orders</span></button>
     <button class="nb" onclick="switchTab('projects')" data-tab="projects"><span class="ni"><i class="ti ti-camera"></i></span><span class="nl">Projects</span></button>
+    <button class="nb" onclick="switchTab('sales')" data-tab="sales"><span class="ni"><i class="ti ti-chart-funnel"></i></span><span class="nl">Sales</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
     <button class="nb" onclick="switchTab('customerrequests')" data-tab="customerrequests"><span class="ni">💬</span><span class="nl">Customer Requests</span></button>
     <button class="nb" onclick="switchTab('calls')" data-tab="calls"><span class="ni"><i class="ti ti-phone-incoming"></i></span><span class="nl">Calls</span><span class="n-badge" id="nav-calls-count" style="display:none;"></span></button>
     <button class="nb" onclick="switchTab('calendar')" data-tab="calendar"><span class="ni">🗓️</span><span class="nl">Calendar</span></button>
@@ -13720,6 +13772,7 @@ const MANAGER_MENU = [
   { tab:'schedule',  icon:'📅', label:'Schedule' },
   { tab:'workorders', icon:'📋', label:'Work Orders' },
   { tab:'projects', icon:'📷', label:'Projects' },
+  { tab:'sales', icon:'📈', label:'Sales' },
   { tab:'customerrequests', icon:'💬', label:'Customer Requests' },
   { tab:'calls', icon:'📞', label:'Calls' },
   { tab:'calendar', icon:'🗓️', label:'Calendar' },
@@ -13769,7 +13822,7 @@ function buildDrawerItems(menuItems, activeTab) {
     'properties': 'ti-home',             'propmap':    'ti-map-pin',
     'crew':       'ti-users',
     'inventory':  'ti-package',          'equipment':  'ti-tool',
-    'reports':    'ti-chart-bar',        'jobcost':    'ti-calculator',
+    'reports':    'ti-chart-bar',        'jobcost':    'ti-calculator', 'sales': 'ti-chart-funnel',
     'bills':      'ti-receipt', 'finance': 'ti-cash',
     'attendance': 'ti-calendar-check',
     'field':      'ti-clipboard-list',   'crew-week':  'ti-calendar-week',
@@ -22819,6 +22872,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'headsup') startHeadsUpFixture();
   else if (window._dlFixtureName === 'projects') startProjectsFixture();
   else if (window._dlFixtureName === 'finance') startFinanceFixture();
+  else if (window._dlFixtureName === 'sales') startSalesFixture();
   else if (window._dlFixture) startLexingtonFixture();
 });
 // load live data from Google Sheets
