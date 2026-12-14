@@ -393,6 +393,8 @@
     }).join('') + '</div>'
       + (manager ? monthSelect(month) : '')
       + '</div>';
+    if (manager && typeof window.healthManagerSummaryHtml === 'function') html += window.healthManagerSummaryHtml();
+    if (!manager && typeof window.healthCrewListHtml === 'function') html += window.healthCrewListHtml();
     if (manager) html += managerDashboard(rows, today);
     if (!rows.length) {
       html += '<div class="card" style="text-align:center;color:var(--text4);font-size:14px;padding:22px 14px;">'
@@ -642,6 +644,7 @@
     html += bar(prog);
     html += loadSheetHtml(project);
     if (manager) html += projectIssuesHtml(project);
+    if (manager && typeof window.healthProjectPanelHtml === 'function') html += window.healthProjectPanelHtml(project);
     if (desc) html += '<div class="card" style="margin-top:12px;font-size:14px;line-height:1.45;">' + desc + '</div>';
     if (!desc && P().hasMoney(project.description)) {
       html += '<div class="card" style="margin-top:12px;color:var(--yellow);">A description was hidden because it contained a price. '

@@ -1,0 +1,18 @@
+// STORAGE FRAGMENT — Plant Health Checks (2026-12-14, owner t2150u/t2151u).
+// Not a ruleset. Two small edits to the CURRENT storage golden, inside the
+// existing "PROJECTS RULES" block. Health check photos live next to the
+// install's own photos: projects/{projectId}/{sectionId}/health_xxxxxxxx.jpg
+// (sectionId = the first section of that home). No firestore.get/exists.
+//
+// 1) In projectFileNameOk(), add "health" to the allowed prefixes:
+//      && fileName.matches('^(before|after|ref|issue|health)_[a-z0-9]{6,20}\\.jpg$');
+//
+// 2) In match /projects/{projectId}/{sectionId}/{fileName} { allow create: ... },
+//    add one more OR branch next to the issue_ branch. Use the same crew
+//    helper as the before/after branch in that golden:
+//      Phase A (A2):  isCrewAuth()
+//      Phase B:       isCrewLogin()
+//          || (fileName.matches('^health_[a-z0-9]{6,20}\\.jpg$') && (isCrewAuth() || isManager()))
+//
+// Read access is unchanged (crew + manager already read every file there).
+// Crew still cannot update or delete a file.

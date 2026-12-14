@@ -1814,6 +1814,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 <script src="scripts/finance-dashboard-model.js?v=20261211c"></script>
 <script src="scripts/finance-ui.js?v=20261211d"></script>
 <script src="scripts/projects-ui.js?v=20261211h"></script>
+<script src="scripts/healthchecks-model.js?v=20261214a"></script>
+<script src="scripts/healthchecks-ui.js?v=20261214a"></script>
 <script>
 // ─── DATA ────────────────────────────────────────────────────────────────
 const SERVICES = ['Mow & Edge','Blow & Clean','Mulch Refresh','Rock Refresh','Irrigation Check','Fertilize','Trim Shrubs','Weed Control','Aeration','Leaf Removal'];
@@ -1841,7 +1843,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -10410,7 +10412,7 @@ function loadFieldView() {
   const route = findRouteForDate(myRoutes, todayISO, today);
   if (!route) {
     const dueWOsHtml = buildDueWOsHTML(crewId);
-    el.innerHTML = dueWOsHtml + (typeof projectsFieldBannerHtml === 'function' ? projectsFieldBannerHtml() : '') +
+    el.innerHTML = dueWOsHtml + (typeof projectsFieldBannerHtml === 'function' ? projectsFieldBannerHtml() : '') + (typeof healthFieldBannerHtml === 'function' ? healthFieldBannerHtml(null) : '') +
       `<div class="card" style="text-align:center;color:var(--text4);font-size:13px;padding:20px;">
         ${t('No route assigned for today')}
       </div>`;
@@ -10433,6 +10435,7 @@ function loadFieldView() {
   el.innerHTML = `
     ${buildDueWOsHTML(crewId)}
     ${(typeof projectsFieldBannerHtml === 'function' ? projectsFieldBannerHtml() : '')}
+    ${(typeof healthFieldBannerHtml === 'function' ? healthFieldBannerHtml(route) : '')}
     <div style="background:linear-gradient(135deg,var(--green3),var(--green2));border-radius:14px;padding:12px 14px;margin-bottom:10px;color:#fff;">
       <div style="font-size:11px;font-weight:700;opacity:.7;letter-spacing:1px;text-transform:uppercase;">${t('Your Route Today')}</div>
       <div style="font-size:22px;font-weight:800;margin-top:2px;">${route.name}</div>
@@ -10498,6 +10501,8 @@ function loadFieldView() {
             </div>
             <i class="ti ti-chevron-right" style="font-size:14px;opacity:.5;flex-shrink:0;"></i>
           </button>` : ''}
+
+          ${typeof healthStopTaskHtml === 'function' ? healthStopTaskHtml(s.propId) : ''}
 
           ${prop?.notes?`<div style="background:rgba(250,204,21,.06);border:1px solid rgba(250,204,21,.15);border-radius:8px;padding:10px;font-size:13px;color:var(--yellow);margin-bottom:10px;line-height:1.4;">📝 ${tf(prop.notes)}</div>`:''}
 
@@ -23162,6 +23167,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'bills') startBillsFixture();
   else if (window._dlFixtureName === 'headsup') startHeadsUpFixture();
   else if (window._dlFixtureName === 'projects') startProjectsFixture();
+  else if (window._dlFixtureName === 'health' && typeof startHealthFixture === 'function') startHealthFixture();
   else if (window._dlFixtureName === 'finance') startFinanceFixture();
   else if (window._dlFixtureName === 'sales') startSalesFixture();
   else if (window._dlFixture) startLexingtonFixture();

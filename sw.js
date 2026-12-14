@@ -18,6 +18,8 @@ const NEVER_CACHE = [
   'bills-model.js',
   'projects-model.js',
   'projects-ui.js',
+  'healthchecks-model.js',
+  'healthchecks-ui.js',
   'theme.js',
   'theme.css',
   'sales-model.js',
