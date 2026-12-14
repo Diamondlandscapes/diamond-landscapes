@@ -1819,7 +1819,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-11-v91'; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-14-v92'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -2278,6 +2278,7 @@ async function managerEmailLogin() {
     }
     window._managerAuthEmail = cred.user && cred.user.email;
     window._managerSessionUnlocked = true; // this page load only; gates private listeners
+    _relistenBase(); // base collections need a real session (crew data no longer open to anonymous)
     closeOverlay('login-overlay');
     var _lsScreen = document.getElementById('login-screen');
     if (_lsScreen && _lsScreen.style.display !== 'none') dismissLoginScreen('manager');
@@ -2311,7 +2312,19 @@ function startManagerLogin() {
 
 function startCrewLogin() {
   document.getElementById('login-who').style.display = 'none';
-  document.getElementById('login-crew-select').style.display = 'flex';
+  const box = document.getElementById('login-crew-select');
+  box.style.display = 'flex';
+  if (box.dataset.orig === undefined && document.getElementById('crew-name-list')) box.dataset.orig = box.innerHTML;
+  if (!_isCrewSession()) {
+    box.innerHTML = _crewSignInHtml('dcs', 'showLoginWho()');
+    window._crewSignInDone['dcs'] = function() { if (box.dataset.orig !== undefined) box.innerHTML = box.dataset.orig; startCrewLogin(); };
+    return;
+  }
+  if (_crewSessionUser()) {
+    var _t = 0; (function goD() { var cid = _crewIdForSession(); if (cid) { loginAsCrew(cid); return; } if (++_t < 30) setTimeout(goD, 300); })();
+    return;
+  }
+  if (!document.getElementById('crew-name-list') && box.dataset.orig !== undefined) box.innerHTML = box.dataset.orig;
   const list = document.getElementById('crew-name-list');
   if (!state.crew.length) {
     list.innerHTML = '<div style="font-size:13px;color:var(--text4);text-align:center;padding:10px;">No crew members added yet</div>';
@@ -3170,7 +3183,7 @@ function openCrewDetail(id) {
       <div style="flex:1;">
         <div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:20px;font-weight:800;">${c.name}</div>
         <div style="font-size:13px;color:var(--green);font-weight:700;margin-top:2px;">${c.role}</div>
-        ${c.phone ? `<div style="font-size:13px;color:var(--text3);margin-top:4px;">📞 <a href="tel:${c.phone}" style="color:var(--blue);text-decoration:none;">${c.phone}</a></div>` : ''}
+        ${crewPhone(c) ? `<div style="font-size:13px;color:var(--text3);margin-top:4px;">📞 <a href="tel:${crewPhone(c)}" style="color:var(--blue);text-decoration:none;">${crewPhone(c)}</a></div>` : ''}
       </div>
     </div>
 
@@ -3199,13 +3212,13 @@ function openCrewDetail(id) {
       </div>
       <div id="crew-view-${id}">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <div><div style="font-size:11px;color:var(--text3);">PHONE</div><div style="font-size:13px;font-weight:700;margin-top:2px;">${c.phone||'—'}</div></div>
+          <div><div style="font-size:11px;color:var(--text3);">PHONE</div><div style="font-size:13px;font-weight:700;margin-top:2px;">${crewPhone(c)||'—'}</div></div>
           <div><div style="font-size:11px;color:var(--text3);">ROLE</div><div style="font-size:13px;font-weight:700;margin-top:2px;">${c.role}</div></div>
         </div>
       </div>
       <div id="crew-edit-${id}" style="display:none;flex-direction:column;gap:10px;">
         <input class="inp" id="ce-name-${id}" value="${c.name}" placeholder="Full name"/>
-        <input class="inp" id="ce-phone-${id}" value="${c.phone||''}" placeholder="Phone" type="tel"/>
+        <input class="inp" id="ce-phone-${id}" value="${crewPhone(c)||''}" placeholder="Phone" type="tel"/>
         <select class="inp" id="ce-role-${id}">
           ${['Crew Lead','Crew Member','Driver'].map(r=>`<option ${c.role===r?'selected':''}>${r}</option>`).join('')}
         </select>
@@ -3216,11 +3229,11 @@ function openCrewDetail(id) {
           <div style="font-size:11px;color:var(--text3);margin-top:4px;">Saved only to private crew pay. Crew cannot see this.</div>
         </div>`:''}
         <div>
-          <div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:1px;margin-bottom:4px;">LOGIN PIN ${c.pin?'<span style="color:var(--green);">● Set</span>':'<span style="color:var(--red);">● Not set</span>'}</div>
+          <div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:1px;margin-bottom:4px;">LOGIN PIN ${(c.pinSet||c.pin)?'<span style="color:var(--green);">● Set</span>':'<span style="color:var(--red);">● Not set</span>'}</div>
           <input class="inp" id="ce-pin-${id}" placeholder="New 4-digit PIN" type="tel" maxlength="4" inputmode="numeric" style="letter-spacing:6px;font-weight:800;font-size:18px;"/>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
-            <div style="font-size:11px;color:var(--text3);">${c.pin?'Leave blank to keep current PIN.':'Leave blank for no PIN.'}</div>
-            ${c.pin?`<button onclick="removeCrewPin('${id}')" style="font-size:11px;padding:3px 10px;background:rgba(248,81,73,.12);border:1px solid rgba(248,81,73,.25);border-radius:7px;color:var(--red);cursor:pointer;font-weight:600;">Remove PIN</button>`:''}
+            <div style="font-size:11px;color:var(--text3);">${(c.pinSet||c.pin)?'Leave blank to keep current PIN.':'Leave blank for no PIN.'}</div>
+            ${(c.pinSet||c.pin)?`<button onclick="removeCrewPin('${id}')" style="font-size:11px;padding:3px 10px;background:rgba(248,81,73,.12);border:1px solid rgba(248,81,73,.25);border-radius:7px;color:var(--red);cursor:pointer;font-weight:600;">Remove PIN</button>`:''}
           </div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg3);border-radius:10px;padding:12px 14px;">
@@ -3363,7 +3376,7 @@ function saveCrewEdit(id) {
   const c = state.crew.find(x => x.id === id);
   if (!c) return;
   c.name  = document.getElementById('ce-name-'+id)?.value.trim()  || c.name;
-  c.phone = document.getElementById('ce-phone-'+id)?.value.trim() || '';
+  _setCrewPhone(id, document.getElementById('ce-phone-'+id)?.value.trim() || ''); delete crewPhone(c); // phone lives in crewPrivate (manager-only)
   c.role  = document.getElementById('ce-role-'+id)?.value         || c.role;
   c.canViewRoutes    = document.getElementById('ce-viewroutes-'+id)?.checked || false;
   c.canViewAttendance = document.getElementById('ce-viewatt-'+id)?.checked || false;
@@ -3371,9 +3384,11 @@ function saveCrewEdit(id) {
   const pinVal = (document.getElementById('ce-pin-'+id)?.value||'').trim();
   if (pinVal) {
     if (pinVal.length!==4||!/^\d{4}$/.test(pinVal)) { toast('PIN must be 4 digits'); return; }
-    const dup = state.crew.find(x=>x.id!==id&&x.pin===pinVal);
-    if (dup) { toast('PIN already used by '+dup.name); return; }
-    c.pin = pinVal;
+    // PINs are stored only as crewPins/{crewId}_{hash}; crew/ never holds the PIN.
+    _setCrewPin(id, pinVal).then(function() {
+      c.pinSet = true; delete c.pin; saveAndSync('crew', c); try { openCrewDetail(id); renderCrew(); } catch (eR) {}
+      toast('PIN saved ✓');
+    }).catch(function(eP) { console.warn('PIN save failed:', eP && (eP.code || eP.message)); toast('PIN not saved — try again'); });
   }
   var rateEl = document.getElementById('ce-rate-'+id);
   var rateNum = null;
@@ -3412,8 +3427,9 @@ function removeCrewPin(id) {
   if (!confirm('Remove PIN for this crew member? They will be able to log in without a PIN.')) return;
   const c = state.crew.find(x => x.id === id);
   if (!c) return;
-  c.pin = '';
+  c.pinSet = false; delete c.pin;
   saveAndSync('crew', c);
+  _clearCrewPins(id).catch(function(eC) { console.warn('PIN clear failed:', eC && (eC.code || eC.message)); });
   openCrewDetail(id);
   renderCrew();
   toast('PIN removed ✓');
@@ -9665,7 +9681,7 @@ function renderCrew() {
         <div class="crew-avatar">${c.name[0].toUpperCase()}</div>
         <div style="flex:1;">
           <div style="font-weight:800;font-size:15px;">${c.name}</div>
-          <div style="font-size:12px;color:var(--text3);margin-top:2px;">${c.role} · ${c.phone||'No phone'}</div>
+          <div style="font-size:12px;color:var(--text3);margin-top:2px;">${c.role} · ${crewPhone(c)||'No phone'}</div>
           ${route?`<div style="font-size:11px;color:var(--green);margin-top:4px;">Today: ${route.name} · ${done}/${total} stops</div>`:`<div style="font-size:11px;color:var(--text4);margin-top:4px;">No route today</div>`}
         </div>
       </div>
@@ -9717,10 +9733,13 @@ function saveCrew() {
   if (!name) { toast('Enter a name'); return; }
   const pin = (document.getElementById('nc-pin')?.value||'').trim();
   if (pin && (pin.length!==4||!/^\d{4}$/.test(pin))) { toast('PIN must be 4 digits'); return; }
-  if (pin && state.crew.some(c=>c.pin===pin)) { toast('That PIN is already in use'); return; }
-  const member = { id:uid(), name, phone:document.getElementById('nc-phone')?.value||'', role:document.getElementById('nc-role')?.value||'Crew Member', pin:pin||'' };
+  const member = { id:uid(), name, role:document.getElementById('nc-role')?.value||'Crew Member', pinSet:false };
+  const _ncPhone = document.getElementById('nc-phone')?.value||'';
   state.crew.push(member);
   saveAndSync('crew',member);
+  if (_ncPhone) _setCrewPhone(member.id, _ncPhone);
+  if (pin) _setCrewPin(member.id, pin).then(function() { member.pinSet = true; saveAndSync('crew', member); try { renderCrew(); } catch (eR) {} })
+    .catch(function(eP) { console.warn('PIN save failed:', eP && (eP.code || eP.message)); toast('PIN not saved — set it again'); });
   closeOverlay('add-crew-overlay');
   ['nc-name','nc-phone','nc-pin'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
   renderCrew(); toast('Crew member added!');
@@ -11795,6 +11814,218 @@ function finishWizard() {
 }
 
 
+// ─── CREW LOGINS (2026-12-14, owner t2146u) ──────────────────────────────
+// Each crew member has their own login: Name = first name (any case),
+// password set by the owner. Name maps to <name>@crew.diamondlandscapes.app.
+// The login identifies the person, so the name tap / PIN are skipped.
+function _isCrewSession() {
+  try {
+    var u = window._fbAuth && window._fbAuth.currentUser;
+    return !!(u && u.isAnonymous !== true && _isCrewEmail(u.email));
+  } catch (e) { return false; }
+}
+function _hasDataSession() { return _isCrewSession() || !!window._managerSessionUnlocked; }
+function _relistenBase() {
+  if (!_db || !window._fbSDK) return;
+  _BASE_COLLECTIONS.forEach(function(n) {
+    try { _listenCollection(n); } catch (e) { console.warn('listen ' + n + ':', e && e.message); }
+  });
+}
+function _crewUserFromName(name) {
+  return String(name || '').trim().split(/\s+/)[0].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+}
+function _crewSessionUser() {
+  try { var u = window._fbAuth && window._fbAuth.currentUser; return u && _isCrewEmail(u.email) ? String(u.email).split('@')[0].toLowerCase() : ''; } catch (e) { return ''; }
+}
+// Crew doc for the signed-in login: crew.loginName if set, else first name.
+function _crewIdForSession() {
+  var user = _crewSessionUser(); if (!user || !state.crew) return '';
+  var m = state.crew.filter(function(c) { return c && String(c.loginName || '').toLowerCase() === user; });
+  if (!m.length) m = state.crew.filter(function(c) { return c && _crewUserFromName(c.name) === user; });
+  if (!m.length) m = state.crew.filter(function(c) { var p = String(c && c.name || '').trim().split(/\s+/); return p.length > 1 && (_crewUserFromName(p[0]) + p[1][0].toLowerCase()) === user; });
+  return m.length === 1 ? m[0].id : '';
+}
+// After a crew login: open that person's field view directly (no name tap).
+function _crewEnterAfterLogin(fallback) {
+  var tries = 0;
+  (function go() {
+    var id = _crewIdForSession();
+    if (id) { ls_selectCrew(id); return; }
+    if (++tries < 30) { setTimeout(go, 300); return; }
+    if (typeof fallback === 'function') fallback();
+  })();
+}
+async function crewPasswordSignIn(name, pass) {
+  var user = _crewUserFromName(name);
+  if (!user) { var ue = new Error('no name'); ue.code = 'auth/invalid-credential'; throw ue; }
+  if (!window._fbAuth || !window._fbAuthMod) await gsLoad();
+  if (window._authStartupPromise) { try { await window._authStartupPromise; } catch (e) {} }
+  if (!window._fbAuth || !window._fbAuthMod) { var ne = new Error('not ready'); ne.code = 'auth/network-request-failed'; throw ne; }
+  var am = window._fbAuthMod;
+  try { await am.setPersistence(window._fbAuth, am.browserLocalPersistence); } catch (eP) { console.warn('crew persistence:', eP && eP.message); }
+  await am.signInWithEmailAndPassword(window._fbAuth, user + CREW_EMAIL_DOMAIN, pass);
+  window._authReady = true;
+  _relistenBase();
+}
+window._crewSignInDone = {};
+function _crewSignInHtml(prefix, backJs) {
+  return '<div style="text-align:center;padding:4px 0 6px;">'
+    + '<div style="font-size:18px;font-weight:800;color:#e6edf3;">Crew sign-in</div>'
+    + '<div style="font-size:15px;font-weight:700;color:#8b949e;margin-top:2px;">Inicio de sesión del equipo</div>'
+    + '<div style="font-size:13px;color:#8b949e;margin-top:10px;line-height:1.45;">Type your first name and your password.<br/>Escriba su primer nombre y su contraseña.</div>'
+    + '</div>'
+    + '<input id="' + prefix + '-name" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Name / Nombre" class="inp" style="width:100%;box-sizing:border-box;font-size:17px;padding:14px;" onkeydown="if(event.key===\'Enter\'){var p=document.getElementById(\'' + prefix + '-pw\');if(p)p.focus();}"/>'
+    + '<input id="' + prefix + '-pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Password / Contraseña" class="inp" style="width:100%;box-sizing:border-box;font-size:17px;padding:14px;" onkeydown="if(event.key===\'Enter\')_crewSignInSubmit(\'' + prefix + '\')"/>'
+    + '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#8b949e;margin:2px 0 0;"><input type="checkbox" onchange="var p=document.getElementById(\'' + prefix + '-pw\');if(p)p.type=this.checked?\'text\':\'password\';"/> Show password / Mostrar contraseña</label>'
+    + '<div id="' + prefix + '-err" style="font-size:13px;color:#f85149;text-align:center;min-height:18px;font-weight:700;"></div>'
+    + '<button id="' + prefix + '-btn" onclick="_crewSignInSubmit(\'' + prefix + '\')" style="width:100%;padding:15px;background:rgba(88,166,255,.15);border:1px solid rgba(88,166,255,.35);border-radius:12px;font-size:16px;font-weight:800;color:#58a6ff;cursor:pointer;">Sign in / Entrar</button>'
+    + '<div style="font-size:12px;color:#6e7681;text-align:center;margin-top:2px;">You stay signed in until you sign out. / Queda conectado hasta que cierre sesión.</div>'
+    + '<button onclick="' + backJs + '" style="background:none;border:none;color:#545d68;font-size:13px;cursor:pointer;margin-top:4px;">← Back / Atrás</button>';
+}
+async function _crewSignInSubmit(prefix) {
+  var pw = document.getElementById(prefix + '-pw'), er = document.getElementById(prefix + '-err'), bt = document.getElementById(prefix + '-btn');
+  var nm = document.getElementById(prefix + '-name');
+  var name = nm ? nm.value : '';
+  var pass = pw ? pw.value : '';
+  if (!name.trim()) { if (er) er.textContent = 'Enter your name / Escriba su nombre'; return; }
+  if (!pass) { if (er) er.textContent = 'Enter the password / Escriba la contraseña'; return; }
+  if (bt) { bt.disabled = true; bt.textContent = 'Signing in… / Entrando…'; }
+  if (er) er.textContent = '';
+  var ok = false;
+  try {
+    await crewPasswordSignIn(name, pass.trim());
+    ok = true;
+  } catch (e) {
+    var code = (e && e.code) || '';
+    console.warn('Crew sign-in failed:', code || (e && e.message));
+    var msg = /network|unavailable|timeout/.test(code) ? 'No connection. Check internet and try again. / Sin conexión. Revise el internet e intente de nuevo.'
+      : /too-many-requests/.test(code) ? 'Too many tries. Wait a minute. / Demasiados intentos. Espere un minuto.'
+      : 'Wrong name or password. Try again. / Nombre o contraseña incorrectos. Intente de nuevo.';
+    if (er) er.textContent = msg;
+  }
+  if (bt) { bt.disabled = false; bt.textContent = 'Sign in / Entrar'; }
+  if (ok) {
+    if (pw) pw.value = '';
+    var cb = window._crewSignInDone[prefix]; if (typeof cb === 'function') cb();
+  }
+}
+var _lsCrewNamesHtml = null;
+function _lsSaveNamesHtml() {
+  var area = document.getElementById('ls-crew-names');
+  if (area && _lsCrewNamesHtml === null && document.getElementById('ls-crew-name-list')) _lsCrewNamesHtml = area.innerHTML;
+}
+function ls_showCrewSignIn() {
+  _lsSaveNamesHtml();
+  var who = document.getElementById('ls-who'), mgr = document.getElementById('ls-manager'), area = document.getElementById('ls-crew-names');
+  if (who) who.style.display = 'none';
+  if (mgr) mgr.style.display = 'none';
+  if (!area) return;
+  area.style.display = 'flex';
+  area.innerHTML = _crewSignInHtml('lcs', 'ls_showWho()');
+  window._crewSignInDone['lcs'] = function() { _crewEnterAfterLogin(function() { ls_showCrewNames(); }); };
+  setTimeout(function() { var p = document.getElementById('lcs-name'); if (p) p.focus(); }, 50);
+}
+// Crew PIN check without exposing PINs: doc crewPins/{crewId}_{sha256} exists
+// only for the right PIN. Crew can get a doc by id but cannot list.
+async function _crewPinKey(crewId, pin) {
+  var data = new TextEncoder().encode(String(crewId) + ':' + String(pin) + ':dl-crew-pin-v1');
+  var h = await crypto.subtle.digest('SHA-256', data);
+  return String(crewId) + '_' + Array.from(new Uint8Array(h)).map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
+}
+async function _checkCrewPin(c, pin) {
+  if (!c) return false;
+  if (c.pin) return String(c.pin) === String(pin); // legacy doc not migrated yet
+  try {
+    var key = await _crewPinKey(c.id, pin);
+    var snap = await window._fbSDK.getDoc(window._fbSDK.doc(_db, 'crewPins', key));
+    return snap.exists();
+  } catch (e) {
+    console.warn('PIN check failed:', e && (e.code || e.message));
+    return (e && e.code === 'permission-denied') ? false : 'offline';
+  }
+}
+async function _clearCrewPins(crewId) {
+  var S = window._fbSDK;
+  var snap = await S.getDocs(S.query(S.collection(_db, 'crewPins'), S.where('crewId', '==', String(crewId))));
+  await Promise.all(snap.docs.map(function(d) { return S.deleteDoc(d.ref); }));
+}
+async function _setCrewPin(crewId, pin) {
+  await _clearCrewPins(crewId);
+  var key = await _crewPinKey(crewId, pin);
+  await window._fbSDK.setDoc(window._fbSDK.doc(_db, 'crewPins', key), { crewId: String(crewId), createdAt: new Date().toISOString() });
+}
+// Crew phone numbers live in crewPrivate (manager-only), not crew/.
+function crewPhone(c) {
+  if (!c) return '';
+  var p = (typeof _crewPrivateById !== 'undefined' && _crewPrivateById) ? _crewPrivateById[c.id] : null;
+  return (p && p.phone) || c.phone || '';
+}
+function _setCrewPhone(crewId, phone) {
+  if (!crewId || state.role !== 'manager' || !_db || !window._fbSDK) return;
+  phone = String(phone || '').trim();
+  var cur = Object.assign({}, _crewPrivateById[crewId] || {}, { id: crewId });
+  if (phone) cur.phone = phone; else delete cur.phone;
+  _crewPrivateById[crewId] = cur;
+  var upd = { id: crewId, phone: phone ? phone : window._fbSDK.deleteField(), updatedAt: new Date().toISOString(), updatedBy: window._managerAuthEmail || '' };
+  window._fbSDK.setDoc(window._fbSDK.doc(_db, 'crewPrivate', String(crewId)), upd, { merge: true })
+    .catch(function(e) { console.warn('crew phone save failed:', e && e.message); toast('Phone not saved — try again'); });
+}
+
+// ─── SAVED / NOT SAVED INDICATOR (crew writes) ───────────────────────────
+var _sv = { pending: {}, failed: {}, slow: false, hideT: null, slowT: null };
+function _svEl() {
+  var el = document.getElementById('save-status-pill');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'save-status-pill';
+    el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:9998;padding:8px 16px;border-radius:999px;font:700 13px -apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.35);display:none;pointer-events:none;white-space:nowrap;';
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function _svRender() {
+  if (!(typeof state !== 'undefined' && state && state.role === 'field')) { var e0 = document.getElementById('save-status-pill'); if (e0) e0.style.display = 'none'; return; }
+  var el = _svEl();
+  var nP = Object.keys(_sv.pending).length, nF = Object.keys(_sv.failed).length, queued = 0;
+  try { queued = JSON.parse(localStorage.getItem('dl_pending_writes') || '[]').length; } catch (e) {}
+  clearTimeout(_sv.hideT);
+  if (nF || queued || _sv.slow) {
+    el.style.background = '#7c2d12'; el.style.color = '#fff'; el.style.border = '1px solid #fb923c';
+    el.textContent = '⚠ Not saved – retrying · No guardado – reintentando'; el.style.display = 'block'; return;
+  }
+  if (nP) {
+    el.style.background = '#1f2937'; el.style.color = '#e5e7eb'; el.style.border = '1px solid #374151';
+    el.textContent = '⟳ Saving… · Guardando…'; el.style.display = 'block'; return;
+  }
+  if (el.style.display === 'none') return; // nothing was showing; stay quiet
+  el.style.background = '#14532d'; el.style.color = '#fff'; el.style.border = '1px solid #4ade80';
+  el.textContent = '✓ Saved · Guardado'; el.style.display = 'block';
+  _sv.hideT = setTimeout(function() { el.style.display = 'none'; }, 2500);
+}
+function _svBegin(key) {
+  _sv.pending[key] = Date.now();
+  clearTimeout(_sv.slowT);
+  _sv.slowT = setTimeout(function() {
+    var now = Date.now();
+    _sv.slow = Object.keys(_sv.pending).some(function(k) { return now - _sv.pending[k] >= 7000; });
+    _svRender();
+  }, 7100);
+  _svRender();
+}
+function _svOk(key) {
+  delete _sv.pending[key]; delete _sv.failed[key];
+  if (!Object.keys(_sv.pending).length) _sv.slow = false;
+  _svRender();
+}
+function _svFail(key, final, denied) {
+  delete _sv.pending[key];
+  if (!Object.keys(_sv.pending).length) _sv.slow = false;
+  _sv.failed[key] = Date.now();
+  _svRender();
+  if (final && denied) setTimeout(function() { delete _sv.failed[key]; _svRender(); }, 10000);
+}
+
 // ─── LOGIN SCREEN ─────────────────────────────────────────────────────────
 const CREW_PIN = '1234';
 let ls_crewBuffer = '';
@@ -11824,7 +12055,9 @@ function ls_showManager() {
 
 function ls_showCrew() {
   var b = document.getElementById('install-banner'); if (b) b.style.display = 'none';
+  if (!_isCrewSession()) { ls_showCrewSignIn(); return; }
   ls_showCrewNames();
+  _crewEnterAfterLogin(); // signed-in crew member goes straight to their own screen
 }
 
 function ls_updateDots(prefix, count) {
@@ -11852,6 +12085,9 @@ function ls_crewPinKey(k) {
 }
 
 function ls_showCrewNames() {
+  _lsSaveNamesHtml();
+  if (!document.getElementById('ls-crew-name-list') && _lsCrewNamesHtml !== null) document.getElementById('ls-crew-names').innerHTML = _lsCrewNamesHtml;
+  if (!_isCrewSession()) { ls_showCrewSignIn(); return; }
   document.getElementById('ls-who').style.display        = 'none';
   document.getElementById('ls-crew').style.display       = 'none';
   document.getElementById('ls-crew-names').style.display = 'flex';
@@ -11866,7 +12102,8 @@ function ls_showCrewNames() {
       </div>`;
       return;
     }
-    const sorted = [...state.crew].sort((a,b) => (a.sortOrder||0) - (b.sortOrder||0));
+    const _mine = (typeof _crewIdForSession === 'function') ? _crewIdForSession() : '';
+    const sorted = [...state.crew].filter(c => !_mine || c.id === _mine).sort((a,b) => (a.sortOrder||0) - (b.sortOrder||0));
     list.innerHTML = sorted.map(c => `
       <button onclick="ls_crewSelected('${c.id}')" style="display:flex;align-items:center;gap:14px;width:100%;
         background:#1f281f;border:1px solid #2e3d2e;border-radius:14px;padding:14px 16px;
@@ -11882,7 +12119,7 @@ function ls_showCrewNames() {
           <div style="font-size:15px;font-weight:800;color:white;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;">${c.name}</div>
           <div style="font-size:12px;color:#6b8f6b;margin-top:2px;">${c.role}</div>
         </div>
-        ${c.pin ? '<div style="font-size:18px;flex-shrink:0;">🔒</div>' : ''}
+        ${(c.pinSet || c.pin) ? '<div style="font-size:18px;flex-shrink:0;">🔒</div>' : ''}
       </button>`).join('');
   }
 
@@ -11894,7 +12131,7 @@ function ls_showCrewNames() {
 function ls_crewSelected(crewId) {
   const c = state.crew.find(x => x.id === crewId);
   if (!c) return;
-  if (!c.pin) { ls_selectCrew(crewId); return; }
+  if (!(c.pinSet || c.pin)) { ls_selectCrew(crewId); return; }
   // Show per-crew PIN pad
   const nameArea = document.getElementById('ls-crew-names');
   window._crewPinBuffer = '';
@@ -11904,7 +12141,7 @@ function ls_crewSelected(crewId) {
         display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;color:white;margin:0 auto 10px;">
         ${c.name.trim()[0].toUpperCase()}</div>
       <div style="font-size:17px;font-weight:800;color:white;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;">${c.name}</div>
-      <div style="font-size:12px;color:#6b8f6b;margin-top:2px;">Enter your PIN</div>
+      <div style="font-size:12px;color:#6b8f6b;margin-top:2px;">Enter your PIN · Ingrese su PIN</div>
     </div>
     <div style="display:flex;justify-content:center;gap:16px;margin-bottom:6px;">
       <div class="pin-dot" id="cpd1"></div><div class="pin-dot" id="cpd2"></div>
@@ -11926,15 +12163,16 @@ function ls_crewPinDigit(crewId, k) {
   if (window._crewPinBuffer.length === 4) {
     setTimeout(() => {
       const c = state.crew.find(x => x.id === crewId);
-      if (c && window._crewPinBuffer === c.pin) {
-        ls_selectCrew(crewId);
-      } else {
+      const tried = window._crewPinBuffer;
+      const e0 = document.getElementById('crew-pin-error'); if (e0) { e0.style.color = '#8b949e'; e0.textContent = 'Checking… · Verificando…'; }
+      _checkCrewPin(c, tried).then(function(ok) {
+        if (ok === true) { ls_selectCrew(crewId); return; }
         const e = document.getElementById('crew-pin-error');
-        if(e) e.textContent = '✕ Incorrect PIN';
+        if(e) { e.style.color = '#f87171'; e.textContent = ok === 'offline' ? '✕ No connection · Sin conexión' : '✕ Incorrect PIN · PIN incorrecto'; }
         window._crewPinBuffer = '';
         for(let i=1;i<=4;i++){const d=document.getElementById('cpd'+i);if(d)d.className='pin-dot';}
-        setTimeout(()=>{const e=document.getElementById('crew-pin-error');if(e)e.textContent='';},1500);
-      }
+        setTimeout(()=>{const e=document.getElementById('crew-pin-error');if(e)e.textContent='';},1800);
+      });
     },80);
   }
 }
@@ -11970,6 +12208,9 @@ function dismissLoginScreen(role) {
 // live listeners survive an in-session manager ↔ crew switch. A reload
 // drops the in-memory manager user and requires email + password again.
 function signOut() {
+  // Per-crew logins (2026-12-14): signing out a crew member also ends their
+  // Firebase login on this phone so the next person signs in as themselves.
+  if (_isCrewSession()) { try { window._fbAuthMod.signOut(window._fbAuth).catch(function(){}); } catch (eSO) {} }
   state.loggedInCrewId = null;
   if (typeof _clearReceptionistCalls === 'function') _clearReceptionistCalls();
   if (typeof _clearPropertyPrivate === 'function') _clearPropertyPrivate(); // RATE SPLIT: strip merged rates before the save() below caches state
@@ -12237,9 +12478,15 @@ function _clearCrewPrivate() {
 function _saveCrewDailyRate(crewId, rate) {
   if (!crewId || state.role !== 'manager') return;
   var n = (typeof rate === 'number') ? rate : parseFloat(rate);
+  var _prevPriv = _crewPrivateById[crewId] || {};
   if (!(n > 0)) {
-    delete _crewPrivateById[crewId];
-    try { gsDelete('crewPrivate', crewId); } catch (e) {}
+    // Phone also lives on crewPrivate now: drop only the rate field.
+    var _np = Object.assign({}, _prevPriv); delete _np.dailyRate;
+    if (_np.phone) _crewPrivateById[crewId] = _np; else delete _crewPrivateById[crewId];
+    try {
+      window._fbSDK.setDoc(window._fbSDK.doc(_db, 'crewPrivate', String(crewId)), { id: crewId, dailyRate: window._fbSDK.deleteField(), updatedAt: new Date().toISOString(), updatedBy: window._managerAuthEmail || '' }, { merge: true })
+        .catch(function(e) { console.warn('crewPrivate rate clear failed:', e && e.message); });
+    } catch (e) {}
     return;
   }
   var doc = {
@@ -12248,6 +12495,7 @@ function _saveCrewDailyRate(crewId, rate) {
     updatedAt: new Date().toISOString(),
     updatedBy: window._managerAuthEmail || ''
   };
+  if (_prevPriv.phone) doc.phone = _prevPriv.phone;
   _crewPrivateById[crewId] = doc;
   try { gsSave('crewPrivate', doc); }
   catch (e) { console.warn('crewPrivate save failed:', e); }
@@ -12472,6 +12720,14 @@ function _listenCollection(name) {
   if (!_db) return;
   if (_listeners[name]) { _listeners[name](); delete _listeners[name]; }
   var colRef = window._fbSDK.collection(_db, name);
+  // LIGHTER CREW LOAD (2026-12-14): crew phones only pull routes from the
+  // last 14 days forward (today's route, this week, upcoming). Managers
+  // still get every route.
+  if (name === 'routes' && _isCrewSession() && !window._managerSessionUnlocked && window._fbSDK.query && window._fbSDK.where) {
+    var _rs = new Date(Date.now() - 14 * 86400000);
+    var _rsStr = _rs.getFullYear() + '-' + String(_rs.getMonth() + 1).padStart(2, '0') + '-' + String(_rs.getDate()).padStart(2, '0');
+    colRef = window._fbSDK.query(colRef, window._fbSDK.where('date', '>=', _rsStr));
+  }
   _listeners[name] = window._fbSDK.onSnapshot(colRef,
     function(snapshot) {
       var docs = [];
@@ -12691,10 +12947,15 @@ function _listenCollection(name) {
 // sign-in covers crew. Do not call anonymous sign-in on top of a user that
 // has not been signed out yet (that used to replace a restored manager).
 function _authStartupPlan(user) {
-  var nonAnon = !!(user && user.isAnonymous !== true);
+  // 2026-12-14: a crew member's own login stays signed in on the phone (local
+  // persistence) until they sign out. Any other persisted password user
+  // (manager) is still dropped: manager sessions are memory-only.
+  var isCrew = !!(user && user.isAnonymous !== true && _isCrewEmail(user.email));
+  var nonAnon = !!(user && user.isAnonymous !== true && !isCrew);
   return {
     anonSignIn: !user,
     dropPersistedUser: nonAnon,
+    keepCrew: isCrew,
     email: nonAnon ? (user.email || '') : ''
   };
 }
@@ -12795,6 +13056,8 @@ function gsLoad() {
         runTransaction: fsMod.runTransaction,
         uploadBytesResumable: stMod.uploadBytesResumable,
         serverTimestamp: fsMod.serverTimestamp,
+        query:          fsMod.query,
+        where:          fsMod.where,
       };
 
       // Sign in anonymously — gives Firebase Auth a valid token so
@@ -12842,9 +13105,13 @@ function gsLoad() {
           // A password sign-in cannot have finished yet: managerEmailLogin
           // waits on this promise. Still skip if unlock raced ahead.
           if (window._managerSessionUnlocked) return;
+          if (plan.keepCrew) return; // restored shared crew login: keep it (local persistence)
           return _useInMemoryAuth(fbAuth, authMod);
         }).then(function() {
           if (window._managerSessionUnlocked) return;
+          if (plan.keepCrew && fbAuth.currentUser) return;
+          // Anonymous token is only for the version check before sign-in.
+          // Crew data needs the crew login; manager data needs the manager login.
           if (!fbAuth.currentUser) return authMod.signInAnonymously(fbAuth);
         });
       });
@@ -12868,7 +13135,7 @@ function gsLoad() {
           fsMod.getDoc(fsMod.doc(_db, 'config', 'app')).then(function(snap) {
             var remoteVersion = snap.exists() ? (snap.data().version || '') : '';
             // Always write our version — we are the latest deployment
-            fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true });
+            fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){}); // manager-only write; crew/anon denial is expected
             // Only reload if remote is strictly newer than us (another device deployed something newer)
             if (remoteVersion && remoteVersion !== APP_VERSION) {
               if (isVersionNewer(remoteVersion, APP_VERSION)) {
@@ -12897,7 +13164,7 @@ function gsLoad() {
           // Start live listeners — critical first, then defer secondary
           var CRITICAL = ['crew','routes','flags'];
           var SECONDARY = ['properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections'];
-          CRITICAL.forEach(function(name) { _listenCollection(name); });
+          if (_hasDataSession()) CRITICAL.forEach(function(name) { _listenCollection(name); });
           // Private rate/pay listeners start from managerEmailLogin after
           // password sign-in on this load. A restored session is not one.
           if (window._managerSessionUnlocked && typeof _ensurePropertyPrivateListener === 'function') _ensurePropertyPrivateListener();
@@ -12907,7 +13174,7 @@ function gsLoad() {
           if (window._managerSessionUnlocked && typeof _ensureProjectPrivateListener === 'function') _ensureProjectPrivateListener();
           // Defer secondary collections by 800ms so UI loads fast
           setTimeout(function() {
-            SECONDARY.forEach(function(name) { _listenCollection(name); });
+            if (_hasDataSession()) SECONDARY.forEach(function(name) { _listenCollection(name); });
           }, 800);
           syncOnline = true;
           lastSync   = new Date();
@@ -12918,9 +13185,9 @@ function gsLoad() {
           window._authReady = true;
           var CRITICAL = ['crew','routes','flags'];
           var SECONDARY = ['properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections'];
-          CRITICAL.forEach(function(name) { _listenCollection(name); });
+          if (_hasDataSession()) CRITICAL.forEach(function(name) { _listenCollection(name); });
           setTimeout(function() {
-            SECONDARY.forEach(function(name) { _listenCollection(name); });
+            if (_hasDataSession()) SECONDARY.forEach(function(name) { _listenCollection(name); });
           }, 800);
           syncOnline = true;
           lastSync   = new Date();
@@ -12962,6 +13229,7 @@ function queuePendingWrite(table, record) {
     if (table === 'crew' || table === 'routes' || table === 'attendance') {
       _qrec = Object.assign({}, _qrec);
       delete _qrec.dailyRate;
+      if (table === 'crew') { delete _qrec.pin; delete _qrec.phone; }
     }
     queue.push({ op: 'set', table: table, id: record.id, record: _qrec, queuedAt: new Date().toISOString() });
     localStorage.setItem('dl_pending_writes', JSON.stringify(queue));
@@ -13016,6 +13284,7 @@ function gsSave(table, record, _attempt) {
   if (table === 'properties') _publishPropertyDirectory(toSave); // name + address projection; no-op unless a manager is signed in
   if (table === 'receptionistCalls') delete toSave.id; // doc id is the CallSid; do not store a separate id field
   if (table === 'crew' || table === 'routes' || table === 'attendance') delete toSave.dailyRate; // PAY SPLIT: pay is crewPrivate-only
+  if (table === 'crew') { delete toSave.pin; delete toSave.phone; } // PIN -> crewPins, phone -> crewPrivate (2026-12-14)
   if (table === 'projects' || table === 'projectSections') {
     delete toSave.id;
     ['contractAmount','materialsCost','otherCost','laborCost','laborCovered','notes','price','amount','rate','monthlyRate','invoice','estimate','invoiceNumber','privateNotes'].forEach(function(k){ delete toSave[k]; });
@@ -13029,9 +13298,12 @@ function gsSave(table, record, _attempt) {
   var safe = JSON.parse(JSON.stringify(toSave, function(k,v) { return v === undefined ? null : v; }));
 
   var replaceDoc = (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table));
+  var _svKey = table + '/' + record.id;
+  _svBegin(_svKey);
   window._fbSDK.setDoc(window._fbSDK.doc(_db, table, String(record.id)), safe, { merge: !replaceDoc })
-    .then(function() { syncOnline = true; })
+    .then(function() { syncOnline = true; _svOk(_svKey); })
     .catch(function(err) {
+      _svFail(_svKey, (_attempt||0) >= 3, err && err.code === 'permission-denied');
       console.warn('gsSave failed [' + table + ']:', err.message);
       syncOnline = false;
       if ((_attempt||0) < 3) {
@@ -13099,6 +13371,7 @@ async function gsPushAll(table, records) {
         var safe = JSON.parse(JSON.stringify(r, function(k,v) { return v === undefined ? null : v; }));
         if (table === 'properties') _stripRateFields(safe); // RATE SPLIT (import/bulk)
         if (table === 'crew' || table === 'routes' || table === 'attendance') delete safe.dailyRate; // PAY SPLIT
+        if (table === 'crew') { if (safe.phone && state.role === 'manager') _setCrewPhone(safe.id, safe.phone); delete safe.pin; delete safe.phone; }
         batch.set(window._fbSDK.doc(_db, table, String(r.id)), safe);
       });
       await batch.commit();
@@ -13257,10 +13530,13 @@ function uploadPhotoToStorage(base64Data, storagePath, onSuccess, onError, quiet
     return;
   }
   var storageRef = window._fbSDK.ref(_storage, storagePath);
+  var _svKey = 'photo/' + storagePath;
+  _svBegin(_svKey);
   window._fbSDK.uploadString(storageRef, base64Data, 'data_url')
     .then(function(snapshot) { return window._fbSDK.getDownloadURL(snapshot.ref); })
-    .then(function(url) { onSuccess(url); })
+    .then(function(url) { _svOk(_svKey); onSuccess(url); })
     .catch(function(err) {
+      _svFail(_svKey, true, false);
       console.error('Storage upload failed:', err.message);
       if (!quiet) showUploadError((err && err.code ? err.code + ' — ' : '') + (err && err.message ? err.message : err), storagePath);
       onError(err.message);
@@ -14815,7 +15091,7 @@ function openSheetDebug() {
                 padding:10px 12px;background:var(--bg3);border-radius:9px;margin-bottom:6px;">
                 <div>
                   <div style="font-weight:700;font-size:14px;">${c.name}</div>
-                  <div style="font-size:12px;color:var(--text3);">${c.role} · ${c.phone||'No phone'}</div>
+                  <div style="font-size:12px;color:var(--text3);">${c.role} · ${crewPhone(c)||'No phone'}</div>
                 </div>
                 <button onclick="removeCrewFromState('${c.id}')"
                   style="background:rgba(248,113,113,.15);border:1px solid rgba(248,113,113,.3);
