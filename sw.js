@@ -18,6 +18,8 @@ const NEVER_CACHE = [
   'bills-model.js',
   'projects-model.js',
   'projects-ui.js',
+  'theme.js',
+  'theme.css',
   '/aspen/',
   'resident-portal-ui.js',
   'resident-portal-model.mjs',

@@ -880,6 +880,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<link rel="stylesheet" href="styles/theme.css?v=20261214a"/>
+<script src="scripts/theme.js?v=20261214a"></script>
 </head>
 <body>
 <div id="app">
@@ -949,6 +951,10 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 
 
     <div id="screen-dashboard" class="screen active">
+      <div class="today-head">
+        <div><div class="today-title">Today</div><div class="today-sub">Here's what's happening with your operations.</div></div>
+        <div class="today-date"><i class="ti ti-calendar" aria-hidden="true"></i><span id="today-date-text"></span></div>
+      </div>
       <div class="stat-row" style="grid-template-columns:1fr 1fr;">
         <div class="stat-c" onclick="openDashStopsList(false)" style="cursor:pointer;" title="View all stops today">
           <div class="stat-v" style="color:var(--green);" id="dash-jobs-today">0</div>
@@ -2397,30 +2403,36 @@ function applyRole(r) {
       </div>
     </div>
     <div id="nav-tabs-wrap">
-    <div class="nav-group-label">Overview</div>
-    <button class="nb active" onclick="switchTab('dashboard')" data-tab="dashboard"><span class="ni"><i class="ti ti-layout-dashboard"></i></span><span class="nl">Dashboard</span></button>
-    <button class="nb" onclick="switchTab('finance')" data-tab="finance"><span class="ni"><i class="ti ti-cash"></i></span><span class="nl">Finance</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
-    <button class="nb" onclick="switchTab('bills')" data-tab="bills"><span class="ni"><i class="ti ti-receipt"></i></span><span class="nl">Bills & Expenses</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
-    <div class="nav-group-label" style="margin-top:10px;">Operations</div>
+    <!-- Sales CRM slot (branch crm-1214): scripts/theme.js shows it only when #screen-sales exists. -->
+    <div class="nav-group" id="nav-sales-slot" data-nav-slot="sales" hidden>
+      <div class="nav-group-label">Sales</div>
+      <button class="nb" onclick="switchTab('sales')" data-tab="sales"><span class="ni"><i class="ti ti-chart-line"></i></span><span class="nl">Sales CRM</span></button>
+    </div>
+    <div class="nav-group-label">Field</div>
+    <button class="nb active" onclick="switchTab('dashboard')" data-tab="dashboard"><span class="ni"><i class="ti ti-layout-dashboard"></i></span><span class="nl">Today</span></button>
     <button class="nb" onclick="switchTab('routes')" data-tab="routes"><span class="ni"><i class="ti ti-route"></i></span><span class="nl">Routes</span></button>
     <button class="nb" onclick="switchTab('schedule')" data-tab="schedule"><span class="ni"><i class="ti ti-calendar-week"></i></span><span class="nl">Schedule</span></button>
     <button class="nb" onclick="switchTab('workorders')" data-tab="workorders"><span class="ni"><i class="ti ti-clipboard-list"></i></span><span class="nl">Work Orders</span></button>
-    <button class="nb" onclick="switchTab('projects')" data-tab="projects"><span class="ni"><i class="ti ti-camera"></i></span><span class="nl">Projects</span></button>
-    <button class="nb" onclick="switchTab('customerrequests')" data-tab="customerrequests"><span class="ni"><i class="ti ti-message-circle-2"></i></span><span class="nl">Customer Requests</span><span class="n-count" id="nav-creq-count"></span></button>
-    <button class="nb" onclick="switchTab('calls')" data-tab="calls"><span class="ni"><i class="ti ti-phone-incoming"></i></span><span class="nl">Calls</span><span class="n-badge" id="nav-calls-count" style="display:none;"></span></button>
     <button class="nb" onclick="switchTab('calendar')" data-tab="calendar"><span class="ni"><i class="ti ti-calendar"></i></span><span class="nl">Calendar</span></button>
-    <div class="nav-group-label" style="margin-top:10px;">Data</div>
+    <button class="nb" onclick="switchTab('crew')" data-tab="crew"><span class="ni"><i class="ti ti-users"></i></span><span class="nl">Crew</span><span class="n-count" id="nav-crew-count"></span></button>
+    <button class="nb" onclick="switchTab('attendance')" data-tab="attendance"><span class="ni"><i class="ti ti-calendar-check"></i></span><span class="nl">Attendance</span></button>
+    <button class="nb" onclick="switchTab('equipment')" data-tab="equipment"><span class="ni"><i class="ti ti-tool"></i></span><span class="nl">Equipment</span></button>
+    <button class="nb" onclick="switchTab('inventory')" data-tab="inventory"><span class="ni"><i class="ti ti-package"></i></span><span class="nl">Inventory</span></button>
+    <div class="nav-group-label" style="margin-top:10px;">Customers</div>
     <button class="nb" onclick="switchTab('properties')" data-tab="properties"><span class="ni"><i class="ti ti-home"></i></span><span class="nl">Properties</span><span class="n-count" id="nav-prop-count"></span></button>
     <button class="nb" onclick="switchTab('propmap')" data-tab="propmap"><span class="ni"><i class="ti ti-map-pin"></i></span><span class="nl">Property Map</span></button>
-    <button class="nb" onclick="switchTab('crew')" data-tab="crew"><span class="ni"><i class="ti ti-users"></i></span><span class="nl">Crew</span><span class="n-count" id="nav-crew-count"></span></button>
-    <button class="nb" onclick="switchTab('inventory')" data-tab="inventory"><span class="ni"><i class="ti ti-package"></i></span><span class="nl">Inventory</span></button>
-    <button class="nb" onclick="switchTab('equipment')" data-tab="equipment"><span class="ni"><i class="ti ti-tool"></i></span><span class="nl">Equipment</span></button>
-    <div class="nav-group-label" style="margin-top:10px;">Reporting</div>
-    <button class="nb" onclick="switchTab('reports')" data-tab="reports"><span class="ni"><i class="ti ti-chart-bar"></i></span><span class="nl">Reports</span></button>
+    <button class="nb" onclick="switchTab('customerrequests')" data-tab="customerrequests"><span class="ni"><i class="ti ti-message-circle-2"></i></span><span class="nl">Customer Requests</span><span class="n-count" id="nav-creq-count"></span></button>
+    <button class="nb" onclick="switchTab('calls')" data-tab="calls"><span class="ni"><i class="ti ti-phone-incoming"></i></span><span class="nl">Calls</span><span class="n-badge" id="nav-calls-count" style="display:none;"></span></button>
+    <div class="nav-group-label" style="margin-top:10px;">Money</div>
+    <button class="nb" onclick="switchTab('finance')" data-tab="finance"><span class="ni"><i class="ti ti-cash"></i></span><span class="nl">Finance</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
+    <button class="nb" onclick="switchTab('bills')" data-tab="bills"><span class="ni"><i class="ti ti-receipt"></i></span><span class="nl">Bills & Expenses</span><i class="ti ti-lock bills-lock" aria-hidden="true"></i></button>
     <button class="nb" onclick="switchTab('jobcost')" data-tab="jobcost"><span class="ni"><i class="ti ti-calculator"></i></span><span class="nl">Job costing</span></button>
-    <button class="nb" onclick="switchTab('attendance')" data-tab="attendance"><span class="ni"><i class="ti ti-calendar-check"></i></span><span class="nl">Attendance</span></button>
+    <button class="nb" onclick="switchTab('reports')" data-tab="reports"><span class="ni"><i class="ti ti-chart-bar"></i></span><span class="nl">Reports</span></button>
+    <div class="nav-group-label" style="margin-top:10px;">Projects</div>
+    <button class="nb" onclick="switchTab('projects')" data-tab="projects"><span class="ni"><i class="ti ti-camera"></i></span><span class="nl">Projects</span></button>
     </div>
     <div id="nav-utils-inner">
+      <button class="nb" onclick="dlToggleTheme()"><span class="ni"><i data-dl-theme-icon class="ti ti-sun"></i></span><span class="nl" data-dl-theme-label>Light mode</span></button>
       <button class="nb" onclick="openLoginSheet()"><span class="ni"><i class="ti ti-logout"></i></span><span class="nl">Switch / Sign Out</span></button>
     </div>`;
     if (typeof updateCallsNavBadge === 'function') updateCallsNavBadge();
@@ -13982,7 +13994,7 @@ function exportDailyReport() {
 
 // ─── HAMBURGER DRAWER ─────────────────────────────────────────────────────
 const MANAGER_MENU = [
-  { tab:'dashboard', icon:'⚡', label:'Dashboard' },
+  { tab:'dashboard', icon:'⚡', label:'Today' },
   { tab:'finance',   icon:'💵', label:'Finance' },
   { tab:'bills',     icon:'🔒', label:'Bills & Expenses' },
   { tab:'routes',    icon:'🗺️', label:'Routes' },
@@ -14049,7 +14061,7 @@ function buildDrawerItems(menuItems, activeTab) {
     'bills':      'ti-receipt', 'finance': 'ti-cash',
     'attendance': 'ti-calendar-check',
     'field':      'ti-clipboard-list',   'crew-week':  'ti-calendar-week',
-    'wo-crew':    'ti-clipboard-check'
+    'wo-crew':    'ti-clipboard-check', 'sales': 'ti-chart-line'
   };
 
   function itemBtn(m) {
@@ -14067,13 +14079,15 @@ function buildDrawerItems(menuItems, activeTab) {
 
   let html;
   if (isManager) {
-    // Same grouping as the desktop sidebar (Overview / Operations / Data / Reporting)
+    // Same grouping as the desktop sidebar (Sales / Field / Customers / Money / Projects)
     // so the mobile drawer and desktop nav look consistent, not like two different apps.
+    // "Sales" only shows once MANAGER_MENU has a { tab:'sales' } entry (Sales CRM branch).
     var groups = [
-      { label: 'Overview',  tabs: ['dashboard','finance','bills'] },
-      { label: 'Operations',tabs: ['routes','schedule','workorders','projects','customerrequests','calls','calendar'] },
-      { label: 'Data',      tabs: ['properties','propmap','crew','inventory','equipment'] },
-      { label: 'Reporting', tabs: ['reports','jobcost','attendance'] },
+      { label: 'Sales',     tabs: ['sales'] },
+      { label: 'Field',     tabs: ['dashboard','routes','schedule','workorders','calendar','crew','attendance','equipment','inventory'] },
+      { label: 'Customers', tabs: ['properties','propmap','customerrequests','calls'] },
+      { label: 'Money',     tabs: ['finance','bills','jobcost','reports'] },
+      { label: 'Projects',  tabs: ['projects'] },
     ];
     var byTab = {}; menuItems.forEach(function(m){ byTab[m.tab] = m; });
     html = groups.map(function(g) {
@@ -14090,6 +14104,7 @@ function buildDrawerItems(menuItems, activeTab) {
   } else {
     html += '<button class="drawer-item" onclick="toggleCrewLang();closeDrawer();"><span class="d-icon"><i class="ti ti-language" style="font-size:17px;"></i></span><span class="d-label">' + (getCrewLang()==='es' ? '🇺🇸 English' : '🇪🇸 Español') + '</span></button>';
   }
+  html += '<button class="drawer-item" onclick="dlToggleTheme();"><span class="d-icon"><i data-dl-theme-icon class="ti ' + (window.dlThemeIcon ? dlThemeIcon() : 'ti-sun') + '" style="font-size:17px;"></i></span><span class="d-label" data-dl-theme-label>' + (window.dlThemeLabel ? dlThemeLabel() : 'Light mode') + '</span></button>';
   html += '<button class="drawer-item" onclick="openInstallInstructions();closeDrawer();"><span class="d-icon"><i class="ti ti-device-mobile" style="font-size:17px;"></i></span><span class="d-label">Install App</span></button>';
   html += '<button class="drawer-item" onclick="' + (isManager ? 'openLoginSheet()' : 'signOut()') + ';closeDrawer();"><span class="d-icon"><i class="ti ti-logout" style="font-size:17px;"></i></span><span class="d-label">' + (isManager ? 'Switch / Sign Out' : 'Sign Out') + '</span></button>';
 
@@ -14134,6 +14149,7 @@ function rebuildCrewNav(activeTab) {
         + '<span class="nl">' + t(m.label) + '</span></button>';
     });
     navHtml += '</div><div id="nav-utils-inner">'
+      + '<button class="nb" onclick="dlToggleTheme()"><span class="ni"><i data-dl-theme-icon class="ti ' + (window.dlThemeIcon ? dlThemeIcon() : 'ti-sun') + '"></i></span><span class="nl" data-dl-theme-label>' + (window.dlThemeLabel ? dlThemeLabel() : 'Light mode') + '</span></button>'
       + '<button class="nb" onclick="toggleCrewLang()"><span class="ni"><i class="ti ti-language"></i></span><span class="nl">' + (getCrewLang()==='es' ? '🇺🇸 English' : '🇪🇸 Español') + '</span></button>'
       + '<button class="nb" onclick="signOut()"><span class="ni"><i class="ti ti-logout"></i></span><span class="nl">Sign Out</span></button>'
       + '</div>';
