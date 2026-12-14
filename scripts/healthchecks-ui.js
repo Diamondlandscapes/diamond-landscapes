@@ -789,7 +789,7 @@
     var project = (state.projects || []).find(function (p) { return p.id === projectId; }) || {};
     var html = '<div class="hc-row" style="margin-bottom:10px;"><div><div style="font-size:20px;font-weight:800;">Photo history</div><div class="hc-muted">' + esc(project.name || '') + '</div></div>'
       + '<button class="close-btn" onclick="closeHealthOverlay()">✕</button></div>';
-    html += '<div class="hc-hist" style="font-weight:800;color:var(--text3);margin-bottom:6px;"><div>Address</div><div>Install</div>'
+    html += '<div class="hc-hist-wrap"><div class="hc-hist" style="font-weight:800;color:var(--text3);margin-bottom:6px;"><div>Address</div><div>Install</div>'
       + list.map(function (c) { return '<div>' + c.months + ' mo</div>'; }).join('') + '</div>';
     hist.forEach(function (row) {
       var sec = (state.projectSections || []).find(function (s) { return s.projectId === projectId && s.stopKey === row.stopKey; });
@@ -803,6 +803,7 @@
           return '<div>' + (ph ? '<img class="hc-thumb" style="' + ring + '" src="' + esc(ph.url) + '" alt="" title="' + esc(v.result === 'flag' ? (H().ISSUE_LABELS[v.issueType] + ': ' + v.note) : 'Looks good') + '">' : '<div class="hc-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--text4);">—</div>') + '</div>';
         }).join('') + '</div>';
     });
+    html += '</div>';
     el.innerHTML = html;
   }
 

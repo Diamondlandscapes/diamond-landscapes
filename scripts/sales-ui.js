@@ -346,7 +346,7 @@
       '<select class="sl-in" id="sl-ftype"><option value="">All types</option>' + M().DEAL_TYPES.map(function (s) { return '<option value="' + s.id + '"' + (S.fType === s.id ? ' selected' : '') + '>' + esc(s.label) + '</option>'; }).join('') + '</select></div></div>';
     h += '<div class="sl-muted" style="margin-bottom:6px;">' + list.length + ' deals</div>';
     if (!list.length) return h + '<div class="sl-empty">No deals match.</div>';
-    h += '<div class="sl-card sl-scroll"><table class="sl-table"><thead><tr><th>Company / community</th><th>Stage</th><th>Type</th><th class="sl-num">Value</th><th>Owner</th><th>Follow-up</th><th>Current landscaper</th></tr></thead><tbody>';
+    h += '<div class="sl-card sl-scroll"><table class="sl-table sl-deals"><thead><tr><th>Company / community</th><th>Stage</th><th>Type</th><th class="sl-num">Value</th><th>Owner</th><th>Follow-up</th><th>Current landscaper</th></tr></thead><tbody>';
     h += list.slice(0, 400).map(function (d) {
       return '<tr class="sl-link" data-act="open" data-id="' + esc(d.id) + '"><td><b>' + esc(d.name) + '</b>' + (d.city ? '<div class="sl-muted">' + esc(d.city) + '</div>' : '') + '</td><td>' + esc(M().stageLabel(d.stage)) + '</td><td>' + (d.type === 'install' ? 'Install' : 'Maint.') + '</td><td class="sl-num">' +
         (d.type === 'install' ? (d.installValue != null ? money(d.installValue) : '–') : (d.monthlyValue != null ? money(d.monthlyValue) + '/mo' : '–')) + '</td><td>' + ownerBadge(d.owner) + '</td><td>' + (d.nextFollowUp ? followText(d) : '<span class="sl-muted">–</span>') + '</td><td>' + esc(d.currentLandscaper || '') + '</td></tr>';

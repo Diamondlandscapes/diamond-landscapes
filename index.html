@@ -882,6 +882,133 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <link rel="stylesheet" href="styles/theme.css?v=20261214a"/>
 <script src="scripts/theme.js?v=20261214a"></script>
+<style id="mobile-v95">
+/* ── Phone layout pass (v95). Phones only: every rule sits under max-width 767px, so desktop is unchanged. ── */
+@media (max-width: 767px) {
+  html, body { overflow-x: hidden; max-width: 100%; }
+  #screens { overscroll-behavior-y: contain; scroll-padding-top: 12px; scroll-padding-bottom: 96px; }
+  img, video, canvas { max-width: 100%; }
+  .card, .card-flat, .stop-card, .sl-card { min-width: 0; overflow-wrap: anywhere; }
+
+  /* iOS zooms the page when a focused field is under 16px */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]),
+  select, textarea, .inp, .sl-in,
+  .sl-field input, .sl-field select, .sl-field textarea, .sl-contact .sl-in { font-size: 16px !important; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]),
+  select, .inp { min-height: 44px !important; }
+  textarea { min-height: 88px; }
+  input[type=checkbox], input[type=radio] { min-width: 22px; min-height: 22px; }
+
+  /* Tap targets: 44px minimum */
+  button, .btn, .btn-sm, .pill, .sl-chip, .sl-tab, .sl-btn, .sl-btn.sm, .close-btn, .sheet-close,
+  #hamburger-btn, .dl-theme-btn, [role=button] { min-height: 44px !important; }
+  /* min-width only on icon buttons: a min-width on every button would let flex rows squeeze text buttons below their label */
+  .close-btn, .sheet-close, #hamburger-btn, .dl-theme-btn, [data-inv-action], .sl-btn.sm, button[aria-label] { min-width: 44px !important; }
+  /* small icon buttons (arrows, x, +, up/down) drawn with inline sizes */
+  button[style*="width:2"], button[style*="width:3"], button[style*="width: 2"], button[style*="width: 3"],
+  button[style*="flex-shrink:0"], button[title], button[onclick*="Shift("], button[onclick*="changeMonth"],
+  button[onclick*="Prev"], button[onclick*="Next"], button[onclick*="deleteCrew"], button[onclick*="moveStop"],
+  button[onclick*="removeStop"], button[onclick*="closeDrawer"] { min-width: 44px !important; }
+  .btn-sm, .pill, .sl-chip, .sl-btn { display: inline-flex; align-items: center; justify-content: center; }
+  .btn-sm { padding: 8px 12px !important; font-size: 13px !important; }
+  .pill { padding: 8px 14px !important; font-size: 13px !important; }
+  .close-btn, .sheet-close { display: inline-flex !important; align-items: center; justify-content: center; }
+  #hamburger-btn, .dl-theme-btn { width: 44px !important; height: 44px !important; }
+  .cbn-btn, .drawer-item, .nb { min-width: 0 !important; }
+  .drawer-item { min-height: 48px; }
+  /* phone and email links get a taller hit area without moving the text */
+  a[href^="tel:"], a[href^="mailto:"], a[href^="sms:"] { display: inline-block; padding: 14px 2px; margin: -14px -2px; }
+  /* chip and pill rows scroll sideways instead of being cut off */
+  .pills, .sl-tabs, .sl-stage-bar, .sl-board { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .pills::-webkit-scrollbar, .sl-stage-bar::-webkit-scrollbar { display: none; }
+  .pills > *, .sl-stage-bar > * { flex-shrink: 0; }
+
+  /* Sheets and modals fit the visible screen and scroll inside */
+  .overlay { align-items: flex-end; }
+  .sheet, .custom-sheet {
+    max-height: 92vh !important; max-height: calc(100dvh - 8px - var(--safe-top)) !important;
+    overflow-y: auto !important; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(20px + var(--safe-bottom)) !important; box-sizing: border-box;
+  }
+  .sheet input, .sheet select, .sheet textarea, .custom-sheet input, .custom-sheet select, .custom-sheet textarea { scroll-margin-top: 84px; scroll-margin-bottom: 24px; }
+  .panel { height: 100vh; height: 100dvh !important; }
+  #pj-overlay, #hc-overlay { padding-top: calc(14px + var(--safe-top)) !important; padding-bottom: calc(32px + var(--safe-bottom)) !important; overscroll-behavior: contain; }
+  #pdf-print-overlay { padding-bottom: var(--safe-bottom); }
+  #pdf-print-overlay #pdf-btns, #pdf-print-overlay .pj-report-actions { padding-top: calc(10px + var(--safe-top)) !important; flex-wrap: wrap; }
+  #pdf-print-overlay .pj-report-sheet, #pdf-print-overlay table { max-width: 100%; }
+  #photo-viewer { padding: calc(20px + var(--safe-top)) 12px calc(20px + var(--safe-bottom)); }
+
+  /* Inventory rows: the +/-/edit/delete buttons move under the item name */
+  [data-inv-id] > div:first-child { flex-wrap: wrap; }
+  [data-inv-id] > div:first-child > div:last-child { flex: 1 0 100%; justify-content: flex-end; gap: 8px !important; }
+  /* Work order form: Create button keeps its width next to Cancel */
+  #woc-cancel { width: auto !important; flex: 0 0 auto; padding-left: 18px !important; padding-right: 18px !important; }
+
+  /* Plant health photo history: fixed-size cells that scroll sideways */
+  .hc-hist-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -14px; padding: 0 14px; }
+  .hc-hist-wrap .hc-hist { grid-template-columns: 84px repeat(7, 56px) !important; width: max-content; }
+
+  /* Bills: balance cards readable on narrow phones */
+  .bills-bal-label { font-size: 10px; }
+  .bills-bal-meta { font-size: 10.5px; }
+  .bills-flag { font-size: 9.5px; }
+  .bills-acct, .bills-line { font-size: 13px; }
+
+  /* Finance cash chart scales to the card */
+  .fin-chart { width: 100% !important; height: auto !important; max-height: 180px; }
+  .fin-scroll { overflow-x: visible !important; }
+
+  /* Sales CRM */
+  .sl-tabs { margin: 0 -12px 12px; }
+  .sl-head { align-items: flex-start; }
+  .sl-col { flex: 0 0 82vw !important; width: 82vw !important; max-width: 300px; }
+  .sl-ov-top { padding-top: calc(8px + var(--safe-top)) !important; top: calc(-12px - var(--safe-top)) !important; }
+  .sl-funnel-step .sl-flabel { width: 104px; }
+  /* Deals table becomes stacked cards */
+  .sl-table.sl-deals thead { display: none; }
+  .sl-table.sl-deals, .sl-table.sl-deals tbody { display: block; width: 100%; }
+  .sl-table.sl-deals tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; padding: 10px 2px; border-bottom: 1px solid var(--border); }
+  .sl-table.sl-deals td { display: block; border: none !important; padding: 2px 0 !important; text-align: left !important; min-width: 0; }
+  .sl-table.sl-deals td:first-child { grid-column: 1 / -1; font-size: 15px; }
+  .sl-table.sl-deals td:empty { display: none; }
+  .sl-table.sl-deals td:nth-child(n+2)::before { display: block; font-size: 11px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: .3px; }
+  .sl-table.sl-deals td:nth-child(2)::before { content: 'Stage'; }
+  .sl-table.sl-deals td:nth-child(3)::before { content: 'Type'; }
+  .sl-table.sl-deals td:nth-child(4)::before { content: 'Value'; }
+  .sl-table.sl-deals td:nth-child(5)::before { content: 'Owner'; }
+  .sl-table.sl-deals td:nth-child(6)::before { content: 'Follow-up'; }
+  .sl-table.sl-deals td:nth-child(7) { grid-column: 1 / -1; }
+  .sl-table.sl-deals td:nth-child(7)::before { content: 'Current landscaper'; }
+  .sl-card.sl-scroll:has(.sl-deals) { overflow-x: visible; }
+  /* Goals table stays a sideways-scrolling grid; month column stays visible */
+  .sl-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .sl-scroll .sl-table:not(.sl-deals) { width: max-content; min-width: 100%; }
+  .sl-scroll .sl-table:not(.sl-deals) td:first-child, .sl-scroll .sl-table:not(.sl-deals) th:first-child { white-space: nowrap; }
+  .sl-scroll .sl-table:not(.sl-deals) td:first-child, .sl-scroll .sl-table:not(.sl-deals) th:first-child { position: sticky; left: 0; background: var(--surface-card, var(--bg2)); z-index: 1; }
+}
+@media (max-width: 400px) {
+  .bills-balance-row { grid-template-columns: 1fr 1fr !important; }
+  .bills-balance-row > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .today-title { font-size: 22px; }
+}
+</style>
+<script>
+/* Phones: keep the focused field above the on-screen keyboard (iOS does not resize the page). Layout only. */
+(function () {
+  if (!window.matchMedia || !window.matchMedia('(max-width: 767px)').matches) return;
+  function inField(el) { return el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|range|file|button|submit)$/.test(el.type || ''); }
+  function bringIntoView() {
+    var el = document.activeElement;
+    if (!inField(el)) return;
+    var vv = window.visualViewport;
+    var r = el.getBoundingClientRect();
+    var bottom = vv ? vv.height + vv.offsetTop : window.innerHeight;
+    if (r.bottom > bottom - 12 || r.top < 60) { try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { el.scrollIntoView(); } }
+  }
+  document.addEventListener('focusin', function (e) { if (inField(e.target)) setTimeout(bringIntoView, 320); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { setTimeout(bringIntoView, 60); });
+})();
+</script>
 </head>
 <body>
 <div id="app">
@@ -1815,7 +1942,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 <script src="scripts/finance-ui.js?v=20261211d"></script>
 <script src="scripts/projects-ui.js?v=20261211h"></script>
 <script src="scripts/healthchecks-model.js?v=20261214a"></script>
-<script src="scripts/healthchecks-ui.js?v=20261214a"></script>
+<script src="scripts/healthchecks-ui.js?v=20261214b"></script>
 <script>
 // ─── DATA ────────────────────────────────────────────────────────────────
 const SERVICES = ['Mow & Edge','Blow & Clean','Mulch Refresh','Rock Refresh','Irrigation Check','Fertilize','Trim Shrubs','Weed Control','Aeration','Leaf Removal'];
@@ -1831,7 +1958,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-14-v94'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-14-v95'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -2193,7 +2320,7 @@ function closePanel(id) { document.getElementById(id).classList.remove('open'); 
 // SALES CRM (manager-only). The module files load the first time a manager
 // opens Sales, so crew phones never download them. Firestore rules
 // (firestore.sales.rules) keep the data manager-only either way.
-var SALES_ASSET_VER = '20261214a';
+var SALES_ASSET_VER = '20261214b';
 function renderSalesTab() {
   if (state.role !== 'manager') return;
   if (typeof window.renderSales === 'function') { window.renderSales(); return; }
