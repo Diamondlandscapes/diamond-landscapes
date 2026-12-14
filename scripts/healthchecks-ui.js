@@ -662,7 +662,7 @@
       html += '<div class="hc-tl">' + prev.checks.map(function (c) {
         return '<div><div style="font-weight:800;font-size:12px;">' + c.months + ' mo</div><div style="font-size:11px;">' + esc(c.scheduledDate ? fmtDay(c.scheduledDate).replace(/, \d{4}$/, '') : 'Needs a day') + '</div></div>';
       }).join('') + '</div>';
-      html += '<div class="hc-muted" style="margin-top:6px;">' + prev.checks[0].itemCount + ' addresses per check · General Team</div>';
+      html += '<div class="hc-muted" style="margin-top:6px;">' + prev.checks[0].itemCount + (prev.checks[0].itemCount === 1 ? ' address' : ' addresses') + ' per check · General Team</div>';
     } else {
       html += '<div class="hc-muted" style="margin-top:8px;color:var(--yellow);">' + esc(prev.error) + '</div>';
     }
