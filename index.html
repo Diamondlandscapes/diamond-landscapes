@@ -1831,7 +1831,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-14-v93'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-14-v94'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -2304,6 +2304,7 @@ async function managerEmailLogin() {
   var email = ((_form.email && _form.email.value) || '').trim();
   var pass = (_form.pass && _form.pass.value) || '';
   if (!email || !pass) { if (errEl) errEl.textContent = 'Enter email and password.'; return; }
+  if (window._fsPersistent) { if (errEl) errEl.textContent = 'Switching this phone to manager mode…'; _offlineToManagerMode(); return; }
   try {
     if (!window._fbAuth || !window._fbAuthMod) await gsLoad();
     // Cold-load sign-out of a legacy persisted manager runs inside this
@@ -6451,7 +6452,7 @@ window.sca_submit = async function() {
     services:        c.services,
     skippedServices: c.skippedPeriodic || {},
     notes:           c.notes,
-    photo:           photoUrl || c.photo || '',
+    photo:           photoUrl || '', // never a data: URL in Firestore; the queued upload fills it in
     flags:           c.newFlags.map(function(nf){return nf.service;}),
     checklist:       Object.keys(c.checklistDone||{}).map(function(id){
       var item = (c.checklist||[]).find(function(i){return i.id===id;});
@@ -11932,6 +11933,8 @@ async function crewPasswordSignIn(name, pass) {
   try { await am.setPersistence(window._fbAuth, am.browserLocalPersistence); } catch (eP) { console.warn('crew persistence:', eP && eP.message); }
   await am.signInWithEmailAndPassword(window._fbAuth, user + CREW_EMAIL_DOMAIN, pass);
   window._authReady = true;
+  try { localStorage.setItem('dl_crew_offline', '1'); sessionStorage.removeItem('dl_mgr_mode'); } catch (eF) {}
+  if (!window._fsPersistent && _offlineReloadOnce()) return;
   _relistenBase();
 }
 window._crewSignInDone = {};
@@ -12038,6 +12041,97 @@ function _setCrewPhone(crewId, phone) {
     .catch(function(e) { console.warn('crew phone save failed:', e && e.message); toast('Phone not saved — try again'); });
 }
 
+// ─── OFFLINE MODE (2026-12-14 v93) ───────────────────────────────────────
+// Crew phones: durable Firestore cache (IndexedDB), cached app shell (sw.js),
+// photo queue in IndexedDB, bilingual offline banner, Saved-offline pill.
+// Cache mode is chosen before Firestore starts:
+//   persistent - a crew login has been used on this phone (dl_crew_offline)
+//   memory     - everything else, and a manager session (dl_mgr_mode, per tab)
+function _fsCacheMode() {
+  try {
+    if (sessionStorage.getItem('dl_mgr_mode') === '1') return 'memory';
+    return localStorage.getItem('dl_crew_offline') === '1' ? 'persistent' : 'memory';
+  } catch (e) { return 'memory'; }
+}
+// Reload once (online) so Firestore restarts with the durable cache. The
+// crew member lands back on their own screen.
+function _offlineReloadOnce() {
+  try {
+    if (sessionStorage.getItem('dl_offline_reloaded') === '1') return false; // never loop
+    sessionStorage.setItem('dl_offline_reloaded', '1');
+    sessionStorage.setItem('dl_auto_crew', '1');
+  } catch (e) { return false; }
+  location.reload();
+  return true;
+}
+// Runs when auth startup finishes. Returns true if the page is reloading.
+function _offlineAfterAuth() {
+  try {
+    if (_isCrewSession()) {
+      if (sessionStorage.getItem('dl_mgr_mode') !== '1') localStorage.setItem('dl_crew_offline', '1');
+      if (!window._fsPersistent && sessionStorage.getItem('dl_mgr_mode') !== '1' && _offlineReloadOnce()) return true;
+      if (sessionStorage.getItem('dl_auto_crew') === '1') {
+        sessionStorage.removeItem('dl_auto_crew');
+        setTimeout(function() { try { var ls = document.getElementById('login-screen'); if (ls && ls.style.display !== 'none') ls_showCrew(); } catch (e2) {} }, 0);
+      }
+    }
+    if (sessionStorage.getItem('dl_open_mgr') === '1') {
+      sessionStorage.removeItem('dl_open_mgr');
+      setTimeout(function() { try { ls_showWho(); ls_showManager(); } catch (e3) {} }, 0);
+    }
+  } catch (e) {}
+  _fsResumeUnsynced();
+  return false;
+}
+// Manager on a crew phone: restart this tab with the memory-only cache so no
+// manager data is written to the phone. Crew changes stay queued on disk.
+function _offlineToManagerMode() {
+  try { sessionStorage.setItem('dl_mgr_mode', '1'); sessionStorage.setItem('dl_open_mgr', '1'); } catch (e) { return false; }
+  location.reload();
+  return true;
+}
+// Unsynced durable writes, tracked so the pill and sign-out survive a reload.
+var _FS_UNSYNCED = 'dl_fs_unsynced';
+function _fsUnsyncedGet() { try { return JSON.parse(localStorage.getItem(_FS_UNSYNCED) || '{}') || {}; } catch (e) { return {}; } }
+function _fsUnsyncedSet(m) { try { localStorage.setItem(_FS_UNSYNCED, JSON.stringify(m)); } catch (e) {} }
+function _fsUnsyncedCount() { return Object.keys(_fsUnsyncedGet()).length; }
+function _fsUnsyncedAdd(key) {
+  if (!window._fsPersistent) return 0;
+  var m = _fsUnsyncedGet(); var t = Date.now() + Math.random(); m[key] = t; _fsUnsyncedSet(m); return t;
+}
+function _fsUnsyncedDone(key, tok) {
+  if (!tok) return;
+  var m = _fsUnsyncedGet(); if (m[key] === tok) { delete m[key]; _fsUnsyncedSet(m); }
+}
+// After a reload, writes saved offline in an earlier session are still in
+// Firestore's IndexedDB queue. Show the pill until the server takes them.
+function _fsResumeUnsynced() {
+  if (!window._fsPersistent || !_fsUnsyncedCount() || !window._fbSDK || !window._fbSDK.waitForPendingWrites) return;
+  var k = 'fs/earlier-session';
+  _svBegin(k);
+  window._fbSDK.waitForPendingWrites(_db).then(function() { _fsUnsyncedSet({}); _svOk(k); }).catch(function() { delete _sv.pending[k]; _svRender(); });
+}
+// Small bilingual offline banner.
+function _offlineBannerRender() {
+  var off = (typeof navigator !== 'undefined' && navigator.onLine === false);
+  var el = document.getElementById('offline-banner');
+  if (!off) { if (el) el.style.display = 'none'; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'offline-banner';
+    el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
+    el.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:9999;padding:calc(4px + env(safe-area-inset-top)) 10px 4px;background:#92400e;color:#fff;font:700 12px -apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;text-align:center;line-height:1.3;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.3);';
+    document.body.appendChild(el);
+  }
+  el.textContent = window._fsPersistent
+    ? '📴 Offline – changes are saved on this phone and will sync · Sin conexión – los cambios se guardan y se enviarán'
+    : '📴 Offline – reconnect before closing the app · Sin conexión – reconéctese antes de cerrar la app';
+  el.style.display = 'block';
+}
+window.addEventListener('online', function() { _offlineBannerRender(); _svRender(); setTimeout(retryPendingPhotos, 1500); });
+window.addEventListener('offline', function() { _offlineBannerRender(); _svRender(); });
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _offlineBannerRender); else setTimeout(_offlineBannerRender, 0);
+
 // ─── SAVED / NOT SAVED INDICATOR (crew writes) ───────────────────────────
 var _sv = { pending: {}, failed: {}, slow: false, hideT: null, slowT: null };
 function _svEl() {
@@ -12057,7 +12151,17 @@ function _svRender() {
   var nP = Object.keys(_sv.pending).length, nF = Object.keys(_sv.failed).length, queued = 0;
   try { queued = JSON.parse(localStorage.getItem('dl_pending_writes') || '[]').length; } catch (e) {}
   clearTimeout(_sv.hideT);
-  if (nF || queued || _sv.slow) {
+  // OFFLINE MODE: on a crew phone with the durable cache, a pending
+  // Firestore write is already kept on the phone. Say so; switch to Saved
+  // when the server confirms. Photo uploads in flight are not durable yet.
+  var nFs = Object.keys(_sv.pending).filter(function(k) { return k.indexOf('photo/') !== 0; }).length;
+  var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+  var slowFs = _sv.slow && Object.keys(_sv.pending).some(function(k) { return k.indexOf('photo/') !== 0 && Date.now() - _sv.pending[k] >= 7000; });
+  if (!nF && !queued && window._fsPersistent && nFs && (offline || slowFs)) {
+    el.style.background = '#1e3a5f'; el.style.color = '#fff'; el.style.border = '1px solid #60a5fa';
+    el.textContent = '☁ Saved offline, will sync · Guardado sin conexión'; el.style.display = 'block'; return;
+  }
+  if (nF || queued || (_sv.slow && !(window._fsPersistent && !slowFs))) {
     el.style.background = '#7c2d12'; el.style.color = '#fff'; el.style.border = '1px solid #fb923c';
     el.textContent = '⚠ Not saved – retrying · No guardado – reintentando'; el.style.display = 'block'; return;
   }
@@ -12115,6 +12219,7 @@ function ls_showWho() {
 }
 
 function ls_showManager() {
+  if (window._fsPersistent && _offlineToManagerMode()) return;
   var b = document.getElementById('install-banner'); if (b) b.style.display = 'none';
   document.getElementById('ls-who').style.display     = 'none';
   document.getElementById('ls-manager').style.display = 'flex';
@@ -12275,6 +12380,9 @@ function dismissLoginScreen(role) {
 // live listeners survive an in-session manager ↔ crew switch. A reload
 // drops the in-memory manager user and requires email + password again.
 function signOut() {
+  if (_isCrewSession() && window._fsPersistent && _fsUnsyncedCount() > 0) {
+    if (!confirm('Some changes have not reached the office yet. They will sync when you have signal. Sign out anyway?\n\nAlgunos cambios aún no llegan a la oficina. Se enviarán cuando haya señal. ¿Cerrar sesión de todos modos?')) return;
+  }
   // Per-crew logins (2026-12-14): signing out a crew member also ends their
   // Firebase login on this phone so the next person signs in as themselves.
   if (_isCrewSession()) { try { window._fbAuthMod.signOut(window._fbAuth).catch(function(){}); } catch (eSO) {} }
@@ -13095,8 +13203,26 @@ function gsLoad() {
       try { fbApp = appMod.getApp(); }
       catch(e) { fbApp = appMod.initializeApp(firebaseConfig); }
 
-      _db      = fsMod.getFirestore(fbApp);
+      // OFFLINE MODE (2026-12-14 v94): crew phones keep a durable Firestore
+      // cache in IndexedDB (multi-tab safe), so today's route opens with no
+      // signal and stop marks/notes are kept on the phone until the server
+      // confirms them. Manager sessions stay memory-only (nothing private is
+      // written to disk): see _fsCacheMode().
+      window._fsPersistent = false;
+      if (_fsCacheMode() === 'persistent' && fsMod.initializeFirestore && fsMod.persistentLocalCache && fsMod.persistentMultipleTabManager) {
+        try {
+          _db = fsMod.initializeFirestore(fbApp, { localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager() }) });
+          window._fsPersistent = true;
+        } catch (ePersist) {
+          console.warn('Offline cache unavailable:', ePersist && ePersist.message);
+          _db = fsMod.getFirestore(fbApp);
+        }
+      } else {
+        _db = fsMod.getFirestore(fbApp);
+      }
       _storage = stMod.getStorage(fbApp);
+      // Bound Storage's own retries; the durable photo queue retries after.
+      try { _storage.maxUploadRetryTime = 120000; _storage.maxOperationRetryTime = 60000; } catch (eSt) {}
       window._db = _db;
       window._storage = _storage;
       _fbReady = true;
@@ -13126,6 +13252,7 @@ function gsLoad() {
         serverTimestamp: fsMod.serverTimestamp,
         query:          fsMod.query,
         where:          fsMod.where,
+        waitForPendingWrites: fsMod.waitForPendingWrites,
       };
 
       // Sign in anonymously — gives Firebase Auth a valid token so
@@ -13187,6 +13314,7 @@ function gsLoad() {
         .then(function() {
           console.log('Firebase: auth ready');
           window._authReady = true;
+          if (_offlineAfterAuth()) return; // one-time reload into offline mode
           flushPendingWrites();
 
           // Version management — fully automatic:
@@ -13251,6 +13379,7 @@ function gsLoad() {
         .catch(function(err) {
           console.warn('Firebase anon auth failed:', err.message);
           window._authReady = true;
+          if (_offlineAfterAuth()) return;
           var CRITICAL = ['crew','routes','flags'];
           var SECONDARY = ['properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections'];
           if (_hasDataSession()) CRITICAL.forEach(function(name) { _listenCollection(name); });
@@ -13368,8 +13497,9 @@ function gsSave(table, record, _attempt) {
   var replaceDoc = (typeof _billsPrivateTable === 'function' && _billsPrivateTable(table));
   var _svKey = table + '/' + record.id;
   _svBegin(_svKey);
+  var _svTok = _fsUnsyncedAdd(_svKey);
   window._fbSDK.setDoc(window._fbSDK.doc(_db, table, String(record.id)), safe, { merge: !replaceDoc })
-    .then(function() { syncOnline = true; _svOk(_svKey); })
+    .then(function() { syncOnline = true; _fsUnsyncedDone(_svKey, _svTok); _svOk(_svKey); })
     .catch(function(err) {
       _svFail(_svKey, (_attempt||0) >= 3, err && err.code === 'permission-denied');
       console.warn('gsSave failed [' + table + ']:', err.message);
@@ -13485,7 +13615,7 @@ function queuePendingPhoto(entry) {
     list.push(entry);
     return _ppSave(list);
   }).then(function() {
-    toast('📷 Photo will keep retrying in the background');
+    toast('📷 Photo saved on this phone, will upload · Foto guardada, se subirá');
     setTimeout(retryPendingPhotos, 20000);
   });
 }
@@ -13595,6 +13725,11 @@ function uploadPhotoToStorage(base64Data, storagePath, onSuccess, onError, quiet
     setTimeout(function() {
       uploadPhotoToStorage(base64Data, storagePath, onSuccess, onError, quiet);
     }, 1000);
+    return;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    // Offline: don't start an upload that hangs; caller queues it in IndexedDB.
+    onError('offline');
     return;
   }
   var storageRef = window._fbSDK.ref(_storage, storagePath);
@@ -23915,7 +24050,8 @@ if ('serviceWorker' in navigator) {
                   location.hostname === 'localhost' ||
                   location.hostname === '127.0.0.1' ||
                   location.protocol === 'file:';
-  if (!isPreview) {
+  var swForce = false; try { swForce = localStorage.getItem('dl_sw_force') === '1'; } catch (eSW) {}
+  if (!isPreview || swForce) {
     window.addEventListener('load', function() {
       navigator.serviceWorker.register('./sw.js')
         .then(function(reg) { console.log('SW registered'); })
