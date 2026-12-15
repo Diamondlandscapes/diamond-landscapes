@@ -7,13 +7,18 @@
   var STAGES = [
     { id: 'lead',        label: 'Lead' },
     { id: 'contacted',   label: 'Contacted' },
-    { id: 'walkthrough', label: 'Walk-through booked' },
+    { id: 'walkthrough', label: 'Interested / walk-through' },
     { id: 'proposal',    label: 'Proposal sent' },
     { id: 'negotiating', label: 'Negotiating' },
     { id: 'won',         label: 'Won' },
     { id: 'lost',        label: 'Lost' }
   ];
-  var OPEN_STAGES = ['lead', 'contacted', 'walkthrough', 'proposal', 'negotiating'];
+  // Pipeline and weighted totals start when someone has said they are
+  // interested. Lead and contacted stay on the record; they are prospects.
+  var OPEN_STAGES = ['walkthrough', 'proposal', 'negotiating'];
+  var PIPELINE_STAGES = ['walkthrough', 'proposal', 'negotiating', 'won', 'lost'];
+  var DEAL_STAGES = ['proposal', 'negotiating', 'won', 'lost'];
+  var PROSPECT_STAGES = ['lead', 'contacted'];
 
   var ACTIVITY_TYPES = [
     { id: 'email',       label: 'Email',        icon: 'ti-mail' },
@@ -104,7 +109,21 @@
   function stageLabel(id) { var i = stageIndex(id); return i < 0 ? id : STAGES[i].label; }
   function ownerLabel(id) { for (var i = 0; i < OWNERS.length; i++) if (OWNERS[i].id === id) return OWNERS[i].label; return id || 'Unassigned'; }
   function activityLabel(id) { for (var i = 0; i < ACTIVITY_TYPES.length; i++) if (ACTIVITY_TYPES[i].id === id) return ACTIVITY_TYPES[i].label; return id; }
-  function isOpen(deal) { return OPEN_STAGES.indexOf(deal.stage) >= 0; }
+  function isOpen(deal) { return !!deal && OPEN_STAGES.indexOf(deal.stage) >= 0; }
+  function hasPositiveValue(deal) { return dealValue(deal) > 0; }
+  // Prospects: outreach with no reply yet. Current customers are not prospects.
+  function isProspect(deal) {
+    return !!deal && !deal.currentCustomer && PROSPECT_STAGES.indexOf(deal.stage) >= 0;
+  }
+  // Pipeline board: interested and later. Lead and contacted stay off it.
+  function inPipeline(deal) {
+    return !!deal && !deal.currentCustomer && PIPELINE_STAGES.indexOf(deal.stage) >= 0;
+  }
+  // Deals list: quoted work only (proposal or negotiating), plus won or lost
+  // quotes that have a dollar value. No current customers, no blank values.
+  function inDealsList(deal) {
+    return !!deal && !deal.currentCustomer && hasPositiveValue(deal) && DEAL_STAGES.indexOf(deal.stage) >= 0;
+  }
 
   // Value of a deal in dollars. Maintenance is monthly; annualized x12 for
   // pipeline totals. Install is one-time.
@@ -255,7 +274,10 @@
       var top;
       if (d.stage === 'lost') { lost++; top = stageIndex(d.lostFromStage || 'lead'); }
       else { top = stageIndex(d.stage); if (d.stage === 'won') won++; }
-      for (var i = 0; i <= top && i < 6; i++) reached[STAGES[i].id]++;
+      for (var i = 0; i <= top && i < 6; i++) {
+        var sid = STAGES[i].id;
+        if (reached[sid] != null) reached[sid]++;
+      }
     });
     var steps = OPEN_STAGES.concat(['won']).map(function (s, i, arr) {
       var prev = i === 0 ? null : reached[arr[i - 1]];
@@ -438,11 +460,15 @@
   }
 
   var api = {
-    STAGES: STAGES, OPEN_STAGES: OPEN_STAGES, ACTIVITY_TYPES: ACTIVITY_TYPES, OWNERS: OWNERS,
+    STAGES: STAGES, OPEN_STAGES: OPEN_STAGES, PIPELINE_STAGES: PIPELINE_STAGES,
+    DEAL_STAGES: DEAL_STAGES, PROSPECT_STAGES: PROSPECT_STAGES,
+    ACTIVITY_TYPES: ACTIVITY_TYPES, OWNERS: OWNERS,
     DEAL_TYPES: DEAL_TYPES, DEFAULT_SETTINGS: DEFAULT_SETTINGS, POINTS: POINTS,
     default2027Goals: default2027Goals, normalizeDeal: normalizeDeal, moveStage: moveStage,
     stageIndex: stageIndex, stageLabel: stageLabel, ownerLabel: ownerLabel, activityLabel: activityLabel,
-    isOpen: isOpen, dealValue: dealValue, newId: newId, lastActivityMap: lastActivityMap,
+    isOpen: isOpen, hasPositiveValue: hasPositiveValue, isProspect: isProspect,
+    inPipeline: inPipeline, inDealsList: inDealsList,
+    dealValue: dealValue, newId: newId, lastActivityMap: lastActivityMap,
     filterByOwner: filterByOwner, followUpQueue: followUpQueue, staleDeals: staleDeals,
     weightedPipeline: weightedPipeline, funnel: funnel, goalForDate: goalForDate, monthGoal: monthGoal,
     monthlyActivityTargets: monthlyActivityTargets, weeklyActivityTargets: weeklyActivityTargets,

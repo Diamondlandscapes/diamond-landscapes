@@ -24,7 +24,21 @@ const acts = [
   { dealId: 'g', type: 'dropoff', owner: 'ae', date: '2026-11-01' }
 ];
 
-t('stages', () => { assert.equal(M.STAGES.length, 7); assert.equal(M.stageLabel('walkthrough'), 'Walk-through booked'); });
+t('stages', () => {
+  assert.equal(M.STAGES.length, 7);
+  assert.equal(M.stageLabel('lead'), 'Lead');
+  assert.equal(M.stageLabel('walkthrough'), 'Interested / walk-through');
+  assert.equal(M.STAGES[2].id, 'walkthrough');
+  assert.deepEqual(M.OPEN_STAGES, ['walkthrough', 'proposal', 'negotiating']);
+});
+t('pipeline, deals, and prospects filters', () => {
+  assert.deepEqual(deals.filter(M.isProspect).map(d => d.id), ['a', 'g']);
+  assert.deepEqual(deals.filter(M.inPipeline).map(d => d.id), ['b', 'c', 'd', 'e']);
+  assert.deepEqual(deals.filter(M.inDealsList).map(d => d.id), ['b', 'c', 'd']);
+  assert.equal(M.inDealsList(deals[4]), false); // lost with no value
+  assert.equal(M.inPipeline(deals[5]), false); // current customer
+  assert.equal(M.isProspect(deals[5]), false);
+});
 t('normalize defaults', () => { const d = M.normalizeDeal({ name: 'x' }); assert.equal(d.stage, 'lead'); assert.equal(d.owner, 'dustin'); assert.equal(d.type, 'maintenance'); assert.equal(d.monthlyValue, null); });
 t('moveStage won/lost stamps', () => {
   const w = M.moveStage(deals[1], 'won', today); assert.equal(w.wonAt, today); assert.equal(w.nextFollowUp, '');
@@ -32,26 +46,31 @@ t('moveStage won/lost stamps', () => {
 });
 t('follow-up queue', () => {
   const q = M.followUpQueue(deals, today, 7);
-  assert.deepEqual(q.due.map(x => x.deal.id), ['a', 'b']);
-  assert.ok(q.due[0].overdue); assert.ok(q.due[1].today);
-  assert.deepEqual(q.noDate.map(d => d.id), ['g']);
+  assert.deepEqual(q.due.map(x => x.deal.id), ['b']);
+  assert.ok(q.due[0].today);
+  assert.deepEqual(q.noDate.map(d => d.id), []);
 });
 t('stale deals', () => {
   const s = M.staleDeals(deals, acts, today);
   const ids = s.map(x => x.deal.id).sort();
-  assert.deepEqual(ids, ['g']); // b has a 12/15 activity so it is fresh; g: contacted, idle since 11/01
+  assert.deepEqual(ids, []); // lead/contacted are not open; b's 12/15 activity is fresh
 });
 t('weighted pipeline', () => {
   const p = M.weightedPipeline(deals);
-  assert.equal(p.total, 5000 * 12 + 2000 * 12 + 40000);
-  assert.equal(Math.round(p.weighted), Math.round(60000 * 0.1 + 24000 * 0.5 + 40000 * 0.75));
-  assert.equal(p.mrrOpen, 7000);
+  assert.equal(p.total, 2000 * 12 + 40000);
+  assert.equal(Math.round(p.weighted), Math.round(24000 * 0.5 + 40000 * 0.75));
+  assert.equal(p.mrrOpen, 2000);
+  assert.equal(p.byStage.lead, undefined);
+  assert.equal(p.byStage.walkthrough.count, 0);
+  assert.equal(p.byStage.proposal.count, 1);
 });
 t('funnel + win rate excludes current customers', () => {
   const f = M.funnel(deals);
   assert.equal(f.won, 1); assert.equal(f.lost, 1); assert.equal(f.winRate, 0.5);
-  assert.equal(f.steps[0].count, 6); // a,b,c,d,e,g
-  assert.equal(f.steps[3].count, 4); // proposal reached: b,c,d,e
+  assert.equal(f.steps[0].stage, 'walkthrough');
+  assert.equal(f.steps[0].count, 4); // b,c,d,e reached interested
+  assert.equal(f.steps[1].count, 4); // proposal reached: b,c,d,e
+  assert.equal(f.steps[3].count, 1); // won
 });
 t('goals 2027 totals match targets file', () => {
   const g = M.default2027Goals();

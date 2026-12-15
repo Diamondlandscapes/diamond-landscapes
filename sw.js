@@ -5,7 +5,7 @@
 // Firebase SDK files are cache-first. Firestore / Auth / Storage API traffic
 // is never touched by this worker.
 
-const CACHE_NAME = 'diamond-shell-v95';
+const CACHE_NAME = 'diamond-shell-v96';
 
 // API hosts: never intercepted (live data, sign-in, uploads, maps).
 const PASS_THROUGH_HOSTS = [

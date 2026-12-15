@@ -963,7 +963,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   .sl-head { align-items: flex-start; }
   .sl-col { flex: 0 0 82vw !important; width: 82vw !important; max-width: 300px; }
   .sl-ov-top { padding-top: calc(8px + var(--safe-top)) !important; top: calc(-12px - var(--safe-top)) !important; }
-  .sl-funnel-step .sl-flabel { width: 104px; }
+  .sl-funnel-step .sl-flabel { width: 148px; white-space: normal; }
   /* Deals table becomes stacked cards */
   .sl-table.sl-deals thead { display: none; }
   .sl-table.sl-deals, .sl-table.sl-deals tbody { display: block; width: 100%; }
@@ -1958,7 +1958,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-14-v95'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-14-v96'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -2320,7 +2320,7 @@ function closePanel(id) { document.getElementById(id).classList.remove('open'); 
 // SALES CRM (manager-only). The module files load the first time a manager
 // opens Sales, so crew phones never download them. Firestore rules
 // (firestore.sales.rules) keep the data manager-only either way.
-var SALES_ASSET_VER = '20261214b';
+var SALES_ASSET_VER = '20261214c';
 function renderSalesTab() {
   if (state.role !== 'manager') return;
   if (typeof window.renderSales === 'function') { window.renderSales(); return; }

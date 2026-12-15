@@ -9,7 +9,7 @@
 
   var S = {
     deals: [], activities: [], goals: null,
-    view: 'overview', owner: 'all', q: '', fStage: '', fType: '', pipeStage: 'lead', lbWindow: 'week',
+    view: 'overview', owner: 'all', q: '', fStage: '', fType: '', pipeStage: 'walkthrough', lbWindow: 'week',
     live: false, fixture: false, error: '', loaded: { deals: false, activities: false, goals: false },
     unsub: [], openDealId: null, draft: null, logType: null, bound: false
   };
@@ -183,7 +183,8 @@
 
   // ---------- rendering ----------
   var VIEWS = [
-    { id: 'overview', label: 'Overview' }, { id: 'pipeline', label: 'Pipeline' }, { id: 'deals', label: 'Deals' },
+    { id: 'overview', label: 'Overview' }, { id: 'prospects', label: 'Prospects' },
+    { id: 'pipeline', label: 'Pipeline' }, { id: 'deals', label: 'Deals' },
     { id: 'followups', label: 'Follow-ups' }, { id: 'renewals', label: 'Renewals' },
     { id: 'leaderboard', label: 'Leaderboard' }, { id: 'goals', label: 'Goals' }
   ];
@@ -203,6 +204,7 @@
     var t = today();
     var fq = M().followUpQueue(dealsFor(), t, 0);
     var overdueCount = fq.due.length;
+    var prospectCount = dealsFor().filter(M().isProspect).length;
     var stale = M().staleDeals(dealsFor(), S.activities, t, goals().staleDays);
     var html = '';
     html += '<div class="sl-head"><div><div class="sl-title">Sales</div><div class="sl-sub">' +
@@ -213,13 +215,14 @@
     html += '<div class="sl-tabs">' + VIEWS.map(function (v) {
       var badge = '';
       if (v.id === 'followups' && overdueCount) badge = '<span class="sl-badge red">' + overdueCount + '</span>';
+      if (v.id === 'prospects' && prospectCount) badge = '<span class="sl-badge">' + prospectCount + '</span>';
       if (v.id === 'overview' && stale.length) badge = '<span class="sl-badge yellow">' + stale.length + '</span>';
       return '<button class="sl-tab' + (S.view === v.id ? ' on' : '') + '" data-act="view" data-v="' + v.id + '">' + esc(v.label) + badge + '</button>';
     }).join('') + '</div>';
     if (S.error) html += '<div class="sl-banner err">' + esc(S.error) + '</div>';
     if (!S.fixture && !(S.loaded.deals && S.loaded.activities) && !S.error) html += '<div class="sl-empty">Loading sales…</div>';
     else {
-      var fn = { overview: viewOverview, pipeline: viewPipeline, deals: viewDeals, followups: viewFollowups,
+      var fn = { overview: viewOverview, prospects: viewProspects, pipeline: viewPipeline, deals: viewDeals, followups: viewFollowups,
         renewals: viewRenewals, leaderboard: viewLeaderboard, goals: viewGoals }[S.view] || viewOverview;
       html += fn(t);
     }
@@ -303,10 +306,12 @@
   }
 
   function viewPipeline(t) {
-    var deals = dealsFor();
+    var deals = dealsFor().filter(M().inPipeline);
+    var stages = M().STAGES.filter(function (s) { return M().PIPELINE_STAGES.indexOf(s.id) >= 0; });
+    if (!stages.some(function (s) { return s.id === S.pipeStage; })) S.pipeStage = stages[0] ? stages[0].id : 'walkthrough';
     var wide = window.innerWidth >= 700;
     var byStage = {};
-    M().STAGES.forEach(function (s) { byStage[s.id] = []; });
+    stages.forEach(function (s) { byStage[s.id] = []; });
     deals.forEach(function (d) { (byStage[d.stage] = byStage[d.stage] || []).push(d); });
     Object.keys(byStage).forEach(function (k) {
       byStage[k].sort(function (a, b) { return (a.nextFollowUp || '9999').localeCompare(b.nextFollowUp || '9999') || a.name.localeCompare(b.name); });
@@ -317,7 +322,7 @@
         (d.currentLandscaper ? '<div class="sl-muted" style="margin-top:4px;">Now: ' + esc(d.currentLandscaper) + '</div>' : '') + '</div>';
     }
     if (wide) {
-      return '<div class="sl-muted" style="margin-bottom:6px;">Drag a card to move it. Tap to open.</div><div class="sl-board">' + M().STAGES.map(function (s) {
+      return '<div class="sl-muted" style="margin-bottom:6px;">Drag a card to move it. Tap to open. Leads stay on Prospects until someone says they are interested.</div><div class="sl-board">' + stages.map(function (s) {
         var list = byStage[s.id];
         var total = list.reduce(function (a, d) { return a + M().dealValue(d); }, 0);
         var shown = list.slice(0, 60);
@@ -325,24 +330,71 @@
           shown.map(card).join('') + (list.length > shown.length ? '<div class="sl-muted">+' + (list.length - shown.length) + ' more in Deals</div>' : '') + '</div>';
       }).join('') + '</div>';
     }
-    var h = '<div class="sl-stage-bar">' + M().STAGES.map(function (s) {
+    var h = '<div class="sl-stage-bar">' + stages.map(function (s) {
       return '<button class="sl-chip' + (S.pipeStage === s.id ? ' on' : '') + '" data-act="pstage" data-v="' + s.id + '">' + esc(s.label) + ' ' + byStage[s.id].length + '</button>';
     }).join('') + '</div>';
     var list = byStage[S.pipeStage] || [];
     return h + (list.length ? list.slice(0, 100).map(card).join('') : '<div class="sl-empty">No deals in this stage.</div>');
   }
 
+  function contactLine(d) {
+    var list = (d.contacts || []).filter(function (c) { return c.name || c.email || c.phone; });
+    if (!list.length) return '';
+    var c = list[0];
+    return [c.name, c.email || c.phone].filter(Boolean).join(' · ');
+  }
+  function lastTouch(d) {
+    var best = null;
+    S.activities.forEach(function (a) {
+      if (!a || a.dealId !== d.id || !a.date) return;
+      if (!best || a.date > best.date || (a.date === best.date && (a.createdAt || '') > (best.createdAt || ''))) best = a;
+    });
+    var stored = (d.lastActivityAt || '').slice(0, 10);
+    var bestDay = best ? String(best.date).slice(0, 10) : '';
+    if (stored && (!bestDay || stored > bestDay)) return { date: stored, label: '', note: '' };
+    if (!best) return { date: '', label: '', note: '' };
+    return { date: bestDay, label: M().activityLabel(best.type), note: best.note || '' };
+  }
+  function searchBox(placeholder) {
+    return '<input class="sl-in" id="sl-q" placeholder="' + esc(placeholder) + '" value="' + esc(S.q) + '">';
+  }
+  function viewProspects(t) {
+    var q = S.q.toLowerCase();
+    var list = dealsFor().filter(M().isProspect).filter(function (d) {
+      if (!q) return true;
+      var touch = lastTouch(d);
+      var blob = [d.name, contactLine(d), M().ownerLabel(d.owner), touch.date, touch.label, touch.note, fmtDay(touch.date)].join(' ').toLowerCase();
+      return blob.indexOf(q) >= 0 || d.contacts.some(function (c) { return (c.name + ' ' + c.email + ' ' + c.phone).toLowerCase().indexOf(q) >= 0; });
+    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var h = '<div class="sl-muted" style="margin-bottom:8px;">People we have reached who have not said they are interested. They stay off the pipeline until they reply.</div>';
+    h += '<div style="margin-bottom:8px;">' + searchBox('Search name, contact, owner, activity') + '</div>';
+    h += '<div class="sl-muted" style="margin-bottom:6px;">' + list.length + ' prospects</div>';
+    if (!list.length) return h + '<div class="sl-empty">No prospects match.</div>';
+    h += list.map(function (d) {
+      var touch = lastTouch(d);
+      var when = touch.date ? ((touch.label ? touch.label + ' · ' : '') + fmtDay(touch.date)) : 'No activity yet';
+      var who = contactLine(d) || 'No contact on file';
+      return '<div class="sl-prospect"><button type="button" class="sl-prospect-main" data-act="open" data-id="' + esc(d.id) + '"><div class="sl-name">' + esc(d.name) + '</div>' +
+        '<div class="sl-muted">' + esc(who) + '</div><div class="sl-meta">' + ownerBadge(d.owner) + '<span class="sl-muted">' + esc(when) + '</span></div></button>' +
+        '<button type="button" class="sl-btn primary sl-prospect-go" data-act="interested" data-id="' + esc(d.id) + '">They replied, interested</button></div>';
+    }).join('');
+    return h;
+  }
+
   function viewDeals(t) {
     var q = S.q.toLowerCase();
-    var list = dealsFor().filter(function (d) {
+    var stages = M().STAGES.filter(function (s) { return M().DEAL_STAGES.indexOf(s.id) >= 0; });
+    if (S.fStage && stages.every(function (s) { return s.id !== S.fStage; })) S.fStage = '';
+    var list = dealsFor().filter(M().inDealsList).filter(function (d) {
       if (S.fStage && d.stage !== S.fStage) return false;
       if (S.fType && d.type !== S.fType) return false;
       if (!q) return true;
       return [d.name, d.city, d.mgmtCompany, d.currentLandscaper, d.source].join(' ').toLowerCase().indexOf(q) >= 0 ||
         d.contacts.some(function (c) { return (c.name + ' ' + c.email).toLowerCase().indexOf(q) >= 0; });
     }).sort(function (a, b) { return a.name.localeCompare(b.name); });
-    var h = '<div class="sl-grid two" style="margin-bottom:8px;"><input class="sl-in" id="sl-q" placeholder="Search name, city, manager, landscaper, contact" value="' + esc(S.q) + '">' +
-      '<div style="display:flex;gap:6px;"><select class="sl-in" id="sl-fstage"><option value="">All stages</option>' + M().STAGES.map(function (s) { return '<option value="' + s.id + '"' + (S.fStage === s.id ? ' selected' : '') + '>' + esc(s.label) + '</option>'; }).join('') + '</select>' +
+    var h = '<div class="sl-muted" style="margin-bottom:8px;">Quoted opportunities only: proposal or negotiating, plus won or lost quotes that have a value.</div>';
+    h += '<div class="sl-grid two" style="margin-bottom:8px;">' + searchBox('Search name, city, manager, landscaper, contact') +
+      '<div style="display:flex;gap:6px;"><select class="sl-in" id="sl-fstage"><option value="">All stages</option>' + stages.map(function (s) { return '<option value="' + s.id + '"' + (S.fStage === s.id ? ' selected' : '') + '>' + esc(s.label) + '</option>'; }).join('') + '</select>' +
       '<select class="sl-in" id="sl-ftype"><option value="">All types</option>' + M().DEAL_TYPES.map(function (s) { return '<option value="' + s.id + '"' + (S.fType === s.id ? ' selected' : '') + '>' + esc(s.label) + '</option>'; }).join('') + '</select></div></div>';
     h += '<div class="sl-muted" style="margin-bottom:6px;">' + list.length + ' deals</div>';
     if (!list.length) return h + '<div class="sl-empty">No deals match.</div>';
@@ -599,6 +651,28 @@
     }).catch(function (e) { fail(e); return false; });
   }
 
+  // One tap on Prospects: they said they are interested. Uses the same
+  // deal write as a stage change. The activity is a call with that note
+  // because the rules only accept email, call, dropoff, walkthrough, or proposal.
+  var interestedBusy = {};
+  function markInterested(id, btn) {
+    if (!id || interestedBusy[id]) return;
+    var d = dealById(id);
+    if (!d || !M().isProspect(d)) return;
+    interestedBusy[id] = true;
+    if (btn) btn.disabled = true;
+    var upd = M().moveStage(d, 'walkthrough', today());
+    upd.lastActivityAt = today();
+    var a = {
+      id: M().newId('act'), dealId: d.id, dealName: d.name, type: 'call',
+      owner: d.owner === 'ae' ? 'ae' : 'dustin', date: today(),
+      note: 'They replied, interested', createdAt: nowIso()
+    };
+    write('salesActivities', a.id, a).then(function () { return write('salesDeals', upd.id, upd); }).then(function () {
+      toastMsg(d.name + ' → ' + M().stageLabel('walkthrough'));
+    }).catch(function (e) { interestedBusy[id] = false; if (btn) btn.disabled = false; fail(e); });
+  }
+
   // Logging an activity nudges an early-stage deal forward.
   var AUTO_STAGE = { email: 'contacted', call: 'contacted', dropoff: 'contacted', walkthrough: 'walkthrough', proposal: 'proposal' };
 
@@ -704,6 +778,7 @@
       if (!window.confirm('Delete ' + (S.draft && S.draft.name) + '? Its activity log stays in the database.')) return;
       remove('salesDeals', S.draft.id).then(function () { toastMsg('Deal deleted'); closeDeal(); }).catch(fail);
     }
+    else if (act === 'interested') { markInterested(id, el); }
     else if (act === 'snooze') {
       var d = dealById(id); if (!d) return;
       var base = d.nextFollowUp && d.nextFollowUp > today() ? d.nextFollowUp : today();

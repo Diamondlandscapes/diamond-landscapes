@@ -91,8 +91,16 @@
 .sl-lb-rank{font-size:26px;font-weight:800;color:var(--text3);margin-right:8px;}
 .sl-funnel-step{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px;}
 .sl-funnel-step .sl-fbar{height:22px;border-radius:6px;background:rgba(63,185,80,.25);border:1px solid rgba(63,185,80,.5);display:flex;align-items:center;padding:0 8px;font-weight:700;min-width:28px;}
-.sl-funnel-step .sl-flabel{width:130px;flex-shrink:0;color:var(--text2);}
+.sl-funnel-step .sl-flabel{width:168px;flex-shrink:0;color:var(--text2);line-height:1.25;}
+.sl-prospect{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px;margin-bottom:8px;background:var(--surface-card,var(--bg2));border:1px solid var(--border);border-radius:14px;}
+.sl-prospect-main{display:block;width:100%;background:none;border:none;padding:0;margin:0;text-align:left;color:inherit;cursor:pointer;min-width:0;}
+.sl-prospect-main .sl-name{white-space:normal;overflow-wrap:anywhere;}
+.sl-prospect .sl-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px;}
+.sl-prospect-go{width:100%;}
 @media (min-width:700px){
+  .sl-prospect{flex-direction:row;align-items:center;}
+  .sl-prospect-main{flex:1;}
+  .sl-prospect-go{width:auto;flex-shrink:0;}
   .sl-kpis{grid-template-columns:repeat(4,1fr);}
   .sl-grid.two{grid-template-columns:1fr 1fr;}
   .sl-renew{grid-template-columns:repeat(3,1fr);}
