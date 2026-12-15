@@ -658,9 +658,8 @@
     }).catch(function (e) { fail(e); return false; });
   }
 
-  // One tap on Prospects: they said they are interested. Uses the same
-  // deal write as a stage change. The activity is a call with that note
-  // because the rules only accept email, call, dropoff, walkthrough, or proposal.
+  // One tap on Prospects: they said they are interested. The activity is a
+  // reply (1 point, same as an email), then the deal moves to walkthrough.
   var interestedBusy = {};
   function markInterested(id, btn) {
     if (!id || interestedBusy[id]) return;
@@ -671,7 +670,7 @@
     var upd = M().moveStage(d, 'walkthrough', today());
     upd.lastActivityAt = today();
     var a = {
-      id: M().newId('act'), dealId: d.id, dealName: d.name, type: 'call',
+      id: M().newId('act'), dealId: d.id, dealName: d.name, type: 'reply',
       owner: d.owner === 'ae' ? 'ae' : 'dustin', date: today(),
       note: 'They replied, interested', createdAt: nowIso()
     };
@@ -681,7 +680,7 @@
   }
 
   // Logging an activity nudges an early-stage deal forward.
-  var AUTO_STAGE = { email: 'contacted', call: 'contacted', dropoff: 'contacted', walkthrough: 'walkthrough', proposal: 'proposal' };
+  var AUTO_STAGE = { email: 'contacted', reply: 'walkthrough', call: 'contacted', dropoff: 'contacted', walkthrough: 'walkthrough', proposal: 'proposal' };
 
   function logActivity() {
     readDealForm();

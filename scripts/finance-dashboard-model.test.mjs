@@ -118,6 +118,39 @@ test('this month separates invoiced, collected, paid expenses, and project profi
   assert.equal(month.projectProfit, 8500);
 });
 
+test('a computed paycheck is taken in full, so a $1000 change moves month-end cash by $1000', function () {
+  function endCash(line) { return line.days[line.days.length - 1].cash; }
+  const base = F.projectLine(Object.assign(bundle(), { countAr: false, horizon: 'month', payrollAmount: 16800 }));
+  const up = F.projectLine(Object.assign(bundle(), { countAr: false, horizon: 'month', payrollAmount: 17800 }));
+  assert.equal(Math.round((endCash(base) - endCash(up)) * 100) / 100, 1000);
+  const pay = up.days.filter(function (d) { return d.date === '2026-12-25'; })[0].items.filter(function (i) { return i.kind === 'payroll'; })[0];
+  assert.equal(pay.amount, 17800);
+  assert.equal(base.days[base.days.length - 1].date, '2026-12-31');
+});
+
+test('month-end cash includes unpaid bills from a prior tracked month as one line', function () {
+  const B = require('./bills-model.js');
+  const data = bundle();
+  const partial = B.buildPayment({ billId: 'bill_rent', month: '2026-11', amount: 2200 }, 1000, '2026-11-03', 'sample');
+  data.payments = data.payments.concat([partial]);
+  const line = F.projectLine(Object.assign(data, { countAr: false, horizon: 'month' }));
+  const overdue = line.days[0].items.filter(function (i) { return i.kind === 'overdue-prior'; });
+  assert.equal(overdue.length, 1);
+  assert.equal(overdue[0].label, 'Overdue bills from prior months');
+  const nov = B.instancesForMonth(data.bills, data.payments, '2026-11', TODAY, []);
+  let expectSum = 0;
+  nov.forEach(function (inst) {
+    if (!inst || inst.paid || !(inst.remaining > 0)) return;
+    if (inst.category === 'Payroll' || /payroll|paycheck/i.test(inst.name || '')) return;
+    if (inst.dueDate < TODAY) expectSum = Math.round((expectSum + inst.remaining) * 100) / 100;
+  });
+  assert.equal(overdue[0].amount, expectSum);
+  assert.ok(expectSum > 1000);
+  const without = F.projectLine(Object.assign(bundle(), { countAr: false, horizon: 'month' }));
+  assert.equal(Math.round((without.days[without.days.length - 1].cash - line.days[line.days.length - 1].cash) * 100) / 100, expectSum);
+  assert.equal(line.days[line.days.length - 1].date, '2026-12-31');
+});
+
 test('the December goal uses project profit dated Dec 10-31 until a manual number replaces it', function () {
   const fromProjects = F.goalView(bundle());
   assert.equal(fromProjects.progress, 8500);

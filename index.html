@@ -1938,8 +1938,10 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 
 <script src="scripts/bills-model.js"></script>
 <script src="scripts/projects-model.js?v=20261211f"></script>
-<script src="scripts/finance-dashboard-model.js?v=20261211c"></script>
-<script src="scripts/finance-ui.js?v=20261211d"></script>
+<script src="scripts/flag-resolve-model.js?v=20261215a"></script>
+<script src="scripts/payroll-model.js?v=20261215a"></script>
+<script src="scripts/finance-dashboard-model.js?v=20261215a"></script>
+<script src="scripts/finance-ui.js?v=20261215a"></script>
 <script src="scripts/projects-ui.js?v=20261211h"></script>
 <script src="scripts/healthchecks-model.js?v=20261214a"></script>
 <script src="scripts/healthchecks-ui.js?v=20261214b"></script>
@@ -1970,7 +1972,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -2320,7 +2322,7 @@ function closePanel(id) { document.getElementById(id).classList.remove('open'); 
 // SALES CRM (manager-only). The module files load the first time a manager
 // opens Sales, so crew phones never download them. Firestore rules
 // (firestore.sales.rules) keep the data manager-only either way.
-var SALES_ASSET_VER = '20261215a';
+var SALES_ASSET_VER = '20261215b';
 function renderSalesTab() {
   if (state.role !== 'manager') return;
   if (typeof window.renderSales === 'function') { window.renderSales(); return; }
@@ -5909,6 +5911,33 @@ function startSalesFixture() {
   setTimeout(function() { switchTab('sales'); window._salesFixtureReady = true; }, 400);
 }
 
+// Local-only crew flag flow. Two labeled resolution photos. Never starts Firebase.
+function startFlagsFixture() {
+  if (window._dlFixtureName !== 'flags') return;
+  var asCrew = true;
+  try { asCrew = new URLSearchParams(location.search).get('as') !== 'manager'; } catch (e) {}
+  state.crew = [{ id: 'yulieth', name: 'Yulieth', role: 'Crew' }];
+  state.loggedInCrewId = 'yulieth';
+  state.properties = [{ id: 'prop_test', name: 'TEST Property', address: '1 Test St', checklist: [] }];
+  state.routes = [{ id: 'route_test', date: '2026-12-15', crewId: 'yulieth', stops: [{ propId: 'prop_test', completed: false }] }];
+  state.flags = [{
+    id: 'flag_test', propId: 'prop_test', service: 'Irrigation', note: 'Clock is blank',
+    by: 'Office', date: '12/15/2026', resolved: false, priority: 'High',
+    photosRequired: 2,
+    photoLabels: [
+      { en: 'Irrigation clock', es: 'Reloj de riego' },
+      { en: 'New plants front', es: 'Plantas nuevas al frente' }
+    ]
+  }];
+  state.attendance = [{ id: 'att_yulieth_20261214', crewId: 'yulieth', name: 'Yulieth', date: '2026-12-14', status: 'absent', role: 'Crew' }];
+  try { dismissLoginScreen(asCrew ? 'field' : 'manager'); } catch (e2) { console.warn(e2); }
+  if (!asCrew) applyRole('manager');
+  setTimeout(function() {
+    openStopCompletion('route_test', 'prop_test');
+    window._flagsFixtureReady = true;
+  }, 300);
+}
+
 function startBillsFixture() {
   if (window._dlFixtureName !== 'bills') return;
   var B = _billsApi();
@@ -5940,6 +5969,89 @@ function startBillsFixture() {
 // Flag review, then the property checklist when there is one, then the
 // property photo. Back and Continue already use this list. The last flag
 // must use it too, or the checklist only appears after Back.
+function escFlagText(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function resolutionPhotos(res) {
+  var list = (res && Array.isArray(res.resolvePhotos)) ? res.resolvePhotos.slice() : [];
+  if (!list[0] && res && res.resolvePhoto) list[0] = res.resolvePhoto;
+  return list;
+}
+function flagPhotosReady(flag, res) {
+  var photos = resolutionPhotos(res);
+  if (window.FlagResolve) return FlagResolve.ready(flag, photos);
+  return !!photos[0];
+}
+function flagResolveSlotsHtml(flag, res) {
+  var photos = resolutionPhotos(res);
+  var lang = (typeof getCrewLang === 'function' && getCrewLang() === 'es') ? 'es' : 'en';
+  var slots = window.FlagResolve ? FlagResolve.photoSlots(flag) : [{ index: 0, en: '', es: '' }];
+  var html = '';
+  var missing = false;
+  slots.forEach(function(slot) {
+    var shot = photos[slot.index];
+    var named = window.FlagResolve ? FlagResolve.slotLabel(slot, lang) : '';
+    var label = named || (t('Photo') + ' ' + (slot.index + 1));
+    if (!shot) missing = true;
+    html += '<label style="display:flex;align-items:center;gap:10px;background:var(--bg3);border:1px dashed var(--border2);border-radius:10px;padding:10px 14px;cursor:pointer;margin-bottom:4px;">'
+      + '<span style="font-size:20px;">' + (shot ? '✅' : '📷') + '</span>'
+      + '<span style="font-size:12px;color:var(--text3);">' + escFlagText(label) + (shot ? ' ✓' : '') + '</span>'
+      + '<input type="file" class="flag-resolve-photo-input" data-slot="' + slot.index + '" accept="image/*" capture="environment" style="display:none;"/>'
+      + '</label>'
+      + (shot ? '<img src="' + shot + '" style="width:100%;border-radius:8px;max-height:140px;object-fit:cover;margin:6px 0 10px;"/>' : '');
+  });
+  if (missing) html += '<div id="flag-photo-required-msg" style="font-size:13px;font-weight:700;color:var(--red);margin-top:8px;">' + t('Take a photo to close this flag') + '</div>';
+  return html;
+}
+function flagPhotoSettingsHtml(flag) {
+  if (!state || state.role !== 'manager' || !window.FlagResolve) return '';
+  var n = FlagResolve.photosRequired(flag || {});
+  var rows = '';
+  for (var i = 0; i < 5; i++) {
+    var lab = (flag && flag.photoLabels && flag.photoLabels[i]) || {};
+    rows += '<div class="flag-photo-label-row" data-i="' + i + '" style="' + (i < n ? '' : 'display:none;') + 'margin-bottom:8px;">'
+      + '<div style="font-size:11px;color:var(--text3);margin-bottom:4px;">Photo ' + (i + 1) + ' label (optional)</div>'
+      + '<input class="inp flag-photo-en" data-i="' + i + '" placeholder="English, e.g. Irrigation clock" value="' + escFlagText(lab.en || '') + '" style="margin-bottom:4px;"/>'
+      + '<input class="inp flag-photo-es" data-i="' + i + '" placeholder="Español, ej. Reloj de riego" value="' + escFlagText(lab.es || '') + '"/>'
+      + '</div>';
+  }
+  return '<div id="flag-photo-settings" style="margin-bottom:8px;">'
+    + '<div style="font-size:12px;color:var(--text3);font-weight:700;margin-bottom:6px;">PHOTOS REQUIRED</div>'
+    + '<input class="inp" id="flag-photos-required" type="number" min="1" max="5" value="' + n + '" style="margin-bottom:8px;"/>'
+    + rows + '</div>';
+}
+function wireFlagPhotoSettings() {
+  var req = document.getElementById('flag-photos-required');
+  if (!req) return;
+  req.oninput = function() {
+    var n = window.FlagResolve ? FlagResolve.photosRequired({ photosRequired: req.value }) : 1;
+    document.querySelectorAll('.flag-photo-label-row').forEach(function(row) {
+      row.style.display = Number(row.dataset.i) < n ? '' : 'none';
+    });
+  };
+}
+function readFlagPhotoSettings() {
+  var el = document.getElementById('flag-photos-required');
+  if (!el || !window.FlagResolve || !state || state.role !== 'manager') return null;
+  var n = FlagResolve.photosRequired({ photosRequired: el.value });
+  var labels = [];
+  for (var i = 0; i < n; i++) {
+    var enEl = document.querySelector('.flag-photo-en[data-i="' + i + '"]');
+    var esEl = document.querySelector('.flag-photo-es[data-i="' + i + '"]');
+    labels.push({
+      en: String(enEl && enEl.value || '').trim().slice(0, 80),
+      es: String(esEl && esEl.value || '').trim().slice(0, 80)
+    });
+  }
+  return { photosRequired: n, photoLabels: labels };
+}
+function applyFlagPhotoSettings(flag) {
+  var settings = readFlagPhotoSettings();
+  if (!settings || !flag) return;
+  flag.photosRequired = settings.photosRequired;
+  flag.photoLabels = settings.photoLabels;
+}
+
 function stopCompletionSteps(c) {
   var steps = [];
   if (c.flags && c.flags.length > 0) steps.push('flags');
@@ -6033,6 +6145,7 @@ function renderStopCompletionSheet(c) {
   if (c.step === 'flags') {
     var f = c.flags[c.flagIdx];
     var res = c.flagResolutions.find(function(r){return r.flagId===f.id;}) || {};
+    var flagReady = res.resolved === false || (res.resolved === true && flagPhotosReady(f, res));
     html += '<div style="background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.3);border-radius:12px;padding:14px;margin-bottom:16px;">'
       + '<div style="font-size:11px;font-weight:700;color:var(--red);letter-spacing:1px;margin-bottom:6px;">⚑ ' + t('OPEN FLAG') + ' ' + (c.flagIdx+1) + ' ' + t('OF') + ' ' + c.flags.length + '</div>'
       + '<div style="font-size:15px;font-weight:700;margin-bottom:4px;">' + tf(f.service||t('General')) + '</div>'
@@ -6051,15 +6164,10 @@ function renderStopCompletionSheet(c) {
       + '<div id="flag-resolve-section">'
         + '<div style="font-size:12px;color:var(--text3);margin-bottom:6px;">' + t('Resolution notes (optional)') + '</div>'
         + '<textarea id="flag-resolve-note" class="inp" rows="2" placeholder="' + t('What was done to fix it...') + '" style="margin-bottom:10px;">' + (res.resolveNote||'') + '</textarea>'
-        + '<label id="flag-photo-zone" style="display:flex;align-items:center;gap:10px;background:var(--bg3);border:1px dashed var(--border2);border-radius:10px;padding:10px 14px;cursor:pointer;margin-bottom:4px;">'
-          + '<span id="flag-photo-icon" style="font-size:20px;">' + (res.resolvePhoto?'✅':'📷') + '</span>'
-          + '<span id="flag-photo-label" style="font-size:12px;color:var(--text3);">' + (res.resolvePhoto?t('Photo taken ✓'):t('Add photo — camera or library')) + '</span>'
-          + '<input type="file" id="flag-resolve-photo-input" accept="image/*" style="display:none;"/>'
-        + '</label>'
-        + (res.resolvePhoto ? '<img src="' + res.resolvePhoto + '" style="width:100%;border-radius:8px;max-height:140px;object-fit:cover;margin-top:8px;"/>' : '<div id="flag-photo-required-msg" style="font-size:13px;font-weight:700;color:var(--red);margin-top:8px;">' + t('Take a photo to close this flag') + '</div>')
+        + flagResolveSlotsHtml(f, res)
       + '</div>' : '')
 
-    + '<button id="flag-next-btn" onclick="sca_flagNext()" ' + ((res.resolved===false || (res.resolved===true && res.resolvePhoto)) ? '' : 'disabled ') + 'class="btn btn-green" style="width:100%;margin-top:4px;' + ((res.resolved===false || (res.resolved===true && res.resolvePhoto)) ? '' : 'opacity:.4;cursor:not-allowed;') + '">'
+    + '<button id="flag-next-btn" onclick="sca_flagNext()" ' + (flagReady ? '' : 'disabled ') + 'class="btn btn-green" style="width:100%;margin-top:4px;' + (flagReady ? '' : 'opacity:.4;cursor:not-allowed;') + '">'
       + (c.flagIdx < c.flags.length-1 ? t('Next Flag →') : t('Continue →'))
     + '</button>';
   }
@@ -6354,15 +6462,22 @@ function renderStopCompletionSheet(c) {
   }
 
   if (c.step === 'flags') {
-    var flagPhotoInp = document.getElementById('flag-resolve-photo-input');
-    if (flagPhotoInp) flagPhotoInp.addEventListener('change', function() {
-      var file = this.files[0]; if (!file) return;
-      readFileAsDataUrl(file, function(dataUrl) {
-        if (!dataUrl) return;
-        compressPhoto(dataUrl, 1000, 0.88, function(compressed) {
-          var f = c.flags[c.flagIdx];
-          var res = c.flagResolutions.find(function(r){return r.flagId===f.id;});
-          if (res) { res.resolvePhoto = compressed; renderStopCompletionSheet(c); }
+    document.querySelectorAll('.flag-resolve-photo-input').forEach(function(inp) {
+      inp.addEventListener('change', function() {
+        var file = this.files[0]; if (!file) return;
+        var slot = Number(inp.dataset.slot);
+        if (!(slot >= 0)) slot = 0;
+        readFileAsDataUrl(file, function(dataUrl) {
+          if (!dataUrl) return;
+          compressPhoto(dataUrl, 1000, 0.88, function(compressed) {
+            var f = c.flags[c.flagIdx];
+            var res = c.flagResolutions.find(function(r){return r.flagId===f.id;});
+            if (!res) return;
+            if (!Array.isArray(res.resolvePhotos)) res.resolvePhotos = resolutionPhotos(res);
+            res.resolvePhotos[slot] = compressed;
+            res.resolvePhoto = res.resolvePhotos[0] || null;
+            renderStopCompletionSheet(c);
+          });
         });
       });
     });
@@ -6419,8 +6534,8 @@ window.sca_flagYes = function() {
   var c = _getComp(); if (!c) return;
   var f = c.flags[c.flagIdx];
   var existing = c.flagResolutions.find(function(r){return r.flagId===f.id;});
-  if (existing) { existing.resolved = true; }
-  else { c.flagResolutions.push({flagId:f.id, resolved:true, resolveNote:'', resolvePhoto:null}); }
+  if (existing) { existing.resolved = true; if (!Array.isArray(existing.resolvePhotos)) existing.resolvePhotos = resolutionPhotos(existing); }
+  else { c.flagResolutions.push({flagId:f.id, resolved:true, resolveNote:'', resolvePhoto:null, resolvePhotos:[]}); }
   renderStopCompletionSheet(c);
 };
 
@@ -6441,7 +6556,7 @@ window.sca_flagNext = function() {
   if (res && res.resolved) {
     var noteEl = document.getElementById('flag-resolve-note');
     if (noteEl) res.resolveNote = noteEl.value.trim();
-    if (!res.resolvePhoto) { toast(t('Take a photo to close this flag')); return; }
+    if (!flagPhotosReady(f, res)) { toast(t('Take a photo to close this flag')); return; }
   }
   if (c.flagIdx < c.flags.length - 1) {
     c.flagIdx++;
@@ -6641,7 +6756,7 @@ window.sca_submit = async function() {
   c.flagResolutions.forEach(function(res) {
     var flag = (state.flags||[]).find(function(f){return f.id===res.flagId;});
     if (!flag) return;
-    if (res.resolved && !res.resolvePhoto) {
+    if (res.resolved && !flagPhotosReady(flag, res)) {
       toast(t('Take a photo to close this flag'));
       return;
     }
@@ -6650,20 +6765,30 @@ window.sca_submit = async function() {
       flag.resolveNote   = res.resolveNote || '';
       flag.resolveDate   = today;
       flag.resolvedBy    = crewName;
-      // Upload resolve photo if taken
-      if (res.resolvePhoto) {
-        // Save the resolution right away (so it syncs even if the upload is
-        // slow or the app is closed), then attach the photo when it lands.
-        saveAndSync('flags', flag);
-        var rpath = 'photos/resolves/' + flag.id + '_' + Date.now() + '.jpg';
-        var rdata = res.resolvePhoto;
+      var slotPhotos = resolutionPhotos(res).filter(function(p) { return !!p; });
+      // Save the resolution right away (so it syncs even if the upload is
+      // slow or the app is closed), then attach each photo when it lands.
+      // A data URL already counted as attached. The queue uploads it later.
+      saveAndSync('flags', flag);
+      // One photo at a time so a later save cannot drop an earlier URL.
+      (function uploadSlot(i) {
+        if (i >= slotPhotos.length) return;
+        var rdata = slotPhotos[i];
+        var rpath = 'photos/resolves/' + flag.id + '_' + i + '_' + Date.now() + '.jpg';
         uploadPhotoToStorage(rdata, rpath,
-          function(url) { flag.resolvePhoto=url; saveAndSync('flags',flag); },
-          function()    { queuePendingPhoto({ kind:'flag', dataUrl:rdata, path:rpath, recordId:flag.id, field:'resolvePhoto' }); }
+          function(url) {
+            if (!Array.isArray(flag.resolvePhotos)) flag.resolvePhotos = [];
+            flag.resolvePhotos[i] = url;
+            if (i === 0) flag.resolvePhoto = url;
+            saveAndSync('flags', flag);
+            uploadSlot(i + 1);
+          },
+          function() {
+            queuePendingPhoto({ kind:'flag', dataUrl:rdata, path:rpath, recordId:flag.id, field:'resolvePhotos', index:i });
+            uploadSlot(i + 1);
+          }
         );
-      } else {
-        saveAndSync('flags', flag);
-      }
+      })(0);
     }
     // If still open — flag stays, no changes needed
   });
@@ -9205,6 +9330,7 @@ function openAddFlag(propId) {
         <textarea class="inp" id="flag-note" placeholder="Describe the issue..." rows="3"></textarea>
         <div id="flag-translate-status" style="display:none;font-size:11px;color:var(--text3);margin-top:4px;"></div>
       </div>
+      ${state.role === 'manager' ? flagPhotoSettingsHtml(null) : ''}
       <div>
         <div style="font-size:12px;color:var(--text3);margin-bottom:6px;font-weight:700;">ATTACH PHOTO (optional)</div>
         <label class="photo-zone" for="flag-photo-input">
@@ -9220,6 +9346,7 @@ function openAddFlag(propId) {
     </div>
   </div>`;
   document.body.appendChild(sheet);
+  wireFlagPhotoSettings();
 
   // Crew flags are attributed to the signed-in employee. Same flag shape
   // managers already review; the name is not a free-typed field on a crew phone.
@@ -9345,6 +9472,7 @@ function saveFlag() {
     by: document.getElementById('flag-by').value || 'Team',
     date: new Date().toLocaleDateString('en-US'), resolved: false
   };
+  applyFlagPhotoSettings(newFlag);
 
   if (!hasPhoto) {
     // No photo - just save and go
@@ -9526,6 +9654,7 @@ function openEditFlag(flagId) {
     '</select>' +
     '<div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:1px;margin-bottom:6px;">DESCRIPTION</div>' +
     '<textarea id="ef-note" class="inp" rows="3" style="margin-bottom:12px;">' + (f.note||'') + '</textarea>' +
+    flagPhotoSettingsHtml(f) +
     '<div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:1px;margin-bottom:8px;">PHOTO</div>' +
     (getFlagPhoto(f) ? '<img src="'+getFlagPhoto(f)+'" referrerpolicy="no-referrer" style="width:100%;border-radius:10px;object-fit:contain;max-height:300px;margin-bottom:8px;cursor:zoom-in;" onclick="openPhoto(\''+getFlagPhoto(f)+'\',\'Flag Photo\')" />' : '') +
     '<label style="display:flex;align-items:center;gap:8px;background:var(--bg3);border:1px solid var(--border2);border-radius:10px;padding:10px 14px;cursor:pointer;margin-bottom:12px;">' +
@@ -9536,6 +9665,7 @@ function openEditFlag(flagId) {
     '<img id="ef-photo-preview" style="display:none;width:100%;border-radius:10px;max-height:180px;object-fit:cover;margin-bottom:12px;"/>' +
     '<button class="btn btn-green" data-flagid="' + flagId + '" onclick="saveEditFlag(this.dataset.flagid)" style="margin-bottom:8px;">Save Changes</button>' +
     '<button class="btn btn-red" data-flagid="' + flagId + '" onclick="deleteFlag(this.dataset.flagid);editFlagClose()" style="font-size:13px;">🗑 Delete Flag</button>';
+  wireFlagPhotoSettings();
 }
 
 function editFlagPhotoPreview(input) {
@@ -9558,6 +9688,7 @@ function saveEditFlag(flagId) {
   f.service  = document.getElementById('ef-service')?.value || f.service;
   f.priority = document.getElementById('ef-priority')?.value || f.priority;
   f.note     = document.getElementById('ef-note')?.value || f.note;
+  applyFlagPhotoSettings(f);
   // Save new photo if captured
   var prev = document.getElementById('ef-photo-preview');
   if (prev && prev.src && prev.src.startsWith('data:')) {
@@ -13678,6 +13809,11 @@ function gsSave(table, record, _attempt) {
   if (toSave.completedPhoto && toSave.completedPhoto.startsWith('data:')) toSave.completedPhoto = '';
   if (toSave.photo          && toSave.photo.startsWith('data:'))          toSave.photo          = '';
   if (toSave.resolvePhoto   && toSave.resolvePhoto.startsWith('data:'))   toSave.resolvePhoto   = '';
+  if (Array.isArray(toSave.resolvePhotos)) {
+    toSave.resolvePhotos = toSave.resolvePhotos.map(function(p) {
+      return (p && String(p).startsWith('data:')) ? '' : p;
+    });
+  }
 
   // Sanitize undefined values — Firestore rejects them
   var safe = JSON.parse(JSON.stringify(toSave, function(k,v) { return v === undefined ? null : v; }));
@@ -13811,7 +13947,16 @@ function queuePendingPhoto(entry) {
 function _ppApply(e, url) {
   if (e.kind === 'flag') {
     var f = (state.flags || []).find(function(x){ return x.id === e.recordId; });
-    if (f) { f[e.field] = url; saveAndSync('flags', f); }
+    if (f) {
+      if (e.field === 'resolvePhotos' && e.index != null) {
+        if (!Array.isArray(f.resolvePhotos)) f.resolvePhotos = [];
+        f.resolvePhotos[e.index] = url;
+        if (Number(e.index) === 0) f.resolvePhoto = url;
+      } else {
+        f[e.field] = url;
+      }
+      saveAndSync('flags', f);
+    }
   } else if (e.kind === 'stop') {
     var r = (state.routes || []).find(function(x){ return x.id === e.recordId; });
     var touched = false;
@@ -23479,6 +23624,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'health' && typeof startHealthFixture === 'function') startHealthFixture();
   else if (window._dlFixtureName === 'finance') startFinanceFixture();
   else if (window._dlFixtureName === 'sales') startSalesFixture();
+  else if (window._dlFixtureName === 'flags') startFlagsFixture();
   else if (window._dlFixture) startLexingtonFixture();
 });
 // load live data from Google Sheets
@@ -23896,6 +24042,10 @@ function renderAttendance() {
 
   // ── Report view (manager only) ──────────────────────────────
   if (mode === 'report') {
+    if (window._attRptFrom == null && window.Payroll) {
+      var payPeriod = Payroll.periodContaining(todayStr());
+      if (payPeriod) { window._attRptFrom = payPeriod.start; window._attRptTo = payPeriod.end; }
+    }
     var rFrom = window._attRptFrom || '';
     var rTo   = window._attRptTo   || '';
     var recs  = state.attendance || [];
@@ -23971,6 +24121,8 @@ function renderAttendance() {
       + '</div>'
       + '</div>'
 
+      + payrollCardHtml(rFrom, rTo)
+
       + (peopleList.length && dates.length
         ? '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">'
           + '<table style="width:100%;border-collapse:collapse;font-size:12px;">'
@@ -23992,6 +24144,62 @@ function renderAttendance() {
 }
 
 // ── Helpers ──────────────────────────────────────────────────
+function payrollMoney(n) {
+  if (n == null || n === '') return '—';
+  return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function payrollCardHtml(from, to) {
+  if (!state || state.role !== 'manager' || !window.Payroll || !from || !to) return '';
+  var att = (state.attendance || []).map(function(r) {
+    return { crewId: r.crewId, name: r.name, date: normalizeAttDate(r.date), status: r.status };
+  });
+  var rates = {};
+  var anyRate = false;
+  (state.crew || []).forEach(function(c) {
+    if (!c || !c.id) return;
+    var rate = _crewDailyRate(c.id);
+    if (rate != null) { rates[c.id] = rate; anyRate = true; }
+  });
+  var out = Payroll.periodRows({ start: from, end: to }, state.crew || [], att, state.routes || [], rates);
+  var rows = out.rows.map(function(r) {
+    return '<tr style="border-bottom:1px solid var(--border);">'
+      + '<td style="padding:8px 6px;font-weight:700;">' + escFlagText(r.name) + '</td>'
+      + '<td style="text-align:center;">' + r.days + '</td>'
+      + '<td style="text-align:center;color:var(--red);">' + r.absent + '</td>'
+      + '<td style="text-align:right;padding:6px;">'
+      +   '<input type="number" min="0" step="0.01" data-crewid="' + escFlagText(r.crewId) + '" value="' + (r.rate == null ? '' : r.rate) + '" onchange="attSaveRate(this)"'
+      +   ' style="width:88px;background:var(--bg2);border:1px solid var(--border2);border-radius:8px;padding:6px;color:var(--text);font-size:13px;"/>'
+      + '</td>'
+      + '<td style="text-align:right;font-weight:800;">' + payrollMoney(r.gross) + '</td>'
+      + '</tr>';
+  }).join('');
+  var note = anyRate
+    ? (out.missingRates ? (out.missingRates + ' people worked and have no day rate, so this total is incomplete. Cash keeps the payroll bill until every worked day has a rate.') : 'Day rates are saved in manager-only crew records. Crew cannot read them.')
+    : 'No day rates are on file yet. Enter them here. They save to manager-only crew records, and crew cannot read them. Until then, cash still uses the payroll bill.';
+  var cashNote = '';
+  var proj = Payroll.projectionPeriod(todayStr());
+  if (proj) cashNote = 'Cash projection uses the last finished period (' + proj.start + ' to ' + proj.end + ') in full on each payday. An open period is not used as the paycheck until it ends.';
+  return '<div id="payroll-pay-card" class="card" style="margin-bottom:14px;">'
+    + '<div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:1px;margin-bottom:8px;">PAY FOR ' + escFlagText(from) + ' TO ' + escFlagText(to) + '</div>'
+    + '<table style="width:100%;border-collapse:collapse;font-size:13px;">'
+    + '<thead><tr>'
+    + '<th style="text-align:left;padding:6px;color:var(--text3);">Name</th>'
+    + '<th style="text-align:center;color:var(--text3);">Days</th>'
+    + '<th style="text-align:center;color:var(--text3);">Absent</th>'
+    + '<th style="text-align:right;color:var(--text3);">Day rate</th>'
+    + '<th style="text-align:right;color:var(--text3);">Gross</th>'
+    + '</tr></thead><tbody>' + rows + '</tbody></table>'
+    + '<div style="display:flex;justify-content:space-between;margin-top:10px;font-size:16px;font-weight:800;">'
+    + '<span>Period total</span><span id="payroll-period-total">' + payrollMoney(out.complete ? out.total : null) + '</span></div>'
+    + '<div style="font-size:12px;color:var(--text3);margin-top:8px;line-height:1.45;">' + escFlagText(note) + '</div>'
+    + (cashNote ? '<div style="font-size:12px;color:var(--text3);margin-top:6px;line-height:1.45;">' + escFlagText(cashNote) + '</div>' : '')
+    + '</div>';
+}
+function attSaveRate(el) {
+  if (!el || state.role !== 'manager') return;
+  _saveCrewDailyRate(el.dataset.crewid, el.value);
+  renderAttendance();
+}
 function attSetMode(m){window._attMode=m;renderAttendance();}
 function attApplyReport(){window._attRptFrom=(document.getElementById("rpt-from")||{}).value||"";window._attRptTo=(document.getElementById("rpt-to")||{}).value||"";renderAttendance();}
 function attClearReport(){window._attRptFrom="";window._attRptTo="";renderAttendance();}

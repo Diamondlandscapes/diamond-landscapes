@@ -135,6 +135,7 @@ try {
   expect('negative value denied', await put('manager', 'salesDeals', 'deal_test', Object.assign({}, deal, { monthlyValue: -5 })), 403);
   const act = { id: 'act_1', dealId: 'deal_test', dealName: 'TEST HOA', type: 'proposal', owner: 'dustin', date: '2026-12-14', note: 'x', amount: 9500, createdAt: now, updatedAt: now, updatedBy: 'manager' };
   expect('manager logs activity', await put('manager', 'salesActivities', 'act_1', act), 200);
+  expect('reply activity accepted', await put('manager', 'salesActivities', 'act_1', Object.assign({}, act, { type: 'reply', note: 'They replied, interested' })), 200);
   expect('bad activity type denied', await put('manager', 'salesActivities', 'act_1', Object.assign({}, act, { type: 'text' })), 403);
   expect('bad activity date denied', await put('manager', 'salesActivities', 'act_1', Object.assign({}, act, { date: 'Dec 14' })), 403);
   expect('crew cannot read activities', await get('crew', 'salesActivities'), 403);

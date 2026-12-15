@@ -93,7 +93,14 @@
     return !!(bill && (bill.category === 'Payroll' || /payroll|paycheck/i.test(bill.name || '')));
   }
 
-  function paycheckOf(templates) {
+  function paycheckOf(templates, override) {
+    if (override != null && override !== '' && isFinite(Number(override)) && Number(override) > 0) {
+      var computed = cents(override);
+      return {
+        amount: computed,
+        basis: 'Paycheck is the computed payroll for the last finished pay period (' + B.money(computed) + '), taken in full on each payday.'
+      };
+    }
     var monthly = 0;
     var stated = 0;
     var any = false;
@@ -186,6 +193,29 @@
     return hits;
   }
 
+  // Unpaid non-payroll bills from earlier months that already have a payment
+  // record (the month was being tracked). One combined line, dated today,
+  // so month-end cash includes them. Current-month bills stay on their own dates.
+  function priorOverdue(templates, payments, today) {
+    var current = B.monthKeyFromDate(today);
+    var months = {};
+    (payments || []).forEach(function (p) {
+      var ym = p && String(p.month || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym) && ym < current) months[ym] = true;
+    });
+    var amount = 0;
+    var count = 0;
+    Object.keys(months).sort().forEach(function (ym) {
+      B.instancesForMonth(templates, payments, ym, today, []).forEach(function (inst) {
+        if (!inst || inst.paid || !(inst.remaining > 0) || isPayroll(inst)) return;
+        if (!(inst.dueDate < today)) return;
+        amount = cents(amount + inst.remaining);
+        count++;
+      });
+    });
+    return { amount: amount, count: count, label: 'Overdue bills from prior months' };
+  }
+
   function receivableInflows(invoices, today, end, countAr, weight) {
     if (!countAr) return [];
     var hits = [];
@@ -212,9 +242,10 @@
     var today = input.today || B.todayISO(new Date());
     var end = horizonEnd(today, input.horizon || '60');
     var banks = cashNow(input.balances, today);
-    var pay = paycheckOf(input.bills);
+    var pay = paycheckOf(input.bills, input.payrollAmount);
+    var overdue = priorOverdue(input.bills, input.payments, today);
     if (banks.total == null) {
-      return { ok: false, reason: 'Both bank balances are required before the line can start.', days: [], end: end, paycheck: pay, lowest: null, negative: [] };
+      return { ok: false, reason: 'Both bank balances are required before the line can start.', days: [], end: end, paycheck: pay, overduePrior: overdue, lowest: null, negative: [] };
     }
     var outs = billOutflows(input.bills, input.payments, input.transactions, today, end);
     var ins = receivableInflows(input.invoices, today, end, input.countAr !== false, !!input.weightAr);
@@ -233,6 +264,11 @@
       row.out = cents(row.out + hit.amount);
       row.items.push(hit);
     });
+    if (overdue.amount > 0) {
+      var dueRow = day(today);
+      dueRow.out = cents(dueRow.out + overdue.amount);
+      dueRow.items.push({ date: today, amount: overdue.amount, label: overdue.label, kind: 'overdue-prior', count: overdue.count });
+    }
     var cursor = today;
     while (cursor <= end) {
       if (isPayday(cursor) && pay.amount != null) {
@@ -256,7 +292,7 @@
       if (cash < 0) negative.push({ date: cursor, cash: cash });
       cursor = B.addDays(cursor, 1);
     }
-    return { ok: true, days: days, end: end, paycheck: pay, lowest: lowest, negative: negative, start: banks.total };
+    return { ok: true, days: days, end: end, paycheck: pay, overduePrior: overdue, lowest: lowest, negative: negative, start: banks.total };
   }
 
   function dateInMonth(value, ym) {

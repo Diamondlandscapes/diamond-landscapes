@@ -185,7 +185,7 @@ service cloud.firestore {
       allow get, list: if isManager() || isBot() || isCrewAnon();
       allow create: if isManager() || isCrewAnon();
       allow update: if isManager() || (isCrewAnon() && changedOnly(
-        ['resolved','resolveNote','resolveDate','resolvedBy','resolvePhoto','photo']));
+        ['resolved','resolveNote','resolveDate','resolvedBy','resolvePhoto','resolvePhotos','photo']));
       allow delete: if isManager();
     }
 

@@ -114,6 +114,14 @@ t('year progress', () => {
   assert.equal(y.revenueBooked, 71000 * 12 + 27000);
   assert.equal(y.newMrrPlanToDate, 10000 + 12000 + 14000 + 12000);
 });
+t('a reply scores the same as an email', () => {
+  assert.equal(M.POINTS.reply, M.POINTS.email);
+  assert.equal(M.activityLabel('reply'), 'Reply');
+  const lb = M.leaderboard([], [{ type: 'reply', owner: 'ae', date: '2026-12-14' }], '2026-12-14', '2026-12-20');
+  const a = lb.find(x => x.owner === 'ae');
+  assert.equal(a.activities.reply, 1);
+  assert.equal(a.points, 1);
+});
 t('leaderboard', () => {
   const lb = M.leaderboard(deals, acts, '2026-12-14', '2026-12-20');
   const d = lb.find(x => x.owner === 'dustin'), a = lb.find(x => x.owner === 'ae');

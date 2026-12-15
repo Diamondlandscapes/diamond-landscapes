@@ -22,6 +22,7 @@
 
   var ACTIVITY_TYPES = [
     { id: 'email',       label: 'Email',        icon: 'ti-mail' },
+    { id: 'reply',       label: 'Reply',        icon: 'ti-message' },
     { id: 'call',        label: 'Call',         icon: 'ti-phone' },
     { id: 'dropoff',     label: 'Drop-off',     icon: 'ti-package' },
     { id: 'walkthrough', label: 'Walk-through', icon: 'ti-walk' },
@@ -343,7 +344,7 @@
   }
 
   function countActivities(activities, from, to, owner) {
-    var c = { email: 0, call: 0, dropoff: 0, walkthrough: 0, proposal: 0, total: 0 };
+    var c = { email: 0, reply: 0, call: 0, dropoff: 0, walkthrough: 0, proposal: 0, total: 0 };
     (activities || []).forEach(function (a) {
       if (!a || !a.date) return;
       var day = a.date.slice(0, 10);
@@ -411,7 +412,7 @@
   // Leaderboard for a window: each owner's activity counts, signed
   // results and open weighted pipeline. Score is activity points plus
   // signed value per $1k (shown with its formula in the UI).
-  var POINTS = { email: 1, call: 1, dropoff: 2, walkthrough: 5, proposal: 8 };
+  var POINTS = { email: 1, reply: 1, call: 1, dropoff: 2, walkthrough: 5, proposal: 8 };
   function leaderboard(deals, activities, from, to, weights) {
     return OWNERS.map(function (o) {
       var c = countActivities(activities, from, to, o.id);

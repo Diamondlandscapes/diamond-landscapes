@@ -95,6 +95,29 @@
       + '<div class="fin-bar"><div style="width:' + pct + '%;"></div></div></div>';
   }
 
+  function payrollAmountFor(today) {
+    try {
+      if (typeof state === 'undefined' || state.role !== 'manager' || !window.Payroll || typeof _crewDailyRate !== 'function') return null;
+      var period = window.Payroll.projectionPeriod(today);
+      if (!period) return null;
+      var rates = {};
+      var any = false;
+      (state.crew || []).forEach(function (c) {
+        if (!c || !c.id) return;
+        var rate = _crewDailyRate(c.id);
+        if (rate != null) { rates[c.id] = rate; any = true; }
+      });
+      if (!any) return null;
+      var att = (state.attendance || []).map(function (r) {
+        var day = typeof normalizeAttDate === 'function' ? normalizeAttDate(r.date) : String(r && r.date || '').slice(0, 10);
+        return { crewId: r.crewId, date: day, status: r.status };
+      });
+      var out = window.Payroll.periodRows(period, state.crew || [], att, state.routes || [], rates);
+      if (!out.complete || !(out.total > 0)) return null;
+      return out.total;
+    } catch (ePay) { return null; }
+  }
+
   function readPack() {
     var api = F();
     var bills = B();
@@ -124,7 +147,8 @@
       countAr: ui.countAr,
       weightAr: ui.weightAr,
       horizon: ui.horizon,
-      manualGoal: manual
+      manualGoal: manual,
+      payrollAmount: payrollAmountFor(today)
     });
   }
 
@@ -221,6 +245,10 @@
         html += '<div class="fin-note">Cash stays at or above zero through ' + esc(bills.prettyDate(line.end)) + '.</div>';
       }
       html += '<div class="fin-note">' + esc(line.paycheck.basis) + ' Running expense budgets stay off this line. They do not have a due date.</div>';
+      if (line.overduePrior && line.overduePrior.amount > 0) {
+        html += '<div class="fin-row"><div><b>Overdue bills from prior months</b><div class="fin-note">' + line.overduePrior.count + ' unpaid bill' + (line.overduePrior.count === 1 ? '' : 's') + ' from earlier months.</div></div>';
+        html += '<div>out ' + esc(money(line.overduePrior.amount)) + '</div></div>';
+      }
       var moves = [];
       line.days.forEach(function (d) { if (d.in || d.out) moves.push(d); });
       moves.slice(0, 8).forEach(function (d) {
