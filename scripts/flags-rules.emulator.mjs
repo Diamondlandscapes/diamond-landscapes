@@ -102,6 +102,15 @@ try {
   expect('anonymous crew cannot list day rates', await get('crew', 'crewPrivate'), 403);
   expect('password crew login cannot read a day rate', await get('crewLogin', 'crewPrivate', 'yulieth'), 403);
   expect('password crew login cannot write a day rate', await put('crewLogin', 'crewPrivate', 'yulieth', { id: 'yulieth', dailyRate: 1 }), 403);
+
+  const notes = { id: 'prop_notes', monthlyRate: 180, managerNotes: 'Owner only\nDog in back' };
+  expect('manager saves private property notes', await put('manager', 'propertyPrivate', 'prop_notes', notes), 200);
+  expect('manager reads private property notes', await get('manager', 'propertyPrivate', 'prop_notes'), 200);
+  expect('anonymous crew cannot read private property notes', await get('crew', 'propertyPrivate', 'prop_notes'), 403);
+  expect('anonymous crew cannot list private property notes', await get('crew', 'propertyPrivate'), 403);
+  expect('password crew login cannot read private property notes', await get('crewLogin', 'propertyPrivate', 'prop_notes'), 403);
+  expect('password crew login cannot write private property notes', await put('crewLogin', 'propertyPrivate', 'prop_notes', notes), 403);
+  expect('a note longer than 8000 characters is denied', await put('manager', 'propertyPrivate', 'prop_notes', Object.assign({}, notes, { managerNotes: 'x'.repeat(8001) })), 403);
 } catch (e) {
   console.error(e);
   failN++;

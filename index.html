@@ -1960,7 +1960,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-15-v99'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2026-12-15-v100'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -1972,7 +1972,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -5938,6 +5938,48 @@ function startFlagsFixture() {
   }, 300);
 }
 
+// Local-only manager notes. The private text lives in _propPrivateById.
+// Crew sessions still get that map filled, so a leak would show up in the test.
+function startNotesFixture() {
+  if (window._dlFixtureName !== 'notes') return;
+  var asCrew = true;
+  try { asCrew = new URLSearchParams(location.search).get('as') !== 'manager'; } catch (e) {}
+  var day = new Date().toISOString().slice(0, 10);
+  state.crew = [{ id: 'yulieth', name: 'Yulieth', role: 'Crew' }];
+  state.loggedInCrewId = 'yulieth';
+  state.properties = [{
+    id: 'prop_notes', name: 'TEST Notes Property', address: '1 Test St',
+    phone: '555-0100', frequency: 'Weekly', notes: 'Gate code 1234',
+    services: ['Mow & Edge'], checklist: [], managerNotes: 'PRIVATENOTE-DOG-IN-BACK'
+  }];
+  state.routes = [{
+    id: 'route_notes', name: 'Test route', date: day, crewId: 'yulieth',
+    stops: [{ propId: 'prop_notes', completed: false }]
+  }];
+  state.flags = [];
+  try { dismissLoginScreen(asCrew ? 'field' : 'manager'); } catch (e2) { console.warn(e2); }
+  if (!asCrew) applyRole('manager');
+  // After role apply: crew role clears this map. Put it back so the test
+  // can see whether any crew screen renders a note that is in memory.
+  _propPrivateById = {
+    prop_notes: { id: 'prop_notes', monthlyRate: 180, managerNotes: 'Owner only\nPRIVATENOTE-DOG-IN-BACK' }
+  };
+  setTimeout(function() {
+    _propPrivateById = {
+      prop_notes: { id: 'prop_notes', monthlyRate: 180, managerNotes: 'Owner only\nPRIVATENOTE-DOG-IN-BACK' }
+    };
+    if (asCrew) {
+      switchTab('field');
+      loadFieldView();
+      openCrewPropSnapshot('prop_notes', 'route_notes');
+    } else {
+      switchTab('properties');
+      openPropDetail('prop_notes');
+    }
+    window._notesFixtureReady = true;
+  }, 300);
+}
+
 function startBillsFixture() {
   if (window._dlFixtureName !== 'bills') return;
   var B = _billsApi();
@@ -8889,6 +8931,8 @@ function openPropDetail(id) {
 
     </div>
 
+    ${managerNotesCard(p)}
+
     ${state.role === 'manager' ? getPropProfitabilityCard(p) : ''}
 
 
@@ -9180,6 +9224,66 @@ function savePropServices(id) {
 }
 
 
+function _managerNotesText(propId) {
+  if (!propId || state.role !== 'manager') return '';
+  var priv = _propPrivateById[propId];
+  return priv && priv.managerNotes ? String(priv.managerNotes) : '';
+}
+function managerNotesCard(p) {
+  if (!p || state.role !== 'manager') return '';
+  var text = _managerNotesText(p.id);
+  var shown = text
+    ? '<div id="mgr-notes-text" style="white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.45;color:var(--text);">' + escHtml(text) + '</div>'
+    : '<div id="mgr-notes-text" style="font-size:14px;color:var(--text4);">No private notes yet.</div>';
+  return '<div class="card" id="mgr-notes-card" style="margin-bottom:12px;">'
+    + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">'
+    + '<div class="sec-title" style="margin-bottom:0;">Manager Notes (private)</div>'
+    + '<button type="button" id="mgr-notes-edit" onclick="toggleManagerNotesEdit()" style="min-height:44px;padding:10px 14px;background:rgba(96,165,250,.15);color:var(--blue);border:1px solid rgba(96,165,250,.3);border-radius:8px;font-weight:700;">Edit</button>'
+    + '</div>'
+    + '<div id="mgr-notes-view">' + shown + '</div>'
+    + '<div id="mgr-notes-edit-box" style="display:none;">'
+    + '<textarea id="mgr-notes-input" class="inp" rows="5" style="font-size:16px;line-height:1.4;width:100%;box-sizing:border-box;">' + escHtml(text) + '</textarea>'
+    + '<div style="display:flex;gap:8px;margin-top:10px;">'
+    + '<button type="button" class="btn btn-green" id="mgr-notes-save" style="flex:1;min-height:44px;" onclick="saveManagerNotes(\'' + p.id + '\')">Save</button>'
+    + '<button type="button" class="btn btn-outline" id="mgr-notes-cancel" style="min-height:44px;" onclick="toggleManagerNotesEdit()">Cancel</button>'
+    + '</div>'
+    + '<div style="font-size:12px;color:var(--text4);margin-top:8px;">Only managers can see this. It is not on the crew phone.</div>'
+    + '</div></div>';
+}
+function toggleManagerNotesEdit() {
+  if (state.role !== 'manager') return;
+  var box = document.getElementById('mgr-notes-edit-box');
+  var view = document.getElementById('mgr-notes-view');
+  if (!box || !view) return;
+  var open = box.style.display === 'none';
+  box.style.display = open ? 'block' : 'none';
+  view.style.display = open ? 'none' : 'block';
+}
+function saveManagerNotes(propId) {
+  if (state.role !== 'manager' || !propId) return;
+  var el = document.getElementById('mgr-notes-input');
+  var text = el ? String(el.value || '').slice(0, 8000) : '';
+  var prev = _propPrivateById[propId] || { id: propId };
+  var doc = Object.assign({}, prev, {
+    id: propId,
+    managerNotes: text,
+    updatedAt: new Date().toISOString(),
+    updatedBy: window._managerAuthEmail || ''
+  });
+  _propPrivateById[propId] = doc;
+  if (!window._dlFixture && _fbReady && _db) {
+    try {
+      gsSave('propertyPrivate', {
+        id: propId,
+        managerNotes: text,
+        updatedAt: doc.updatedAt,
+        updatedBy: doc.updatedBy
+      });
+    } catch (e) { console.warn('manager notes save failed', e); }
+  }
+  toast('Private notes saved');
+  openPropDetail(propId);
+}
 function getPropProfitabilityCard(prop) {
   var rate    = _rateFor(prop); // RATE SPLIT
   var visits  = getVisitsPerMonth(prop.frequency);
@@ -13796,7 +13900,7 @@ function gsSave(table, record, _attempt) {
   // Never store raw base64 in Firestore — photos go to Firebase Storage
   var toSave = Object.assign({}, record);
   if (table === 'properties') _stripRateFields(toSave); // RATE SPLIT: crew completion + every whole-record write-back must never (re)write monthlyRate to properties; manager rates go via _savePropertyRate()
-  if (table === 'properties') { delete toSave.budgetHoursPerVisit; delete toSave.budgetCrewSize; } // budget hours stay on propertyPrivate only
+  if (table === 'properties') { delete toSave.budgetHoursPerVisit; delete toSave.budgetCrewSize; delete toSave.managerNotes; } // private fields stay on propertyPrivate only
   if (table === 'properties') _publishPropertyDirectory(toSave); // name + address projection; no-op unless a manager is signed in
   if (table === 'receptionistCalls') delete toSave.id; // doc id is the CallSid; do not store a separate id field
   if (table === 'crew' || table === 'routes' || table === 'attendance') delete toSave.dailyRate; // PAY SPLIT: pay is crewPrivate-only
@@ -23625,6 +23729,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'finance') startFinanceFixture();
   else if (window._dlFixtureName === 'sales') startSalesFixture();
   else if (window._dlFixtureName === 'flags') startFlagsFixture();
+  else if (window._dlFixtureName === 'notes') startNotesFixture();
   else if (window._dlFixture) startLexingtonFixture();
 });
 // load live data from Google Sheets

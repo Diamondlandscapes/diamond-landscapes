@@ -71,9 +71,15 @@ service cloud.firestore {
     // from properties/{id} to propertyPrivate/{same id}. Until migration +
     // app split ship, properties docs still contain monthlyRate and crewAnon
     // can still read it — v3 alone does NOT hide rates.
+    // managerNotes is a private string on the same doc as the rate.
+    // Crew has no read or write here. A note longer than 8000 characters is denied.
     match /propertyPrivate/{propId} {
       allow get, list: if isManager() || isBot();   // bot: totals if rundown ever needs them (today it does not use rates)
-      allow create, update, delete: if isManager();
+      allow create, update: if isManager()
+        && (!('managerNotes' in request.resource.data)
+            || (request.resource.data.managerNotes is string
+                && request.resource.data.managerNotes.size() <= 8000));
+      allow delete: if isManager();
     }
 
     // ── NEW: crew pay rates (owner: crew must NOT see pay rates) ─────────
