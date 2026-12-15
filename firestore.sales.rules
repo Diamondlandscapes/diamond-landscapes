@@ -29,11 +29,12 @@
              'contacts', 'currentLandscaper', 'type', 'monthlyValue', 'installValue', 'owner', 'stage',
              'nextFollowUp', 'source', 'rank', 'contractRenewal', 'notes', 'lostReason', 'lostFromStage',
              'currentCustomer', 'stageChangedAt', 'lastActivityAt', 'wonAt', 'lostAt', 'createdAt',
-             'updatedAt', 'updatedBy'])
+             'updatedAt', 'updatedBy', 'creditedTo'])
         && d.id == dealId
         && salesStr(d.name, 160) && d.name.size() >= 2
         && d.stage in ['lead', 'contacted', 'walkthrough', 'proposal', 'negotiating', 'won', 'lost']
         && d.owner in ['dustin', 'ae']
+        && (!('creditedTo' in d) || d.creditedTo in ['dustin', 'ae'])
         && d.type in ['maintenance', 'install']
         && salesOptNum(d, 'monthlyValue', 1000000)
         && salesOptNum(d, 'installValue', 10000000)

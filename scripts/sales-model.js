@@ -105,6 +105,12 @@
     var d = parseDay(iso); var dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow); return isoDay(d);
   }
 
+  function ownerOf(id) { return id === 'ae' ? 'ae' : 'dustin'; }
+  function creditOf(deal) {
+    if (!deal) return 'dustin';
+    if (deal.creditedTo === 'ae' || deal.creditedTo === 'dustin') return deal.creditedTo;
+    return ownerOf(deal.owner);
+  }
   function stageIndex(id) { for (var i = 0; i < STAGES.length; i++) if (STAGES[i].id === id) return i; return -1; }
   function stageLabel(id) { var i = stageIndex(id); return i < 0 ? id : STAGES[i].label; }
   function ownerLabel(id) { for (var i = 0; i < OWNERS.length; i++) if (OWNERS[i].id === id) return OWNERS[i].label; return id || 'Unassigned'; }
@@ -157,7 +163,10 @@
       type: d.type === 'install' ? 'install' : 'maintenance',
       monthlyValue: d.monthlyValue == null || d.monthlyValue === '' ? null : num(d.monthlyValue),
       installValue: d.installValue == null || d.installValue === '' ? null : num(d.installValue),
-      owner: d.owner === 'ae' ? 'ae' : 'dustin',
+      owner: ownerOf(d.owner),
+      // Credit stays with whoever started the deal. An empty value is filled
+      // once, from the owner at create. A later owner change does not move it.
+      creditedTo: d.creditedTo === 'ae' || d.creditedTo === 'dustin' ? d.creditedTo : ownerOf(d.owner),
       stage: stageIndex(d.stage) >= 0 ? d.stage : 'lead',
       nextFollowUp: d.nextFollowUp || '',
       source: d.source || '',
@@ -203,6 +212,10 @@
   function filterByOwner(list, owner) {
     if (!owner || owner === 'all') return list || [];
     return (list || []).filter(function (x) { return x.owner === owner; });
+  }
+  function filterByCredit(list, owner) {
+    if (!owner || owner === 'all') return list || [];
+    return (list || []).filter(function (x) { return creditOf(x) === owner; });
   }
 
   // Follow-up queue: open deals whose next follow-up is due within
@@ -348,7 +361,7 @@
     (deals || []).forEach(function (d) {
       if (d.stage !== 'won' || !d.wonAt || d.currentCustomer) return;
       if (d.wonAt < from || d.wonAt > to) return;
-      if (owner && owner !== 'all' && d.owner !== owner) return;
+      if (owner && owner !== 'all' && creditOf(d) !== owner) return;
       if (d.type === 'install') r.install += num(d.installValue);
       else { r.newMrr += num(d.monthlyValue); r.contracts++; }
       r.deals.push(d);
@@ -403,7 +416,7 @@
     return OWNERS.map(function (o) {
       var c = countActivities(activities, from, to, o.id);
       var s = signedBetween(deals, from, to, o.id);
-      var p = weightedPipeline(filterByOwner(deals, o.id), weights);
+      var p = weightedPipeline(filterByCredit(deals, o.id), weights);
       var pts = 0;
       Object.keys(POINTS).forEach(function (k) { pts += c[k] * POINTS[k]; });
       return { owner: o.id, label: o.label, activities: c, signed: s, pipeline: p, points: pts };
@@ -466,6 +479,7 @@
     DEAL_TYPES: DEAL_TYPES, DEFAULT_SETTINGS: DEFAULT_SETTINGS, POINTS: POINTS,
     default2027Goals: default2027Goals, normalizeDeal: normalizeDeal, moveStage: moveStage,
     stageIndex: stageIndex, stageLabel: stageLabel, ownerLabel: ownerLabel, activityLabel: activityLabel,
+    creditOf: creditOf, filterByCredit: filterByCredit,
     isOpen: isOpen, hasPositiveValue: hasPositiveValue, isProspect: isProspect,
     inPipeline: inPipeline, inDealsList: inDealsList,
     dealValue: dealValue, newId: newId, lastActivityMap: lastActivityMap,

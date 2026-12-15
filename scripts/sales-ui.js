@@ -40,6 +40,11 @@
   function actsFor() { return M().filterByOwner(S.activities, S.owner); }
   function dealById(id) { for (var i = 0; i < S.deals.length; i++) if (S.deals[i].id === id) return S.deals[i]; return null; }
   function ownerBadge(o) { return '<span class="sl-badge ' + (o === 'ae' ? 'purple' : 'blue') + '">' + esc(M().ownerLabel(o)) + '</span>'; }
+  function creditBadge(d) {
+    var who = M().creditOf(d);
+    var label = who === 'ae' ? 'AE' : 'Dustin';
+    return '<span class="sl-badge sl-credit ' + (who === 'ae' ? 'purple' : 'blue') + '">Credit: ' + label + '</span>';
+  }
   function valueText(d) {
     if (d.type === 'install') return d.installValue != null ? money(d.installValue, true) + ' install' : 'Install, no value yet';
     return d.monthlyValue != null ? money(d.monthlyValue, true) + '/mo' : 'No value yet';
@@ -318,7 +323,7 @@
     });
     function card(d) {
       return '<div class="sl-dcard" draggable="' + (wide ? 'true' : 'false') + '" data-act="open" data-id="' + esc(d.id) + '"><div class="sl-name">' + esc(d.name) + '</div>' +
-        '<div class="sl-meta"><span class="sl-val' + (hasValue(d) ? '' : ' none') + '">' + esc(valueText(d)) + '</span>' + ownerBadge(d.owner) + followText(d) + '</div>' +
+        '<div class="sl-meta"><span class="sl-val' + (hasValue(d) ? '' : ' none') + '">' + esc(valueText(d)) + '</span>' + ownerBadge(d.owner) + creditBadge(d) + followText(d) + '</div>' +
         (d.currentLandscaper ? '<div class="sl-muted" style="margin-top:4px;">Now: ' + esc(d.currentLandscaper) + '</div>' : '') + '</div>';
     }
     if (wide) {
@@ -566,8 +571,10 @@
       }).join('') + '</div>';
     }
     h += '<div class="sl-grid two"><div class="sl-card"><h3><span>Deal</span>' + (d.currentCustomer ? '<span class="sl-badge green">Current customer</span>' : '') + '</h3>' +
+      '<div style="margin:-2px 0 10px;">' + creditBadge(d) + '</div>' +
       fld('name', 'Company / community', d.name) +
       '<div class="sl-form2">' + sel('type', 'Type', d.type, M().DEAL_TYPES) + sel('owner', 'Owner', d.owner, M().OWNERS) + '</div>' +
+      sel('creditedTo', 'Credited to', d.creditedTo || M().creditOf(d), M().OWNERS) +
       '<div class="sl-form2">' + (d.type === 'install' ? fld('installValue', 'Install value ($)', d.installValue == null ? '' : d.installValue, 'number') : fld('monthlyValue', 'Monthly value ($/mo)', d.monthlyValue == null ? '' : d.monthlyValue, 'number')) +
       fld('nextFollowUp', 'Next follow-up', d.nextFollowUp, 'date') + '</div>' +
       (isNew ? sel('stage', 'Stage', d.stage, M().STAGES) : '') +

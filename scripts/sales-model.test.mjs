@@ -39,7 +39,28 @@ t('pipeline, deals, and prospects filters', () => {
   assert.equal(M.inPipeline(deals[5]), false); // current customer
   assert.equal(M.isProspect(deals[5]), false);
 });
-t('normalize defaults', () => { const d = M.normalizeDeal({ name: 'x' }); assert.equal(d.stage, 'lead'); assert.equal(d.owner, 'dustin'); assert.equal(d.type, 'maintenance'); assert.equal(d.monthlyValue, null); });
+t('normalize defaults', () => { const d = M.normalizeDeal({ name: 'x' }); assert.equal(d.stage, 'lead'); assert.equal(d.owner, 'dustin'); assert.equal(d.creditedTo, 'dustin'); assert.equal(d.type, 'maintenance'); assert.equal(d.monthlyValue, null); });
+t('creditedTo is set from the owner once and an owner change leaves it', () => {
+  const created = M.normalizeDeal({ name: 'New HOA', owner: 'ae' });
+  assert.equal(created.creditedTo, 'ae');
+  const taken = M.normalizeDeal(Object.assign({}, created, { owner: 'dustin' }));
+  assert.equal(taken.owner, 'dustin');
+  assert.equal(taken.creditedTo, 'ae');
+  const blank = M.normalizeDeal({ name: 'Old HOA', owner: 'dustin', creditedTo: '' });
+  assert.equal(blank.creditedTo, 'dustin');
+});
+t('signed deals and open pipeline credit creditedTo, not the current owner', () => {
+  const won = M.normalizeDeal({ id: 'w', name: 'Won HOA', stage: 'won', owner: 'dustin', creditedTo: 'ae', monthlyValue: 1000, wonAt: '2026-12-14' });
+  const open = M.normalizeDeal({ id: 'o', name: 'Open HOA', stage: 'proposal', owner: 'dustin', creditedTo: 'ae', monthlyValue: 500 });
+  assert.equal(M.signedBetween([won], '2026-12-01', '2026-12-31', 'ae').newMrr, 1000);
+  assert.equal(M.signedBetween([won], '2026-12-01', '2026-12-31', 'dustin').newMrr, 0);
+  const lb = M.leaderboard([won, open], [], '2026-12-14', '2026-12-20');
+  const ae = lb.find(x => x.owner === 'ae'), du = lb.find(x => x.owner === 'dustin');
+  assert.equal(ae.signed.newMrr, 1000);
+  assert.equal(du.signed.newMrr, 0);
+  assert.equal(ae.pipeline.mrrOpen, 500);
+  assert.equal(du.pipeline.mrrOpen, 0);
+});
 t('moveStage won/lost stamps', () => {
   const w = M.moveStage(deals[1], 'won', today); assert.equal(w.wonAt, today); assert.equal(w.nextFollowUp, '');
   const l = M.moveStage(deals[1], 'lost', today); assert.equal(l.lostFromStage, 'proposal'); assert.equal(l.lostAt, today);

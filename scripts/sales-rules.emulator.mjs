@@ -126,6 +126,11 @@ try {
   expect('extra key denied', await put('manager', 'salesDeals', 'deal_test', Object.assign({}, deal, { rate: 1 })), 403);
   expect('bad stage denied', await put('manager', 'salesDeals', 'deal_test', Object.assign({}, deal, { stage: 'maybe' })), 403);
   expect('bad owner denied', await put('manager', 'salesDeals', 'deal_test', Object.assign({}, deal, { owner: 'bob' })), 403);
+  expect('creditedTo ae accepted', await put('manager', 'salesDeals', 'deal_test', Object.assign({}, deal, { creditedTo: 'ae' })), 200);
+  expect('creditedTo bob denied', await put('manager', 'salesDeals', 'deal_test', Object.assign({}, deal, { creditedTo: 'bob' })), 403);
+  const noCredit = Object.assign({}, deal);
+  delete noCredit.creditedTo;
+  expect('deal without creditedTo accepted', await put('manager', 'salesDeals', 'deal_test', noCredit), 200);
   expect('id mismatch denied', await put('manager', 'salesDeals', 'deal_other', deal), 403);
   expect('negative value denied', await put('manager', 'salesDeals', 'deal_test', Object.assign({}, deal, { monthlyValue: -5 })), 403);
   const act = { id: 'act_1', dealId: 'deal_test', dealName: 'TEST HOA', type: 'proposal', owner: 'dustin', date: '2026-12-14', note: 'x', amount: 9500, createdAt: now, updatedAt: now, updatedBy: 'manager' };
