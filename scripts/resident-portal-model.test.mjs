@@ -129,11 +129,17 @@ test('portal assets are versioned and the service worker does not keep a stale A
   assert.match(html, /tabler-icons\.min\.css\?v=20261210c/);
   assert.match(app, /addresses\.json\?v=20261210c/);
   assert.match(app, /resident-portal-model\.mjs\?v=20261210c/);
-  assert.match(sw, /diamond-shell-v101/);
+  var shellCache = sw.match(/CACHE_NAME\s*=\s*'diamond-shell-v(\d+)'/);
+  var appVersion = core.match(/APP_VERSION\s*=\s*'(\d{4}-\d{2}-\d{2})-v(\d+)'/);
+  assert.ok(shellCache, 'sw.js CACHE_NAME is diamond-shell-vN');
+  assert.ok(appVersion, 'app-core.js APP_VERSION is YYYY-MM-DD-vN');
+  var versionDate = new Date(appVersion[1] + 'T00:00:00Z');
+  assert.equal(Number.isNaN(versionDate.getTime()), false, 'APP_VERSION date is a real calendar day');
+  assert.equal(versionDate.toISOString().slice(0, 10), appVersion[1], 'APP_VERSION date is a real calendar day');
+  assert.equal(shellCache[1], appVersion[2], 'shell cache vN matches APP_VERSION');
   assert.match(sw, /\/aspen\//);
   assert.match(sw, /req\.mode === 'navigate'/);
   assert.match(main, /resident-portal-ui\.js\?v=20261210c/);
-  assert.match(core, /2026-12-18-v101/);
   assert.equal(main.includes('data-tab="aspenrequests"'), false);
 });
 
