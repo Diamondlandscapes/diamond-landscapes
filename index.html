@@ -1963,9 +1963,13 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 <script src="scripts/communities-ui.js?v=20261218a"></script>
 <script src="scripts/wetchecks-ui.js?v=20261218a"></script>
 <script src="scripts/treatments-ui.js?v=20261218a"></script>
+<script src="scripts/workorders-archive.js?v=20261218b"></script>
 <script src="scripts/workorders-ui.js?v=20261218a"></script>
 <script src="scripts/photos-ui.js?v=20261218a"></script>
 <script src="scripts/route-calendar-ui.js?v=20261218a"></script>
+<!-- attendance-ui.js and route-weeks.js must run before app-seed.js.
+     load().then calls switchTab, which reads renderAttendance, then renderDashboard reads stopsForToday.
+     IndexedDB can resolve while a later script is still downloading. -->
 <script src="scripts/attendance-ui.js?v=20261218a"></script>
 <script src="scripts/route-weeks.js?v=20261218a"></script>
 <script src="scripts/app-seed.js?v=20261218a"></script>

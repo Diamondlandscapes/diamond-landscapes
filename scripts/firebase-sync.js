@@ -586,6 +586,15 @@ function _listenCollection(name) {
         if (state.currentTab === 'projects' && typeof renderProjects === 'function') renderProjects();
       }
       if (name === 'workOrders') {
+        // Manager-only, once per session. Reads completion dates before they
+        // are rewritten into local display strings. Crew and locked sessions no-op.
+        try {
+          if (typeof autoArchiveCompletedWorkOrders === 'function') {
+            autoArchiveCompletedWorkOrders({
+              fromCache: !!(snapshot.metadata && snapshot.metadata.fromCache)
+            });
+          }
+        } catch (eArch) { console.warn('work order auto-archive failed', eArch); }
         state.workOrders.forEach(function(w) {
           if (!w.status) w.status = 'open';
           // Normalize ISO timestamp date fields to clean display strings
