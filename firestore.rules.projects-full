@@ -44,6 +44,15 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
     function isCrewAnon() { return isCrewAuth() && !isManager() && !isBot() && !isSync(); }
+    // Crew email login (name@crew.diamondlandscapes.app), added 2026-12-18.
+    // Not anonymous, and not the Aspen resident / onsite password accounts.
+    // NOT LIVE until the owner publishes this file. Do not deploy from a PR.
+    function isCrewLogin() {
+      return hasEmail()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email.matches('^[a-z]+@crew\\.diamondlandscapes\\.app$');
+    }
+    function isCrewMember() { return isCrewAnon() || isCrewLogin(); }
     function changedOnly(allowed) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowed);
     }
@@ -1644,6 +1653,30 @@ service cloud.firestore {
       allow delete: if isManager();
     }
     // ---- PROJECTS RULES END ----
+
+    // ── Crew PIN verifier (proposed 2026-12-18, NOT deployed) ────────────
+    // Doc id is crewId + '_' + sha256(crewId + ':' + pin + ':dl-crew-pin-v1').
+    // The app checks a PIN by reading that one doc. Crew may get a doc by
+    // id. They may not list the collection. Only a manager can set or clear.
+    match /crewPins/{pinId} {
+      allow get: if isManager() || isCrewMember();
+      allow list: if isManager();
+      allow create, update, delete: if isManager();
+    }
+
+    // ── Undated route week instances (proposed 2026-12-18, NOT deployed) ─
+    // One doc per route per ISO week. Crew completion of a repeating route
+    // that has no date is also written onto routes/{id}.stops (already
+    // allowed) so the office sees it before these rules are published.
+    // Publish this block so the due-stop list itself is shared, not only
+    // the completion flags on the template.
+    match /routeWeeks/{weekKey} {
+      allow get, list: if isManager() || isBot() || isCrewMember();
+      allow create: if isManager() || isCrewMember();
+      allow update: if isManager() || (isCrewMember() && changedOnly(['stops','generatedAt','updatedAt','weekMonday','routeId','weekKey']));
+      allow delete: if isManager();
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }
