@@ -4,9 +4,9 @@ Goal: make small changes without reading the whole app.
 
 ## Reading rules
 
-1. NEVER open all of `index.html`. It is about 24,600 lines (about 340,000 tokens).
+1. `index.html` is the page shell (markup, about 2,000 lines). The app logic is in `scripts/`, one classic script per feature. There is no build step.
 2. Find the feature in the table below. Open only the files in its row.
-3. If the work is in `index.html`, search first (`grep -n "functionName" index.html`), then read only about 100 lines around the match.
+3. Search first (`grep -n "functionName" scripts`), then read only about 100 lines around the match.
 4. Do not read these unless the task is about them: `firestore.rules.projects-full`, `data/`, `fitness/`, `portal/`, `aspen/`.
 5. If you think you need more than 3 files, stop and tell the owner which files and why.
 
@@ -30,18 +30,29 @@ Goal: make small changes without reading the whole app.
 | Finance | `docs/finance-import.md`, `scripts/finance-dashboard-model.js`, `scripts/finance-ui.js` |
 | Payroll | `scripts/payroll-model.js` |
 | Resident requests | `docs/aspen-resident-portal.md`, `scripts/resident-portal-model.mjs`, `scripts/resident-portal-ui.js` |
+| Due dates and recurrence | `scripts/schedule-model.js` |
+| Schedule screen | `scripts/schedule-ui.js` |
+| Week instances for undated routes | `scripts/route-weeks.js` |
+| Routes screen | `scripts/routes-ui.js` |
+| Crew week and field "today" | `scripts/schedule-ui.js` (`renderCrewWeek`), `scripts/field-ui.js` |
+| Crew sign-in | `scripts/session-ui.js` |
+| Saving to the database | `scripts/firebase-sync.js` (`function saveAndSync`, `function gsSave`) |
+| Properties | `scripts/properties-ui.js` |
+| Work orders | `scripts/workorders-ui.js` |
+| Attendance | `scripts/attendance-ui.js` |
+| Shared state, tabs, save/load | `scripts/app-core.js` |
 
-Parts that live inside `index.html` (search for the text, then read only that part):
+Parts that used to live in one `index.html` script (search the file named here):
 
 | Feature | Search for |
 |---|---|
-| Schedule and Auto-Generate | `function generateSchedule` |
-| Is a property due? | `function isPropertyDue` (two versions: also `isPropertyDueThisWeek`) |
-| "1st & 3rd Monday" patterns | `function nextServiceFromMonthlyPattern` |
-| Create a route | `function saveRoute` |
-| Which route shows on a date | `function routeMatchesDate` |
-| Weekly stops for a route | `function getOrCreateWeekInstance` |
-| Saving to the database | `function saveAndSync` |
+| Schedule and Auto-Generate | `function generateSchedule` in `scripts/schedule-ui.js` |
+| Is a property due? | `function isPropertyDue` in `scripts/schedule-model.js` (also `isPropertyDueThisWeek`, same helper) |
+| "1st & 3rd Monday" patterns | `function nextServiceFromMonthlyPattern` in `scripts/schedule-model.js` |
+| Create a route | `function saveRoute` in `scripts/routes-ui.js` |
+| Which route shows on a date | `function routeMatchesDate` in `scripts/app-core.js` |
+| Weekly stops for a route | `function getOrCreateWeekInstance` in `scripts/route-weeks.js` |
+| Saving to the database | `function saveAndSync` in `scripts/firebase-sync.js` |
 
 ## CRM rules
 
@@ -50,8 +61,8 @@ Parts that live inside `index.html` (search for the text, then read only that pa
 
 ## Before you finish
 
-- Run only the test for what you changed. CRM: `node scripts/sales-model.test.mjs`
-- Put new features in their own file under `scripts/`, not in `index.html`.
+- Run only the test for what you changed. Schedule/due dates: `node scripts/schedule-model.test.mjs`. CRM: `node scripts/sales-model.test.mjs`
+- Put new features in their own file under `scripts/`, not in `index.html`. Load it with a `<script src>` in `index.html` (classic script, no build).
 - Do not push to `main`, deploy, publish database rules, or change live data unless the owner says yes to that exact step. GitHub Pages serves `main`, so a push there goes live.
 - This repo is public. Never commit passwords, PINs, keys, or customer details.
 - Report in 5 lines or less: what changed, which files, test result.
