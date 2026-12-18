@@ -124,15 +124,16 @@ test('portal assets are versioned and the service worker does not keep a stale A
   var app = fs.readFileSync(path.join(root, 'aspen/app.js'), 'utf8');
   var sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
   var main = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  var core = fs.readFileSync(path.join(root, 'scripts', 'app-core.js'), 'utf8');
   assert.match(html, /app\.js\?v=20261210c/);
   assert.match(html, /tabler-icons\.min\.css\?v=20261210c/);
   assert.match(app, /addresses\.json\?v=20261210c/);
   assert.match(app, /resident-portal-model\.mjs\?v=20261210c/);
-  assert.match(sw, /diamond-static-v5/);
+  assert.match(sw, /diamond-shell-v101/);
   assert.match(sw, /\/aspen\//);
   assert.match(sw, /req\.mode === 'navigate'/);
   assert.match(main, /resident-portal-ui\.js\?v=20261210c/);
-  assert.match(main, /2026-12-10-v82/);
+  assert.match(core, /2026-12-18-v101/);
   assert.equal(main.includes('data-tab="aspenrequests"'), false);
 });
 
