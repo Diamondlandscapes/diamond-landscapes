@@ -184,7 +184,7 @@ test('queue filter still drops an unhandled no-message row', function() {
 });
 
 test('app wires the open-queue filter and ingest mark, and does not touch rules', function() {
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'scripts', 'requests-ui.js'), 'utf8');
   assert.match(html, /function callsNewCount\(\) \{[\s\S]*?_callIsOpenQueue\(c\)/);
   assert.match(html, /renderDashCalls\(\) \{[\s\S]*?_callIsOpenQueue\(c\)/);
   assert.match(html, /var nNew = all\.filter\(function\(c\) \{ return _callIsOpenQueue\(c\); \}\)/);

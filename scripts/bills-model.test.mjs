@@ -179,18 +179,21 @@ test('sample import file validates and is labeled sample', function() {
 });
 
 test('the app does not subscribe crew to bill collections and blocks the tab', function() {
-  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.match(html, /tab === 'bills' && state\.role !== 'manager'/);
-  assert.match(html, /_ensureBillsListener/);
-  assert.match(html, /_clearBills/);
-  const critical = html.match(/var CRITICAL = \[([^\]]+)\]/);
-  const secondary = html.match(/var SECONDARY = \[([^\]]+)\]/);
+  const appCore = fs.readFileSync(path.join(root, 'scripts', 'app-core.js'), 'utf8');
+  const sync = fs.readFileSync(path.join(root, 'scripts', 'firebase-sync.js'), 'utf8');
+  const routes = fs.readFileSync(path.join(root, 'scripts', 'routes-ui.js'), 'utf8');
+  const reports = fs.readFileSync(path.join(root, 'scripts', 'reports-ui.js'), 'utf8');
+  assert.match(appCore, /tab === 'bills' && state\.role !== 'manager'/);
+  assert.match(routes, /function _ensureBillsListener/);
+  assert.match(appCore, /_clearBills/);
+  const critical = sync.match(/var CRITICAL = \[([^\]]+)\]/);
+  const secondary = sync.match(/var SECONDARY = \[([^\]]+)\]/);
   assert.ok(critical && secondary);
   ['finance', 'bills', 'billPayments', 'financeInvoices', 'financeTransactions', 'financeAccounts'].forEach(function(name) {
     assert.equal(critical[1].includes("'" + name + "'"), false, name + ' in CRITICAL');
     assert.equal(secondary[1].includes("'" + name + "'"), false, name + ' in SECONDARY');
   });
-  const crew = html.slice(html.indexOf('const CREW_MENU'), html.indexOf('function getCrewMenu'));
+  const crew = reports.slice(reports.indexOf('const CREW_MENU'), reports.indexOf('function getCrewMenu'));
   assert.equal(crew.includes("tab:'bills'"), false);
   assert.equal(crew.includes('Bills & Expenses'), false);
   const rules = fs.readFileSync(path.join(root, 'firestore.bills.rules'), 'utf8');
@@ -202,14 +205,14 @@ test('the app does not subscribe crew to bill collections and blocks the tab', f
   assert.doesNotMatch(rules, /allow read: if request\.auth != null/);
   assert.doesNotMatch(rules, /financeTransactions/);
   assert.doesNotMatch(rules, /financeAccounts/);
-  const budgetFn = html.slice(html.indexOf('function billsBudgetCard'), html.indexOf('function renderBills'));
+  const budgetFn = routes.slice(routes.indexOf('function billsBudgetCard'), routes.indexOf('function renderBills'));
   assert.doesNotMatch(budgetFn, /Mark paid/);
   assert.match(budgetFn, /Actual unknown/);
   assert.match(budgetFn, /not a bill/);
-  assert.match(html, /Latest actual import/);
-  assert.match(html, /financeTransactions/);
-  assert.match(html, /state\.financeTransactions = \[\]/);
-  assert.match(html, /slim\.financeTransactions = \[\]/);
+  assert.match(routes, /Latest actual import/);
+  assert.match(routes, /financeTransactions/);
+  assert.match(appCore, /state\.financeTransactions = \[\]/);
+  assert.match(appCore, /slim\.financeTransactions = \[\]/);
 });
 
 test('seed script dry-run prints and does not open a socket, and --write refuses without the emulator', function() {
