@@ -177,7 +177,7 @@ function _ensureCallsSearchStyle() {
     + 'font-size:18px;line-height:1;cursor:pointer;display:none;align-items:center;'
     + 'justify-content:center;border-radius:8px;padding:0;}'
     + '#calls-search-clear:active{background:var(--bg4);}'
-    + '#calls-search-meta{font-size:12px;color:var(--text3);margin:-2px 0 10px;}'
+    + '#calls-search-meta{font-size:12px;color:var(--text2);margin:6px 2px 10px;}'
     + '@media (min-width:768px){#calls-search-clear{right:8px;width:40px;height:40px;}}';
   document.head.appendChild(style);
 }

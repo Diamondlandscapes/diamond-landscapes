@@ -689,7 +689,7 @@ function renderReceptionistCalls() {
     var emptyMsg = searchOn
       ? ('No calls match “' + _callEsc(String(searchQ).trim()) + '”.')
       : (_callsFilter === 'new' ? 'No new calls' : 'No calls yet');
-    listEl.innerHTML = '<div class="card" style="text-align:center;padding:32px;color:var(--text4);font-size:13px;">' + emptyMsg + '</div>';
+    listEl.innerHTML = '<div class="card" style="text-align:center;padding:32px;color:' + (searchOn ? 'var(--text2)' : 'var(--text4)') + ';font-size:13px;">' + emptyMsg + '</div>';
     return;
   }
 
