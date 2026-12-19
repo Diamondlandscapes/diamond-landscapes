@@ -655,6 +655,7 @@ function renderReceptionistCalls() {
   var pillsEl = document.getElementById('calls-filter-pills');
   var listEl = document.getElementById('calls-list');
   if (!listEl) return;
+  if (typeof ensureCallsSearchBar === 'function') ensureCallsSearchBar();
   updateCallsNavBadge();
 
   var all = (state.receptionistCalls || []).slice().sort(function(a, b) {
@@ -678,12 +679,21 @@ function renderReceptionistCalls() {
   }
 
   var filtered = _callsFilter === 'all' ? all : all.filter(function(c) { return _callIsOpenQueue(c); });
-  if (!filtered.length) {
-    listEl.innerHTML = '<div class="card" style="text-align:center;padding:32px;color:var(--text4);font-size:13px;">' + (_callsFilter === 'new' ? 'No new calls' : 'No calls yet') + '</div>';
+  var searchQ = typeof _callsSearchQuery === 'function' ? _callsSearchQuery() : '';
+  var searched = typeof _callMatchesSearch === 'function'
+    ? filtered.filter(function(c) { return _callMatchesSearch(c, searchQ); })
+    : filtered;
+  if (typeof updateCallsSearchMeta === 'function') updateCallsSearchMeta(searched.length, filtered.length, _callsFilter);
+  if (!searched.length) {
+    var searchOn = typeof _callSearchNorm === 'function' ? !!_callSearchNorm(searchQ) : !!String(searchQ || '').trim();
+    var emptyMsg = searchOn
+      ? ('No calls match “' + _callEsc(String(searchQ).trim()) + '”.')
+      : (_callsFilter === 'new' ? 'No new calls' : 'No calls yet');
+    listEl.innerHTML = '<div class="card" style="text-align:center;padding:32px;color:var(--text4);font-size:13px;">' + emptyMsg + '</div>';
     return;
   }
 
-  listEl.innerHTML = filtered.map(function(c) {
+  listEl.innerHTML = searched.map(function(c) {
     var id = String(c.id || c.callSid || '');
     var status = (c.status || 'new') === 'handled' ? 'handled' : 'new';
     var phone = _callPhoneDisplay(c.from);
