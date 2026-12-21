@@ -236,3 +236,40 @@ test('backfill refuses to write without the confirmation env', function() {
   assert.match(result.stderr, /Refusing to write/);
   assert.doesNotMatch(result.stderr + result.stdout, /firebase/i);
 });
+
+// DO-184: placeholder text is not a caller message.
+test('after-hours hang-up with the "AFTER HOURS | No message left." placeholder is no message', function() {
+  const c = call({ message: 'AFTER HOURS | No message left.', summary: 'AFTER HOURS - No message left.' });
+  assert.equal(callLeftNoMessage(c), true);
+  assert.equal(callIsOpenQueue(c), false);
+  assert.equal(noMessageHandlePatch(c, NOW).handledBy, 'auto');
+});
+
+test('Twilio-only backfill rows (kind message, placeholder text) are no message', function() {
+  const BF = 'Backfilled from Twilio log';
+  const c = call({
+    kind: 'message',
+    message: BF + ': incoming call, 8s. Caller name and any message/callback were not saved to the app (receptionist save failing Dec 18-21).',
+    summary: BF + ' (Twilio call record only; no caller name, message, or transcript available).',
+    transcript: undefined
+  });
+  assert.equal(callLeftNoMessage(c), true);
+  assert.equal(noMessageHandlePatch(c, NOW).status, 'handled');
+});
+
+test('kind message with a "No message left." placeholder and no other content is no message', function() {
+  const c = call({ kind: 'message', message: 'No message left.', summary: null, transcript: [] });
+  assert.equal(callLeftNoMessage(c), true);
+});
+
+test('a real message that mentions backfill or after hours still counts as a message', function() {
+  assert.equal(callLeftNoMessage(call({ kind: 'message', message: 'AFTER HOURS | Please call about the backfill delivery.', summary: null, transcript: [] })), false);
+  assert.equal(callLeftNoMessage(call({ kind: 'message', message: 'Backfilled the north bed, gate open.', summary: null, transcript: [] })), false);
+});
+
+test('backfilled callback (Anthony) stays in New', function() {
+  const c = call({ kind: 'callback', callbackAt: ENDED, reason: 'Board member reporting damage.', message: null, summary: 'Callback: ... | Backfilled from Twilio log + receptionist notification' });
+  assert.equal(callLeftNoMessage(c), false);
+  assert.equal(callIsOpenQueue(c), true);
+});
+

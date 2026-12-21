@@ -253,6 +253,23 @@ function _callHasRecording(call) {
   return _callNonEmptyString(call.outcome) === 'voicemail';
 }
 
+// Placeholder text that is NOT a caller message. Treated as empty:
+//   - "AFTER HOURS | No message left." (receptionist writes this into message
+//     for after-hours hang-ups; summary gets "AFTER HOURS - No message left.")
+//   - "No message left." / "Caller hung up before leaving a message." / similar
+//   - "Backfilled from Twilio log ..." (Dec 21 backfill of Twilio-only calls;
+//     the caller name, message, and transcript were never saved)
+function _callRealText(value) {
+  var s = _callNonEmptyString(value);
+  if (!s) return '';
+  var body = s.replace(/^after hours\s*[|\-\u2013:]\s*/i, '').trim();
+  if (!body) return '';
+  if (/^no message( left| taken)?\.?$/i.test(body)) return '';
+  if (/^caller (hung up|did not leave a message)\b/i.test(body) && /no message|before leaving/i.test(body)) return '';
+  if (/^backfilled from twilio log\b/i.test(body)) return '';
+  return s;
+}
+
 function _callLeftNoMessage(call) {
   if (!call || typeof call !== 'object') return false;
   var kind = call.kind == null ? '' : String(call.kind);
@@ -260,12 +277,12 @@ function _callLeftNoMessage(call) {
   if (kind === 'outbound' || direction === 'outbound') return false;
   if (kind === 'callback') return false;
   if (call.callbackAt != null && call.callbackAt !== '') return false;
-  if (_callNonEmptyString(call.message)) return false;
+  if (_callRealText(call.message)) return false;
   if (_callCallerText(call)) return false;
   if (_callHasRecording(call)) return false;
   if (kind === 'no_message') return true;
   if (!_callHasEnded(call)) return false;
-  if (_callNonEmptyString(call.summary) || _callNonEmptyString(call.reason) || _callNonEmptyString(call.followUp)) return false;
+  if (_callRealText(call.summary) || _callRealText(call.reason) || _callRealText(call.followUp)) return false;
   return kind === 'message' || kind === '';
 }
 
