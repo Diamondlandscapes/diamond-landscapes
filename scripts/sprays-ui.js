@@ -144,6 +144,7 @@
       '#sp-overlay{position:fixed;inset:0;z-index:346;background:var(--bg);color:var(--text);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px calc(24px + var(--safe-bottom, 0px));}',
       '.sp-file{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}',
       '.sp-guide h3{margin:14px 0 6px;font-size:16px;}',
+      '.sp-guide ol{padding-left:22px;margin:0 0 8px;}',
       '.sp-guide li{margin:0 0 6px;line-height:1.45;}'
     ].join('');
     document.head.appendChild(el);
@@ -406,12 +407,12 @@
       else if (tab === 'history') body += historyHtml();
       else body += managerDueHtml();
     } else {
+      var crewTab = window._spTab === 'kits' ? 'kits' : 'due';
       body += '<div class="sp-tabs">'
-        + '<button class="sp-tab on" onclick="spraySetTab(\'due\')">' + esc(tr('Due')) + '</button>'
-        + '<button class="sp-tab" onclick="spraySetTab(\'kits\')">' + esc(tr('Mix kits')) + '</button>'
-        + '<button class="sp-tab" onclick="sprayOpenGuide()">' + esc(tr('How to spray')) + '</button>'
+        + '<button class="sp-tab' + (crewTab === 'due' ? ' on' : '') + '" onclick="spraySetTab(\'due\')">' + esc(tr('Due')) + '</button>'
+        + '<button class="sp-tab' + (crewTab === 'kits' ? ' on' : '') + '" onclick="spraySetTab(\'kits\')">' + esc(tr('Mix kits')) + '</button>'
         + '</div>';
-      body += (window._spTab === 'kits') ? kitsHtml() : crewDueHtml();
+      body += crewTab === 'kits' ? kitsHtml() : crewDueHtml();
     }
     root.innerHTML = '<div class="sp-wrap">' + headerHtml() + body + '</div>';
     setTimeout(function () { if (typeof patchFirebaseImages === 'function') patchFirebaseImages(root); }, 80);
@@ -807,8 +808,8 @@
       chemicalNameEs: 'Fertilizante 24-0-11',
       amountText: '4 cups',
       amountTextEs: '4 tazas',
-      jugName: 'Backpack spreader / tanque',
-      jugNameEs: 'Tanque de mochila',
+      jugName: 'Backpack sprayer',
+      jugNameEs: 'Bomba de mochila',
       photoProduct: { url: swatch('24-0-11', '#365314'), path: 'fixture/fert.jpg' },
       photoMeasure: { url: swatch('4 CUPS', '#854d0e'), path: 'fixture/cups.jpg' },
       photoJug: { url: swatch('BACKPACK', '#3f6212'), path: 'fixture/pack.jpg' },
