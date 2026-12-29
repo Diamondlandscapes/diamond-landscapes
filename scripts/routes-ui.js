@@ -402,6 +402,7 @@ function openRouteDetail(id) {
                   onchange="toggleService('${r.id}','${s.propId}','${svc}',this.checked)"
                   style="width:18px;height:18px;accent-color:var(--green);cursor:pointer;"/>
               </div>`).join('')}
+            ${typeof healthReportStopHtml === 'function' ? healthReportStopHtml(s.propId, r) : ''}
             ${typeof routeStopExtrasHtml === 'function' ? routeStopExtrasHtml(s, r) : ''}
             ${prop?.notes?`<div style="background:rgba(250,204,21,.08);border:1px solid rgba(250,204,21,.2);border-radius:8px;padding:10px;margin-top:8px;font-size:12px;color:var(--yellow);">📝 ${prop.notes}</div>`:''}
             ${communityFieldButtons(s.propId)}
@@ -450,7 +451,7 @@ function openRouteDetail(id) {
                   ${s.completedPhoto?`<img src="${s.completedPhoto}" referrerpolicy="no-referrer" onclick="openPhoto('${s.completedPhoto}','${prop?.name||''} — Completion Photo')" style="width:100%;border-radius:8px;max-height:180px;object-fit:cover;margin-top:8px;cursor:zoom-in;" />`:''}
                   ${state.role==='manager'?`<button class="btn btn-outline" onclick="markStopDone('${r.id}','${s.propId}')" style="margin-top:8px;font-size:12px;color:var(--red);border-color:var(--red);">↩ Reopen</button>`:''}
                 </div>`
-              : `${jobCostArrivedControl(r.id, s)}<button class="btn btn-green" onclick="openStopCompletion('${r.id}','${s.propId}')" style="margin-top:10px;font-size:13px;">📷 ${t('Complete Job')}</button>`}
+              : `${jobCostArrivedControl(r.id, s)}${typeof healthReportLockNoteHtml === 'function' ? healthReportLockNoteHtml(s.propId) : ''}<button class="btn btn-green" onclick="openStopCompletion('${r.id}','${s.propId}')" ${typeof healthReportBlocksStop === 'function' && healthReportBlocksStop(s.propId) ? 'disabled' : ''} style="margin-top:10px;font-size:13px;${typeof healthReportBlocksStop === 'function' && healthReportBlocksStop(s.propId) ? 'opacity:.45;cursor:not-allowed;' : ''}">📷 ${t('Complete Job')}</button>`}
           </div>
           ${state.role==='manager' ? buildServiceDatesHTML(r.id, s.propId, prop) : ''}
         </div>
@@ -3265,6 +3266,11 @@ function openStopCompletion(routeId, propId) {
   var r    = (state.routes||[]).find(x => x.id === routeId);
   var prop = (state.properties||[]).find(x => x.id === propId);
   if (!r || !prop) return;
+  if (typeof healthReportBlocksStop === 'function' && healthReportBlocksStop(propId)) {
+    toast('Complete Monthly Health Report first / Completa el reporte mensual primero');
+    if (typeof openHealthReportSheet === 'function') openHealthReportSheet(propId, routeId);
+    return;
+  }
   var s = (r.stops||[]).find(x => x.propId === propId);
   if (!s) return;
 

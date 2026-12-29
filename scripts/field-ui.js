@@ -160,6 +160,7 @@ function loadFieldView() {
 
         <div class="stop-body" id="fs-${i}" style="padding:0 12px 12px;">
           ${s.completed ? `
+          ${typeof healthReportStopHtml === 'function' ? healthReportStopHtml(s.propId, route) : ''}
           <div style="background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.2);border-radius:10px;padding:12px;margin-bottom:10px;">
             <div style="font-size:13px;font-weight:700;color:var(--green);margin-bottom:4px;">${t('✓ Job Complete')}</div>
             ${s.completedBy?`<div style="font-size:12px;color:var(--text3);">${t('by')} ${s.completedBy}</div>`:''}
@@ -188,6 +189,7 @@ function loadFieldView() {
           </button>` : ''}
 
           ${typeof healthStopTaskHtml === 'function' ? healthStopTaskHtml(s.propId) : ''}
+          ${typeof healthReportStopHtml === 'function' ? healthReportStopHtml(s.propId, route) : ''}
           ${typeof routeStopExtrasHtml === 'function' ? routeStopExtrasHtml(s, route) : ''}
 
           ${prop?.notes?`<div style="background:rgba(250,204,21,.06);border:1px solid rgba(250,204,21,.15);border-radius:8px;padding:10px;font-size:13px;color:var(--yellow);margin-bottom:10px;line-height:1.4;">📝 ${tf(prop.notes)}</div>`:''}
@@ -218,8 +220,10 @@ function loadFieldView() {
 
           ${communityFieldButtons(s.propId)}
           ${jobCostArrivedControl(route.id, s)}
+          ${typeof healthReportLockNoteHtml === 'function' ? healthReportLockNoteHtml(s.propId) : ''}
           <button onclick="openStopCompletion('${route.id}','${s.propId}')"
-            style="width:100%;padding:16px;background:var(--green2);border:none;border-radius:12px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:8px;">
+            ${typeof healthReportBlocksStop === 'function' && healthReportBlocksStop(s.propId) ? 'disabled' : ''}
+            style="width:100%;padding:16px;background:var(--green2);border:none;border-radius:12px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:8px;${typeof healthReportBlocksStop === 'function' && healthReportBlocksStop(s.propId) ? 'opacity:.45;cursor:not-allowed;' : ''}">
             <i class="ti ti-camera" style="font-size:20px;"></i> ${t('Complete Job')}
           </button>
           <button onclick="event.stopPropagation();openAddFlag('${s.propId}')"
