@@ -198,11 +198,11 @@
       var hasCheck = rows.some(function (p) {
         return Sprays && typeof Sprays.checkDueOrOverdue === 'function' && Sprays.checkDueOrOverdue(p, today);
       });
-      if (hasSpray || !hasCheck) return tr.t('Tap to log spray') + ' / Toca para registrar';
-      return tr.t('Tap to log follow-up') + ' / Toca para registrar revisión';
+      if (hasSpray || !hasCheck) return 'Tap to log spray / Toca para registrar';
+      return 'Tap to log follow-up / Toca para registrar revisión';
     }
-    if (dest.kind === 'project') return tr.t('Tap to open project & upload photos') + ' / Toca para abrir proyecto y subir fotos';
-    if (dest.kind === 'flag') return tr.t('Tap to open flags & photos') + ' / Toca para abrir banderas y fotos';
+    if (dest.kind === 'project') return 'Tap to open project & upload photos / Toca para abrir proyecto y subir fotos';
+    if (dest.kind === 'flag') return 'Tap to open flags & photos / Toca para abrir banderas y fotos';
     return '';
   }
 
