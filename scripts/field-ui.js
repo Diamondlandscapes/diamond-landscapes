@@ -131,6 +131,7 @@ function loadFieldView() {
         <div style="height:100%;width:${stops.length?Math.round(done/stops.length*100):0}%;background:#fff;border-radius:4px;transition:width .5s;"></div>
       </div>
     </div>
+    ${typeof sprayRouteLoadOutHtml === 'function' ? sprayRouteLoadOutHtml(route, stops, route.date || todayISO) : ''}
     ${stops.map((s,i) => {
       const prop = state.properties.find(p => p.id === s.propId);
       const openFlags = (state.flags||[]).filter(f=>f.propId===s.propId&&!f.resolved);

@@ -23,7 +23,8 @@
       var src = U.photoSrc(log.photo);
       return '<div class="card-flat" style="margin-bottom:8px;">'
         + '<div style="font-weight:800;">' + U.esc(log.kitName || '') + '</div>'
-        + '<div class="sp-muted">' + U.esc(log.completedDate || '') + ' · ' + U.esc(U.tr('Completed by')) + ' ' + U.esc(log.completedBy || '') + '</div>'
+        + '<div class="sp-muted">' + U.esc(log.entryKind === 'check' ? U.tr('Follow-up Check') : (log.kitName || '')) + ' · ' + U.esc(log.completedDate || '') + ' · ' + U.esc(U.tr(log.entryKind === 'check' ? 'Checked by' : 'Completed by')) + ' ' + U.esc(log.completedBy || '') + '</div>'
+        + (log.outcome ? '<div class="sp-rule">' + U.esc(U.tr('Outcome')) + ': ' + U.esc(log.outcome === 'cleared' ? U.tr('Cleared') : log.outcome === 'improving' ? U.tr('Improving') : log.outcome === 'needs_respray' ? U.tr('Still Active — Needs Respray') : log.outcome) + '</div>' : '')
         + (src ? '<img class="sp-thumb" style="margin-top:8px;max-width:120px;" src="' + U.esc(src) + '" alt="" referrerpolicy="no-referrer" onclick="openPhoto(\'' + String(src).replace(/'/g, '') + '\',\'\')"/>' : '')
         + (U.bi(log.notes, log.notesEs) ? '<div style="margin-top:6px;">' + U.esc(U.bi(log.notes, log.notesEs)) + '</div>' : '')
         + '</div>';
@@ -54,8 +55,13 @@
         + (manager ? '<button class="sp-tab" onclick="sprayEditPlan(\'' + U.esc(plan.id) + '\',{fromProperty:true,lockProp:true})">' + U.esc(U.tr('Edit')) + '</button>' : '')
         + (manager && !paused ? '<button class="sp-tab" onclick="spraySetPlanActive(\'' + U.esc(plan.id) + '\',false)">' + U.esc(U.tr('Pause')) + '</button>' : '')
         + (manager && paused ? '<button class="sp-tab on" onclick="spraySetPlanActive(\'' + U.esc(plan.id) + '\',true)">' + U.esc(U.tr('Resume')) + '</button>' : '')
-        + (!manager && !paused && S().dueOrOverdue(plan, U.todayISO())
+        + (plan.nextCheckDate ? '<div class="sp-muted" style="margin-top:6px;">' + U.esc(U.tr('Next check')) + ': ' + U.esc(plan.nextCheckDate) + '</div>' : '')
+        + (plan.assignedCrew ? '<div class="sp-muted">' + U.esc(U.tr('Assigned crew')) + ': ' + U.esc(plan.assignedCrew) + '</div>' : '')
+        + (!paused && S().dueOrOverdue(plan, U.todayISO()) && !manager
           ? '<button class="sp-tab on" onclick="sprayStartComplete(\'' + U.esc(plan.id) + '\')">' + U.esc(U.tr('Complete with photo')) + '</button>'
+          : '')
+        + (!paused && S().checkDueOrOverdue(plan, U.todayISO())
+          ? '<button class="sp-tab on" onclick="sprayStartCheck(\'' + U.esc(plan.id) + '\')">' + U.esc(U.tr('Log Follow-Up Check')) + '</button>'
           : '')
       + '</div></div>';
     return html;

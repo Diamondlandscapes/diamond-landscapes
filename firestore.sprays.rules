@@ -2,19 +2,20 @@
 // Paste inside match /databases/{database}/documents { ... },
 // just before the final catch-all match /{document=**}.
 // Do not deploy this file alone. It uses the golden's existing
-// isManager() and isCrewAnon() helpers (crew anonymous or crew
+// isManager(), isCrewAnon(), and isBot() helpers (crew anonymous or crew
 // password login). If the live golden still names the crew helper
 // isCrewAuth() or isCrewLogin(), use that same helper here.
 //
-// sprayKits/{kitId}     crew + manager read. Manager writes the mix
-//                       recipe and the 3 photo URLs. Crew cannot edit.
-// sprayPlans/{planId}   crew + manager read. Manager writes the
-//                       property schedule. Crew may update only the
-//                       completion fields (nextDueDate, lastCompleted*,
-//                       active, updatedAt) after logging a spray.
-// sprayLogs/{logId}     crew + manager read and create. Logs are kept.
-//                       Manager may delete a mistaken log.
-// No unauthenticated access. No prices.
+// sprayKits/{kitId}     crew + manager + bot read. Manager and bot may
+//                       create/update the mix recipe and the 3 photo URLs.
+//                       Bot cannot delete. Crew cannot edit.
+// sprayPlans/{planId}   crew + manager + bot read. Manager and bot write
+//                       the property schedule. Crew may update only the
+//                       completion / follow-up check fields after logging.
+// sprayLogs/{logId}     crew + manager + bot read. Crew and manager create.
+//                       Logs are kept. Manager may delete a mistaken log.
+// Optional new fields stay optional so existing docs without them still
+// pass. No unauthenticated access. No prices.
 
     function spText(s, lo, hi) {
       return s is string && s.size() >= lo && s.size() <= hi
@@ -29,6 +30,16 @@
     function spKitIdOk(id) { return id is string && id.matches('sk_[a-z0-9]{8,30}'); }
     function spPlanIdOk(id) { return id is string && id.matches('sp_[a-z0-9]{8,30}'); }
     function spLogIdOk(id) { return id is string && id.matches('sl_[a-z0-9]{8,30}'); }
+    function spHas(d, key) { return d.keys().hasAny([key]); }
+    function spOptText(d, key, lo, hi) {
+      return !spHas(d, key) || spText(d[key], lo, hi);
+    }
+    function spOptDate(d, key) {
+      return !spHas(d, key) || spDateOrBlank(d[key]);
+    }
+    function spOptStamp(d, key) {
+      return !spHas(d, key) || spStamp(d[key]);
+    }
 
     function spPhotoOk(p, pathPrefix) {
       return p is map
@@ -66,7 +77,9 @@
       return spPlanIdOk(id)
         && d.keys().hasOnly(['propId', 'propName', 'kitId', 'intervalDays', 'nextDueDate',
           'targetArea', 'targetAreaEs', 'notes', 'notesEs', 'postSprayRule', 'postSprayRuleEs',
-          'active', 'lastCompletedAt', 'lastCompletedBy', 'createdAt', 'createdBy', 'updatedAt'])
+          'active', 'lastCompletedAt', 'lastCompletedBy', 'createdAt', 'createdBy', 'updatedAt',
+          'assignedCrew', 'checkAfterDays', 'nextCheckDate', 'lastCheckAt', 'lastCheckBy',
+          'lastCheckOutcome', 'lastCheckNotes'])
         && spText(d.propId, 1, 80) && spText(d.propName, 0, 200)
         && spKitIdOk(d.kitId)
         && d.intervalDays is int && d.intervalDays >= 0 && d.intervalDays <= 730
@@ -76,18 +89,44 @@
         && spText(d.postSprayRule, 0, 400) && spText(d.postSprayRuleEs, 0, 400)
         && d.active is bool
         && spStamp(d.lastCompletedAt) && spText(d.lastCompletedBy, 0, 80)
-        && spStamp(d.createdAt) && spText(d.createdBy, 1, 80) && spStamp(d.updatedAt);
+        && spStamp(d.createdAt) && spText(d.createdBy, 1, 80) && spStamp(d.updatedAt)
+        && spOptText(d, 'assignedCrew', 0, 80)
+        && (!spHas(d, 'checkAfterDays') || (d.checkAfterDays is int && d.checkAfterDays >= 0 && d.checkAfterDays <= 90))
+        && spOptDate(d, 'nextCheckDate')
+        && spOptStamp(d, 'lastCheckAt')
+        && spOptText(d, 'lastCheckBy', 0, 80)
+        && (!spHas(d, 'lastCheckOutcome') || d.lastCheckOutcome in ['', 'cleared', 'improving', 'needs_respray'])
+        && spOptText(d, 'lastCheckNotes', 0, 400);
     }
 
     function spPlanCrewComplete() {
       let d = request.resource.data;
       let r = resource.data;
       return isCrewAnon()
-        && d.diff(r).affectedKeys().hasOnly(['nextDueDate', 'lastCompletedAt', 'lastCompletedBy', 'active', 'updatedAt'])
+        && d.diff(r).affectedKeys().hasOnly(['nextDueDate', 'lastCompletedAt', 'lastCompletedBy',
+          'active', 'updatedAt', 'nextCheckDate'])
         && d.propId == r.propId && d.kitId == r.kitId && d.intervalDays == r.intervalDays
         && spDateOrBlank(d.nextDueDate)
         && d.lastCompletedBy is string && d.lastCompletedBy.size() > 0 && d.lastCompletedBy.size() <= 80
         && spStamp(d.lastCompletedAt) && spStamp(d.updatedAt)
+        && d.active is bool
+        && spOptDate(d, 'nextCheckDate');
+    }
+
+    function spPlanCrewCheck() {
+      let d = request.resource.data;
+      let r = resource.data;
+      return isCrewAnon()
+        && d.diff(r).affectedKeys().hasOnly(['nextDueDate', 'nextCheckDate', 'lastCheckAt',
+          'lastCheckBy', 'lastCheckOutcome', 'lastCheckNotes', 'active', 'updatedAt'])
+        && d.propId == r.propId && d.kitId == r.kitId && d.intervalDays == r.intervalDays
+        && spDateOrBlank(d.nextDueDate)
+        && spOptDate(d, 'nextCheckDate')
+        && spOptStamp(d, 'lastCheckAt')
+        && spHas(d, 'lastCheckBy') && d.lastCheckBy is string && d.lastCheckBy.size() > 0 && d.lastCheckBy.size() <= 80
+        && spHas(d, 'lastCheckOutcome') && d.lastCheckOutcome in ['cleared', 'improving', 'needs_respray']
+        && spOptText(d, 'lastCheckNotes', 0, 400)
+        && spStamp(d.updatedAt)
         && d.active is bool;
     }
 
@@ -96,30 +135,32 @@
       return spLogIdOk(id)
         && d.keys().hasOnly(['planId', 'propId', 'propName', 'kitId', 'kitName',
           'completedAt', 'completedBy', 'completedDate', 'dueDateAtCompletion',
-          'photo', 'notes', 'notesEs'])
+          'photo', 'notes', 'notesEs', 'entryKind', 'outcome'])
         && spPlanIdOk(d.planId) && spText(d.propId, 1, 80) && spText(d.propName, 0, 200)
         && spKitIdOk(d.kitId) && spText(d.kitName, 0, 120)
         && spStamp(d.completedAt) && spText(d.completedBy, 1, 80)
         && spDateOrBlank(d.completedDate) && spDateOrBlank(d.dueDateAtCompletion)
         && spPhotoOk(d.photo, 'sprays/logs/' + id + '/done_[a-z0-9]{6,20}\\.jpg')
-        && spText(d.notes, 0, 400) && spText(d.notesEs, 0, 400);
+        && spText(d.notes, 0, 400) && spText(d.notesEs, 0, 400)
+        && (!spHas(d, 'entryKind') || d.entryKind in ['', 'spray', 'check'])
+        && (!spHas(d, 'outcome') || d.outcome in ['', 'cleared', 'improving', 'needs_respray']);
     }
 
     match /sprayKits/{kitId} {
-      allow read: if isManager() || isCrewAnon();
-      allow create, update: if isManager() && spKitOk(kitId);
+      allow read: if isManager() || isCrewAnon() || isBot();
+      allow create, update: if (isManager() || isBot()) && spKitOk(kitId);
       allow delete: if isManager();
     }
 
     match /sprayPlans/{planId} {
-      allow read: if isManager() || isCrewAnon();
-      allow create: if isManager() && spPlanOk(planId);
-      allow update: if (isManager() && spPlanOk(planId)) || spPlanCrewComplete();
+      allow read: if isManager() || isCrewAnon() || isBot();
+      allow create: if (isManager() || isBot()) && spPlanOk(planId);
+      allow update: if ((isManager() || isBot()) && spPlanOk(planId)) || spPlanCrewComplete() || spPlanCrewCheck();
       allow delete: if isManager();
     }
 
     match /sprayLogs/{logId} {
-      allow read: if isManager() || isCrewAnon();
+      allow read: if isManager() || isCrewAnon() || isBot();
       allow create: if (isManager() || isCrewAnon()) && spLogOk(logId);
       allow update, delete: if isManager();
     }
