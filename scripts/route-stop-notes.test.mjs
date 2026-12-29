@@ -167,15 +167,47 @@ t('a due follow-up check shows on the matching truck stop', () => {
   const checkPlan = S.normalizePlan({
     id: 'sp_checkdue99', propId: 'oak', kitId: 'sk_a',
     intervalDays: 28, nextDueDate: '2027-02-01', nextCheckDate: today,
-    checkAfterDays: 7, active: true, propName: 'Oak'
+    checkAfterDays: 7, active: true, propName: 'Oak',
+    targetArea: 'Front and side turf', targetAreaEs: 'Césped del frente y los lados'
   });
   const html = N.extrasHtml(
     { propId: 'oak' },
     { plans: [checkPlan], today, kits: [{ id: 'sk_a', name: 'Strobe' }], t: (s) => s, route: { id: 'rt1' } }
   );
+  assert.match(html, /Follow-up photo check \(no spray needed\)/);
+  assert.match(html, /Revisión con foto \(sin químico\)/);
+  assert.match(html, /Front and side turf/);
   assert.match(html, /Tap to log follow-up/);
   assert.match(html, /routeStopBannerTap/);
+  assert.equal(html.includes('Spray for this truck'), false);
+  assert.equal(html.includes('Spray (This Truck Only)'), false);
   assert.equal(html.includes('sprayStartCheck'), false);
+});
+
+t('mowing crew sees a due follow-up check but not another truck spray', () => {
+  const sprayPlan = S.normalizePlan({
+    id: 'sp_jermias01', propId: 'oak', kitId: 'sk_a',
+    intervalDays: 28, nextDueDate: today, active: true, propName: 'Oak',
+    assignedCrew: 'Jeremias'
+  });
+  const checkPlan = S.normalizePlan({
+    id: 'sp_checkdue99', propId: 'oak', kitId: 'sk_a',
+    intervalDays: 28, nextDueDate: '2027-02-01', nextCheckDate: today,
+    checkAfterDays: 7, active: true, propName: 'Oak', assignedCrew: 'Jeremias',
+    targetArea: 'Front beds'
+  });
+  const route = { id: 'rt-mow', crewId: 'mowers' };
+  const crew = [{ id: 'mowers', name: 'Mow Crew' }, { id: 'jeremias', name: 'Jeremias' }];
+  const rows = N.plansForStop({ propId: 'oak' }, [sprayPlan, checkPlan], today, route, crew);
+  assert.deepEqual(rows.map((p) => p.id), ['sp_checkdue99']);
+  const html = N.extrasHtml(
+    { propId: 'oak' },
+    { plans: [sprayPlan, checkPlan], today, kits: [{ id: 'sk_a', name: 'Strobe' }], t: (s) => s, route, crew }
+  );
+  assert.match(html, /Follow-up photo check \(no spray needed\)/);
+  assert.match(html, /Front beds/);
+  assert.equal(html.includes('Spray (This Truck Only)'), false);
+  assert.equal(html.includes('sp_jermias01'), false);
 });
 
 t('week-instance blank notes inherit this-truck fields from the route template', () => {

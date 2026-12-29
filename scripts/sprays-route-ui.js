@@ -1,6 +1,8 @@
 // Morning load-out card for Fertilizing & Spraying. Scans THIS route's
 // stops for due sprays and follow-up checks, then renders a bilingual
-// "bring these chemicals" card before Stop 1. Classic script.
+// card before Stop 1. "Sprays to Bring Today" appears only when this
+// truck actually has chemicals to bring. Follow-up photo checks can
+// show for any crew visiting the property. Classic script.
 (function () {
   function S() { return window.Sprays; }
   function ui() { return window.sprayUi; }
@@ -47,19 +49,30 @@
     return row.propId || '';
   }
 
-  window.sprayRouteLoadOutHtml = function (route, stops, dateISO) {
-    if (!window.Sprays || !window.sprayUi || !route) return '';
+  function treatedArea(plan) {
     var U = ui();
-    U.ensureStyles();
-    U.ensureArrays();
-    if (typeof window.sprayEnsureListeners === 'function') window.sprayEnsureListeners();
-    var date = routeDate(route, dateISO);
-    var load = S().loadOutForRoute(route, (typeof state !== 'undefined' && state.sprayPlans) || [], {
-      date: date,
-      stops: resolvedStops(route, stops),
-      crew: crewList()
-    });
-    if (!load.sprays.length && !load.checks.length) return '';
+    var lang = (U && typeof U.lang === 'function') ? U.lang() : 'en';
+    if (S() && typeof S().bilingual === 'function') {
+      return S().bilingual(plan && plan.targetArea, plan && plan.targetAreaEs, lang);
+    }
+    if (lang === 'es' && plan && plan.targetAreaEs) return plan.targetAreaEs;
+    return (plan && (plan.targetArea || plan.targetAreaEs)) || '';
+  }
+
+  function checkRowHtml(row) {
+    var U = ui();
+    var plan = row.plan;
+    var area = treatedArea(plan);
+    var label = U.esc(propName(row)) + (area ? ' · ' + U.esc(area) : '');
+    return '<button type="button" onclick="sprayStartCheck(\'' + U.esc(plan.id) + '\')" '
+      + 'style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;margin-bottom:6px;background:var(--bg3);border:1px solid rgba(250,204,21,.4);border-radius:10px;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;text-align:left;min-height:44px;">'
+      + '<span style="min-width:0;flex:1;">' + label + '</span>'
+      + '<span style="flex-shrink:0;color:var(--yellow);font-size:12px;">' + U.esc(U.tr('Log Follow-Up Check')) + ' →</span>'
+      + '</button>';
+  }
+
+  function spraysCardHtml(load, date) {
+    var U = ui();
     var html = '<div class="sp-loadout" style="background:rgba(249,115,22,.14);border:2px solid rgba(249,115,22,.75);border-radius:14px;padding:12px 14px;margin:0 0 12px;">'
       + '<div style="font-size:12px;font-weight:800;color:#fb923c;letter-spacing:.4px;line-height:1.35;margin-bottom:10px;">🧪 '
       + U.esc(both('Sprays to Bring Today', 'Químicos para traer hoy')) + '</div>';
@@ -82,17 +95,36 @@
     });
     if (load.checks.length) {
       html += '<div class="sp-label" style="margin:10px 0 6px;">' + U.esc(both('Follow-Up Checks', 'Revisiones de seguimiento')) + '</div>';
-      load.checks.forEach(function (row) {
-        var plan = row.plan;
-        var kit = kitOf(plan);
-        html += '<button type="button" onclick="sprayStartCheck(\'' + U.esc(plan.id) + '\')" '
-          + 'style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;margin-bottom:6px;background:var(--bg3);border:1px solid rgba(250,204,21,.4);border-radius:10px;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;text-align:left;min-height:44px;">'
-          + '<span style="min-width:0;flex:1;">' + U.esc(propName(row)) + ' · ' + U.esc(S().kitLabel(kit, U.lang()) || plan.kitId) + '</span>'
-          + '<span style="flex-shrink:0;color:var(--yellow);font-size:12px;">' + U.esc(U.tr('Log Follow-Up Check')) + ' →</span>'
-          + '</button>';
-      });
+      load.checks.forEach(function (row) { html += checkRowHtml(row); });
     }
     html += '</div>';
     return html;
+  }
+
+  function checksOnlyCardHtml(load) {
+    var U = ui();
+    var html = '<div class="sp-loadout sp-loadout-checks" style="background:rgba(250,204,21,.12);border:2px solid rgba(250,204,21,.75);border-radius:14px;padding:12px 14px;margin:0 0 12px;">'
+      + '<div style="font-size:12px;font-weight:800;color:#facc15;letter-spacing:.4px;line-height:1.35;margin-bottom:10px;">📷 '
+      + U.esc(both('Follow-Up Checks Today (No Spray Needed)', 'Revisiones con foto hoy (sin químico)')) + '</div>';
+    load.checks.forEach(function (row) { html += checkRowHtml(row); });
+    html += '</div>';
+    return html;
+  }
+
+  window.sprayRouteLoadOutHtml = function (route, stops, dateISO) {
+    if (!window.Sprays || !window.sprayUi || !route) return '';
+    var U = ui();
+    U.ensureStyles();
+    U.ensureArrays();
+    if (typeof window.sprayEnsureListeners === 'function') window.sprayEnsureListeners();
+    var date = routeDate(route, dateISO);
+    var load = S().loadOutForRoute(route, (typeof state !== 'undefined' && state.sprayPlans) || [], {
+      date: date,
+      stops: resolvedStops(route, stops),
+      crew: crewList()
+    });
+    if (!load.sprays.length && !load.checks.length) return '';
+    if (load.sprays.length) return spraysCardHtml(load, date);
+    return checksOnlyCardHtml(load);
   };
 })();

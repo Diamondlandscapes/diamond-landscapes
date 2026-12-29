@@ -97,11 +97,11 @@
     return (st && Array.isArray(st.crew)) ? st.crew : [];
   }
 
-  function planDueOrCheck(plan, today) {
+  function planCheckDue(plan, today) {
     var Sprays = root.Sprays;
-    if (Sprays && typeof Sprays.dueOrOverdue === 'function' && Sprays.dueOrOverdue(plan, today)) return true;
-    if (Sprays && typeof Sprays.checkDueOrOverdue === 'function' && Sprays.checkDueOrOverdue(plan, today)) return true;
-    return planIsDueOrOverdue(plan, today);
+    if (Sprays && typeof Sprays.checkDueOrOverdue === 'function') return Sprays.checkDueOrOverdue(plan, today);
+    if (!plan || plan.active === false || !plan.nextCheckDate) return false;
+    return String(plan.nextCheckDate) <= String(today);
   }
 
   function planVisibleHere(plan, stop, route, crewList) {
@@ -115,12 +115,53 @@
     return notesMentionSpray(stopNoteText(stop)) && plan.propId === (stop && stop.propId);
   }
 
+  // Follow-up photo checks are for any crew visiting the property.
+  function planCheckVisibleHere(plan, stop) {
+    var Sprays = root.Sprays;
+    if (Sprays && typeof Sprays.checkVisibleOnStop === 'function') {
+      return Sprays.checkVisibleOnStop(plan, stop);
+    }
+    return !!(stop && plan && stop.propId && plan.propId === stop.propId && plan.active !== false);
+  }
+
   function plansForStop(stop, plans, today, route, crewList) {
     today = todayISO(today);
     var list = (plans || []).filter(function (p) { return p && p.active !== false; });
     return list.filter(function (p) {
-      return planVisibleHere(p, stop, route, crewList) && planDueOrCheck(p, today);
+      var sprayHere = planVisibleHere(p, stop, route, crewList) && planIsDueOrOverdue(p, today);
+      var checkHere = planCheckVisibleHere(p, stop) && planCheckDue(p, today);
+      return sprayHere || checkHere;
     });
+  }
+
+  function treatedAreaLabel(plan, opts) {
+    var Sprays = root.Sprays;
+    var lang = 'en';
+    try {
+      var st = appState();
+      if (typeof root.getCrewLang === 'function' && root.getCrewLang() === 'es'
+          && !(st && st.role === 'manager')) lang = 'es';
+    } catch (e) {}
+    if (opts && opts.lang) lang = opts.lang;
+    if (Sprays && typeof Sprays.bilingual === 'function') {
+      return Sprays.bilingual(plan && plan.targetArea, plan && plan.targetAreaEs, lang);
+    }
+    if (lang === 'es' && plan && plan.targetAreaEs) return plan.targetAreaEs;
+    return (plan && (plan.targetArea || plan.targetAreaEs)) || '';
+  }
+
+  function sprayDueHere(plan, stop, today, route, crewList) {
+    return planVisibleHere(plan, stop, route, crewList) && planIsDueOrOverdue(plan, today);
+  }
+
+  function stopSprayAndCheck(stop, opts) {
+    opts = opts || {};
+    var today = todayISO(opts.today);
+    var plans = opts.plans || appState().sprayPlans || [];
+    var rows = plansForStop(stop, plans, today, opts.route, opts.crew);
+    var hasSpray = rows.some(function (p) { return sprayDueHere(p, stop, today, opts.route, opts.crew); });
+    var hasCheck = rows.some(function (p) { return planCheckDue(p, today); });
+    return { today: today, rows: rows, hasSpray: hasSpray, hasCheck: hasCheck, checkOnly: hasCheck && !hasSpray };
   }
 
   function translator(opts) {
@@ -190,15 +231,8 @@
     var tr = translator(opts);
     var dest = bannerDestination(stop, opts);
     if (dest.kind === 'spray') {
-      var today = todayISO(opts && opts.today);
-      var plans = (opts && opts.plans) || appState().sprayPlans || [];
-      var rows = plansForStop(stop, plans, today, opts && opts.route, opts && opts.crew);
-      var Sprays = root.Sprays;
-      var hasSpray = rows.some(function (p) { return planIsDueOrOverdue(p, today); });
-      var hasCheck = rows.some(function (p) {
-        return Sprays && typeof Sprays.checkDueOrOverdue === 'function' && Sprays.checkDueOrOverdue(p, today);
-      });
-      if (hasSpray || !hasCheck) return 'Tap to log spray / Toca para registrar';
+      var flags = stopSprayAndCheck(stop, opts);
+      if (flags.hasSpray || !flags.hasCheck) return 'Tap to log spray / Toca para registrar';
       return 'Tap to log follow-up / Toca para registrar revisión';
     }
     if (dest.kind === 'project') return 'Tap to open project & upload photos / Toca para abrir proyecto y subir fotos';
@@ -223,19 +257,39 @@
     var extra = clickable
       ? ' type="button" onclick="typeof routeStopBannerTap===\'function\'&&routeStopBannerTap(this,\'' + propId + '\',\'' + routeId + '\')" '
       : ' ';
-    var icon = isSpray ? '🧪 ' : '📝 ';
-    var title = isSpray ? tr.t('Spray (This Truck Only)') : tr.t('Stop Note (This Truck Only)');
-    return '<' + tag + extra + 'class="route-stop-note" style="display:block;width:100%;text-align:left;background:rgba(249,115,22,.16);border:2px solid rgba(249,115,22,.7);border-radius:10px;padding:12px 14px;margin:8px 0 10px;box-shadow:0 0 0 1px rgba(249,115,22,.2);'
+    var flags = isSpray ? stopSprayAndCheck(stop, opts) : { checkOnly: false, rows: [] };
+    var checkOnly = !!flags.checkOnly;
+    var icon = checkOnly ? '📷 ' : (isSpray ? '🧪 ' : '📝 ');
+    var title = checkOnly
+      ? 'Follow-up photo check (no spray needed) / Revisión con foto (sin químico)'
+      : (isSpray ? tr.t('Spray (This Truck Only)') : tr.t('Stop Note (This Truck Only)'));
+    if (checkOnly) {
+      var areas = [];
+      flags.rows.forEach(function (plan) {
+        if (!planCheckDue(plan, todayISO(opts.today))) return;
+        var area = treatedAreaLabel(plan, opts);
+        if (area && areas.indexOf(area) < 0) areas.push(area);
+      });
+      if (areas.length) {
+        var areaHtml = esc(areas.join(' · '));
+        body = body ? (body + '<br>' + areaHtml) : areaHtml;
+      }
+    }
+    var accent = checkOnly ? '#facc15' : '#fb923c';
+    var bg = checkOnly ? 'rgba(250,204,21,.14)' : 'rgba(249,115,22,.16)';
+    var border = checkOnly ? 'rgba(250,204,21,.75)' : 'rgba(249,115,22,.7)';
+    var glow = checkOnly ? 'rgba(250,204,21,.2)' : 'rgba(249,115,22,.2)';
+    return '<' + tag + extra + 'class="route-stop-note" style="display:block;width:100%;text-align:left;background:' + bg + ';border:2px solid ' + border + ';border-radius:10px;padding:12px 14px;margin:8px 0 10px;box-shadow:0 0 0 1px ' + glow + ';'
       + (clickable ? 'cursor:pointer;min-height:44px;color:inherit;font:inherit;' : '') + '">'
       + '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">'
       + '<div style="min-width:0;flex:1;">'
-      + '<div style="font-size:11px;font-weight:800;color:#fb923c;letter-spacing:.6px;text-transform:uppercase;margin-bottom:6px;line-height:1.35;">' + icon
+      + '<div style="font-size:11px;font-weight:800;color:' + accent + ';letter-spacing:.6px;text-transform:uppercase;margin-bottom:6px;line-height:1.35;">' + icon
       + esc(title)
       + '</div>'
       + (body ? '<div style="font-size:14px;color:var(--text);line-height:1.45;white-space:normal;word-break:break-word;">' + body + '</div>' : '')
-      + (hint ? '<div style="margin-top:8px;font-size:13px;font-weight:800;color:#fb923c;">' + esc(hint) + '</div>' : '')
+      + (hint ? '<div style="margin-top:8px;font-size:13px;font-weight:800;color:' + accent + ';">' + esc(hint) + '</div>' : '')
       + '</div>'
-      + (clickable ? '<span aria-hidden="true" style="flex-shrink:0;font-size:22px;line-height:1;color:#fb923c;font-weight:800;">›</span>' : '')
+      + (clickable ? '<span aria-hidden="true" style="flex-shrink:0;font-size:22px;line-height:1;color:' + accent + ';font-weight:800;">›</span>' : '')
       + '</div></' + tag + '>';
   }
 
@@ -275,15 +329,21 @@
     if (!rows.length) return '';
     var tr = translator(opts);
     var today = todayISO(opts.today);
-    var Sprays = root.Sprays;
-    var html = '<div class="route-stop-spray" style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.4);border-radius:10px;padding:10px 12px;margin:0 0 10px;">'
-      + '<div style="font-size:11px;font-weight:800;color:var(--green);letter-spacing:.6px;text-transform:uppercase;margin-bottom:8px;">🌿 '
-      + esc(tr.t('Spray for this truck'))
+    var hasSpray = rows.some(function (p) { return sprayDueHere(p, stop, today, opts.route, opts.crew); });
+    var hasCheck = rows.some(function (p) { return planCheckDue(p, today); });
+    var checkOnly = hasCheck && !hasSpray;
+    var html = '<div class="route-stop-spray" style="background:' + (checkOnly ? 'rgba(250,204,21,.12)' : 'rgba(34,197,94,.1)') + ';border:1px solid ' + (checkOnly ? 'rgba(250,204,21,.55)' : 'rgba(34,197,94,.4)') + ';border-radius:10px;padding:10px 12px;margin:0 0 10px;">'
+      + '<div style="font-size:11px;font-weight:800;color:' + (checkOnly ? 'var(--yellow)' : 'var(--green)') + ';letter-spacing:.6px;text-transform:uppercase;margin-bottom:8px;">'
+      + (checkOnly ? '📷 ' : '🌿 ')
+      + esc(checkOnly
+        ? 'Follow-up photo check (no spray needed) / Revisión con foto (sin químico)'
+        : tr.t('Spray for this truck'))
       + '</div>';
     rows.forEach(function (plan) {
-      var dueNow = planIsDueOrOverdue(plan, today);
-      var checkNow = Sprays && typeof Sprays.checkDueOrOverdue === 'function' && Sprays.checkDueOrOverdue(plan, today);
+      var dueNow = sprayDueHere(plan, stop, today, opts.route, opts.crew);
+      var checkNow = planCheckDue(plan, today);
       var id = esc(plan.id);
+      var area = treatedAreaLabel(plan, opts);
       if (dueNow) {
         html += '<button type="button" onclick="typeof sprayStartComplete===\'function\'&&sprayStartComplete(\'' + id + '\')" '
           + 'style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;margin-bottom:6px;background:var(--bg3);border:1px solid rgba(34,197,94,.35);border-radius:10px;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;text-align:left;min-height:44px;">'
@@ -297,6 +357,7 @@
         html += '<button type="button" onclick="typeof sprayStartCheck===\'function\'&&sprayStartCheck(\'' + id + '\')" '
           + 'style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;margin-bottom:6px;background:var(--bg3);border:1px solid rgba(250,204,21,.4);border-radius:10px;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;text-align:left;min-height:44px;">'
           + '<span style="min-width:0;flex:1;">' + esc(planLabel(plan, opts))
+          + (area ? ' · ' + esc(area) : '')
           + ' · ' + esc(tr.t('Follow-up check due'))
           + '</span>'
           + '<span style="flex-shrink:0;color:var(--yellow);font-size:12px;">' + esc(tr.t('Log Follow-Up Check')) + ' →</span>'
