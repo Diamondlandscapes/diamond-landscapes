@@ -153,3 +153,111 @@ test('prices are rejected in notes', () => {
   });
   assert.equal(bad.ok, false);
 });
+
+test('legacy plans without the new optional fields still normalize', () => {
+  const legacy = S.normalizePlan(plan);
+  assert.equal(legacy.assignedCrew, '');
+  assert.equal(legacy.checkAfterDays, 0);
+  assert.equal(legacy.nextCheckDate, '');
+  assert.equal(legacy.lastCheckOutcome, '');
+  const log = S.normalizeLog({ id: 'sl_old', planId: plan.id, propId: plan.propId, kitId: kit.id });
+  assert.equal(log.entryKind, '');
+  assert.equal(log.outcome, '');
+});
+
+test('logging a spray with checkAfterDays sets nextCheckDate', () => {
+  const watched = Object.assign({}, plan, { checkAfterDays: 14 });
+  const done = S.completePlan(watched, {
+    photo: { url: 'https://example.com/done.jpg' },
+    by: 'Alex',
+    completedDate: '2026-12-29',
+    logId: 'sl_checkset01'
+  });
+  assert.equal(done.ok, true);
+  assert.equal(done.plan.nextCheckDate, '2027-01-12');
+  assert.equal(done.plan.nextDueDate, '2027-01-26');
+  assert.equal(done.log.entryKind, 'spray');
+});
+
+test('a one-time spray with a follow-up stays active until the check', () => {
+  const once = Object.assign({}, plan, { intervalDays: 0, checkAfterDays: 7 });
+  const done = S.completePlan(once, {
+    photo: { url: 'https://example.com/done.jpg' },
+    by: 'Crew',
+    completedDate: '2026-12-29'
+  });
+  assert.equal(done.ok, true);
+  assert.equal(done.plan.active, true);
+  assert.equal(done.plan.nextDueDate, '');
+  assert.equal(done.plan.nextCheckDate, '2027-01-05');
+});
+
+test('follow-up check requires a photo and outcome, then records history', () => {
+  const waiting = Object.assign({}, plan, {
+    intervalDays: 0,
+    nextDueDate: '',
+    nextCheckDate: '2026-12-29',
+    checkAfterDays: 7
+  });
+  const missing = S.logFollowUpCheck(waiting, { by: 'Crew', completedDate: '2026-12-29' });
+  assert.equal(missing.ok, false);
+  assert.ok(missing.errors.includes('photo'));
+  assert.ok(missing.errors.includes('outcome'));
+
+  const cleared = S.logFollowUpCheck(waiting, {
+    photo: { url: 'https://example.com/check.jpg', path: 'sprays/logs/sl_check0001/done_abcd1234.jpg' },
+    outcome: 'cleared',
+    by: 'Alex',
+    at: '2026-12-29T16:00:00.000Z',
+    completedDate: '2026-12-29',
+    notes: 'Spots gone',
+    logId: 'sl_check0001'
+  });
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.log.entryKind, 'check');
+  assert.equal(cleared.log.outcome, 'cleared');
+  assert.equal(cleared.plan.nextCheckDate, '');
+  assert.equal(cleared.plan.lastCheckOutcome, 'cleared');
+  assert.equal(cleared.plan.active, false);
+
+  const improving = S.logFollowUpCheck(Object.assign({}, waiting, { intervalDays: 28, nextDueDate: '2027-01-26' }), {
+    photo: { url: 'https://example.com/check.jpg' },
+    outcome: 'improving',
+    completedDate: '2026-12-29'
+  });
+  assert.equal(improving.plan.nextCheckDate, '');
+  assert.equal(improving.plan.active, true);
+  assert.equal(improving.plan.nextDueDate, '2027-01-26');
+
+  const respray = S.logFollowUpCheck(waiting, {
+    photo: { url: 'https://example.com/check.jpg' },
+    outcome: 'needs_respray',
+    completedDate: '2026-12-29'
+  });
+  assert.equal(respray.plan.nextDueDate, '2026-12-29');
+  assert.equal(respray.plan.nextCheckDate, '');
+  assert.equal(respray.plan.active, true);
+});
+
+test('route load-out scopes sprays to this truck and lists due checks', () => {
+  const today = '2026-12-29';
+  const route = { id: 'rt1', date: today, crewId: 'jeremias', stops: [
+    { propId: 'phil-swift' },
+    { propId: 'oak-court' }
+  ] };
+  const crew = [{ id: 'jeremias', name: 'Jeremias' }, { id: 'other', name: 'Other Crew' }];
+  const rows = [
+    Object.assign({}, plan, { assignedCrew: 'Jeremias' }),
+    Object.assign({}, plan, { id: 'sp_oakcourt00001', propId: 'oak-court', propName: 'Oak Court', assignedCrew: 'Other Crew', nextDueDate: today }),
+    Object.assign({}, plan, { id: 'sp_checkdue0001', nextDueDate: '2027-02-01', nextCheckDate: today, checkAfterDays: 7 }),
+    Object.assign({}, plan, { id: 'sp_blankcrew001', propId: 'oak-court', assignedCrew: '', nextDueDate: today })
+  ];
+  const load = S.loadOutForRoute(route, rows, { date: today, crew: crew });
+  assert.deepEqual(load.sprays.map(r => r.plan.id).sort(), ['sp_blankcrew001', 'sp_philswift0001']);
+  assert.deepEqual(load.checks.map(r => r.plan.id), ['sp_checkdue0001']);
+  assert.equal(S.planVisibleOnStop(rows[1], { propId: 'oak-court' }, route, crew), false);
+  assert.equal(S.planVisibleOnStop(rows[1], { propId: 'oak-court', sprayPlanIds: ['sp_oakcourt00001'] }, route, crew), true);
+  assert.equal(S.checkDueOrOverdue(rows[2], today), true);
+  assert.equal(S.kitNeedsTankClean({ mixNotes: 'Clean the tank first, then mix.' }), true);
+  assert.equal(S.kitNeedsTankClean({ mixNotes: 'Fill halfway with water.' }), false);
+});

@@ -87,7 +87,31 @@
     'Cleaning chemical / Product': 'Químico de limpieza / Producto',
     'Cleanout notes': 'Notas de limpieza',
     'No tank cleaning kits yet.': 'Todavía no hay kits de limpieza del tanque.',
-    'Kit type': 'Tipo de kit'
+    'Kit type': 'Tipo de kit',
+    'Sprays to Bring Today': 'Químicos para traer hoy',
+    'View Mix & 3 Photos': 'Ver mezcla y 3 fotos',
+    'Tank Clean': 'Limpia el tanque',
+    'Clean the tank first': 'Limpia el tanque primero',
+    'Follow-Up Checks': 'Revisiones de seguimiento',
+    'Follow-up check due': 'Revisión de seguimiento pendiente',
+    'Log Follow-Up Check': 'Registrar revisión',
+    'Log spray': 'Registrar rocío',
+    'Assigned crew': 'Cuadrilla asignada',
+    'Any crew on this property': 'Cualquier cuadrilla en esta propiedad',
+    'Check after (days)': 'Revisar después (días)',
+    'No follow-up (0 days)': 'Sin revisión (0 días)',
+    'Take a follow-up photo first.': 'Primero toma una foto de la revisión.',
+    'Pick an outcome.': 'Elige un resultado.',
+    'Cleared': 'Problema resuelto',
+    'Improving': 'Mejorando',
+    'Still Active — Needs Respray': 'Sigue activo — Requiere otra aplicación',
+    'Follow-up Check': 'Revisión de seguimiento',
+    'Outcome': 'Resultado',
+    'Checked by': 'Revisado por',
+    'Next check': 'Próxima revisión',
+    'Tap to log spray': 'Toca para registrar',
+    'Tap to log follow-up': 'Toca para registrar revisión',
+    'Spray on this stop': 'Rocío en esta parada'
   };
 
   function isManager() { return state.role === 'manager'; }
@@ -211,6 +235,9 @@
     try {
       if (state.role !== 'manager' && state.currentTab === 'field' && typeof renderFieldView === 'function') renderFieldView();
     } catch (e2) {}
+    try {
+      if (window._openRouteId && typeof openRouteDetail === 'function') openRouteDetail(window._openRouteId);
+    } catch (e3) {}
   }
 
   function rerender() {
@@ -219,6 +246,7 @@
       if (document.getElementById('sp-overlay')) paintOverlay();
       if (state.role !== 'manager' && state.currentTab === 'field' && typeof renderFieldView === 'function') renderFieldView();
       refreshPropertyIfOpen();
+      restoreStopReturn();
     } catch (e) {}
   }
 
@@ -237,6 +265,7 @@
       if (typeof body[k] === 'string' && body[k].indexOf('data:') === 0) body[k] = '';
     });
     if (table === 'sprayPlans' && body.intervalDays != null) body.intervalDays = Math.floor(Number(body.intervalDays) || 0);
+    if (table === 'sprayPlans' && body.checkAfterDays != null) body.checkAfterDays = Math.floor(Number(body.checkAfterDays) || 0);
     return window._fbSDK.setDoc(window._fbSDK.doc(window._db, table, String(rec.id)), body)
       .catch(function (err) {
         toast((err && err.code === 'permission-denied')
@@ -354,6 +383,10 @@
         + (opts.complete !== false && plan.active !== false && S().dueOrOverdue(plan, todayISO())
           ? '<button class="sp-tab on" onclick="sprayStartComplete(\'' + esc(plan.id) + '\')">' + esc(tr('Complete with photo')) + '</button>'
           : '')
+        + (plan.active !== false && S().checkDueOrOverdue(plan, todayISO())
+          ? '<button class="sp-tab on" onclick="sprayStartCheck(\'' + esc(plan.id) + '\')">' + esc(tr('Log Follow-Up Check')) + '</button>'
+          : '')
+        + (plan.nextCheckDate ? '<div class="sp-muted" style="margin-top:6px;">' + esc(tr('Next check')) + ': ' + esc(plan.nextCheckDate) + '</div>' : '')
         + (isManager() ? '<button class="sp-tab" onclick="sprayEditPlan(\'' + esc(plan.id) + '\')">' + esc(tr('Edit')) + '</button>' : '')
       + '</div>'
       + '</div>';
@@ -389,8 +422,8 @@
 
   function crewDueHtml() {
     var today = todayISO();
-    var due = S().sortPlans(plans().filter(function (p) { return S().dueOrOverdue(p, today); }), today);
-    var upcoming = S().sortPlans(plans().filter(function (p) { return S().statusOf(p, today) === 'upcoming'; }), today);
+    var due = S().sortPlans(plans().filter(function (p) { return S().dueOrOverdue(p, today) || S().checkDueOrOverdue(p, today); }), today);
+    var upcoming = S().sortPlans(plans().filter(function (p) { return S().statusOf(p, today) === 'upcoming' && !S().checkDueOrOverdue(p, today); }), today);
     var showUp = !!window._spShowUpcoming;
     var html = '';
     if (!due.length) html += '<div class="sp-card"><div class="sp-muted">' + esc(tr('Nothing due')) + '</div></div>';
@@ -460,9 +493,15 @@
     if (!rows.length) return '<div class="sp-card"><div class="sp-muted">' + esc(tr('No applications logged yet.')) + '</div></div>';
     return rows.map(function (log) {
       var src = photoSrc(log.photo);
+      var isCheck = log.entryKind === 'check';
+      var outcomeLabel = log.outcome === 'cleared' ? tr('Cleared')
+        : log.outcome === 'improving' ? tr('Improving')
+        : log.outcome === 'needs_respray' ? tr('Still Active — Needs Respray') : '';
       return '<div class="sp-card">'
         + '<div style="font-weight:800;">' + esc(log.propName || log.propId) + '</div>'
-        + '<div class="sp-muted">' + esc(log.kitName || '') + ' · ' + esc(tr('Completed by')) + ' ' + esc(log.completedBy || '') + ' · ' + esc(log.completedDate || '') + '</div>'
+        + '<div class="sp-muted">' + esc(isCheck ? tr('Follow-up Check') : (log.kitName || '')) + (isCheck && log.kitName ? ' · ' + esc(log.kitName) : '')
+        + ' · ' + esc(isCheck ? tr('Checked by') : tr('Completed by')) + ' ' + esc(log.completedBy || '') + ' · ' + esc(log.completedDate || '') + '</div>'
+        + (outcomeLabel ? '<div class="sp-rule">' + esc(tr('Outcome')) + ': ' + esc(outcomeLabel) + '</div>' : '')
         + (src ? '<img class="sp-shot" style="margin-top:8px;" src="' + esc(src) + '" alt="" referrerpolicy="no-referrer" onclick="openPhoto(\'' + String(src).replace(/'/g, '') + '\',\'\')"/>' : '')
         + (bi(log.notes, log.notesEs) ? '<div style="margin-top:6px;">' + esc(bi(log.notes, log.notesEs)) + '</div>' : '')
         + '</div>';
@@ -523,6 +562,19 @@
     document.body.appendChild(el);
     return el;
   }
+  function rememberStopReturn(fromEl) {
+    var body = fromEl && fromEl.closest ? fromEl.closest('.stop-body') : null;
+    window._spReturnStop = body && body.id ? { bodyId: body.id } : (window._spReturnStop || null);
+  }
+
+  function restoreStopReturn() {
+    var ret = window._spReturnStop;
+    if (!ret || !ret.bodyId) return;
+    var body = document.getElementById(ret.bodyId);
+    if (body && !body.classList.contains('open') && typeof toggleStop === 'function') toggleStop(ret.bodyId);
+    try { body && body.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+  }
+
   window.sprayCloseOverlay = function () {
     var pending = window._spPendingPlan;
     var wasKit = window._spOverlay && window._spOverlay.kind === 'kit';
@@ -533,7 +585,9 @@
       window._spPendingPlan = null;
       window._spOverlay = { kind: 'plan', draft: pending.draft, fromProperty: !!pending.fromProperty, lockProp: !!pending.lockProp };
       paintPlanForm();
+      return;
     }
+    restoreStopReturn();
   };
 
   function paintOverlay() {
@@ -542,6 +596,9 @@
     else if (kind === 'kit') paintKitForm();
     else if (kind === 'plan') paintPlanForm();
     else if (kind === 'complete') paintComplete();
+    else if (kind === 'check') paintCheck();
+    else if (kind === 'mix') paintMixRef();
+    else if (kind === 'stoppick') paintStopPick();
   }
 
   function tankCleanGuideHtml() {
@@ -730,6 +787,8 @@
     if (document.getElementById('sp-plan-notesEs')) d.notesEs = val('sp-plan-notesEs');
     if (document.getElementById('sp-plan-rule')) d.postSprayRule = val('sp-plan-rule');
     if (document.getElementById('sp-plan-ruleEs')) d.postSprayRuleEs = val('sp-plan-ruleEs');
+    if (document.getElementById('sp-plan-crew')) d.assignedCrew = val('sp-plan-crew');
+    if (document.getElementById('sp-plan-check')) d.checkAfterDays = val('sp-plan-check');
     if (document.getElementById('sp-plan-active')) d.active = !!document.getElementById('sp-plan-active').checked;
     if (window._spOverlay) window._spOverlay.draft = d;
     return d;
@@ -795,6 +854,14 @@
       + '<button class="sp-tab" type="button" style="display:block;width:100%;margin:0 0 12px;" onclick="sprayNewKitFromPlan()">+ ' + esc(tr('New Mix Kit')) + '</button>'
       + field('sp-plan-days', tr('Every (days)'), d.intervalDays, 'number')
       + field('sp-plan-due', tr('Next due date'), d.nextDueDate, 'date')
+      + field('sp-plan-check', tr('Check after (days)'), d.checkAfterDays || 0, 'number')
+      + '<label class="sp-label">' + esc(tr('Assigned crew')) + '</label>'
+      + '<select class="sp-field" id="sp-plan-crew"><option value="">' + esc(tr('Any crew on this property')) + '</option>'
+      + (state.crew || []).map(function (c) {
+        var key = c.name || c.id;
+        var selected = d.assignedCrew && (d.assignedCrew === c.name || d.assignedCrew === c.id);
+        return '<option value="' + esc(key) + '"' + (selected ? ' selected' : '') + '>' + esc(c.name || c.id) + '</option>';
+      }).join('') + '</select>'
       + field('sp-plan-area', tr('Target area') + ' (' + tr('English') + ')', d.targetArea, 'textarea')
       + field('sp-plan-areaEs', tr('Target area') + ' (' + tr('Spanish') + ')', d.targetAreaEs, 'textarea')
       + field('sp-plan-notes', tr('Notes') + ' (' + tr('English') + ')', d.notes, 'textarea')
@@ -906,7 +973,15 @@
         logId: logId
       });
       if (!out.ok) { toast(tr('Take a completion photo first.')); return; }
-      Promise.all([saveDoc('sprayLogs', out.log), saveDoc('sprayPlans', out.plan)]).then(function () {
+      var savedPlan = Object.assign({}, plan, {
+        nextDueDate: out.plan.nextDueDate,
+        lastCompletedAt: out.plan.lastCompletedAt,
+        lastCompletedBy: out.plan.lastCompletedBy,
+        active: out.plan.active,
+        updatedAt: out.plan.updatedAt,
+        nextCheckDate: out.plan.nextCheckDate || ''
+      });
+      Promise.all([saveDoc('sprayLogs', out.log), saveDoc('sprayPlans', savedPlan)]).then(function () {
         toast('✓ ' + tr('Sprayed'));
         window.sprayCloseOverlay();
         rerender();
@@ -920,18 +995,217 @@
     });
   };
 
-  window.sprayStopTaskHtml = function (propId, stop) {
+  function stopPlansForBanner(propId, routeId) {
+    var route = (state.routes || []).find(function (r) { return r && r.id === routeId; }) || null;
+    var stop = null;
+    if (route) {
+      stop = (route.stops || []).find(function (s) { return s && s.propId === propId; }) || { propId: propId };
+      if (typeof RouteStopNotes !== 'undefined' && RouteStopNotes.resolveStopForDisplay) {
+        stop = RouteStopNotes.resolveStopForDisplay(route, stop);
+      }
+    } else {
+      stop = { propId: propId };
+    }
+    if (typeof RouteStopNotes === 'undefined') return [];
+    var rows = RouteStopNotes.plansForStop(stop, plans(), todayISO(), route, state.crew || []);
+    if (rows.length) return rows;
+    var ids = RouteStopNotes.stopSprayPlanIds(stop);
+    if (!ids.length) return [];
+    return plans().filter(function (p) { return p && p.active !== false && ids.indexOf(p.id) >= 0; });
+  }
+
+  window.sprayOpenStopBanner = function (fromEl, propId, routeId) {
+    rememberStopReturn(fromEl);
+    ensureStyles();
+    ensureArrays();
+    var rows = stopPlansForBanner(propId, routeId);
+    var due = rows.filter(function (p) { return S().dueOrOverdue(p, todayISO()); });
+    var checks = rows.filter(function (p) { return S().checkDueOrOverdue(p, todayISO()); });
+    if (due.length === 1 && !checks.length) {
+      window.sprayStartComplete(due[0].id);
+      return;
+    }
+    if (!due.length && checks.length === 1) {
+      window.sprayStartCheck(checks[0].id);
+      return;
+    }
+    if (!due.length && !checks.length) {
+      if (rows.length === 1) { window.sprayStartComplete(rows[0].id); return; }
+      if (rows.length > 1) {
+        window._spOverlay = { kind: 'stoppick', propId: propId, routeId: routeId, planIds: rows.map(function (p) { return p.id; }) };
+        paintStopPick();
+      }
+      return;
+    }
+    window._spOverlay = { kind: 'stoppick', propId: propId, routeId: routeId, planIds: rows.map(function (p) { return p.id; }) };
+    paintStopPick();
+  };
+
+  function paintStopPick() {
+    var o = window._spOverlay || {};
+    var rows = (o.planIds || []).map(findPlan).filter(Boolean);
+    var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
+      + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button></div>'
+      + '<div class="sp-title">' + esc(tr('Spray on this stop')) + '</div>';
+    rows.forEach(function (plan) {
+      var kit = findKit(plan.kitId) || {};
+      if (S().dueOrOverdue(plan, todayISO())) {
+        html += '<button type="button" class="sp-btn sp-btn-green" style="margin-top:10px;" onclick="sprayStartComplete(\'' + esc(plan.id) + '\')">'
+          + esc(S().kitLabel(kit, lang()) || plan.propName) + ' · ' + esc(tr('Log spray')) + ' →</button>';
+      }
+      if (S().checkDueOrOverdue(plan, todayISO())) {
+        html += '<button type="button" class="sp-btn sp-btn-ghost" style="margin-top:10px;" onclick="sprayStartCheck(\'' + esc(plan.id) + '\')">'
+          + esc(S().kitLabel(kit, lang()) || plan.propName) + ' · ' + esc(tr('Log Follow-Up Check')) + ' →</button>';
+      }
+    });
+    overlayRoot().innerHTML = html;
+  }
+
+  window.sprayOpenMixRef = function (kitId) {
+    var kit = findKit(kitId);
+    if (!kit) return;
+    ensureStyles();
+    window._spOverlay = { kind: 'mix', kitId: kitId };
+    paintMixRef();
+  };
+
+  function paintMixRef() {
+    var o = window._spOverlay || {};
+    var kit = findKit(o.kitId) || {};
+    var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
+      + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button></div>'
+      + '<div class="sp-title">' + esc(tr('View Mix & 3 Photos')) + '</div>'
+      + '<div class="sp-muted" style="margin-bottom:8px;">Ver mezcla y 3 fotos</div>'
+      + mixPhotosHtml(kit)
+      + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Grab this chemical')) + ': ' + esc(bi(kit.chemicalName, kit.chemicalNameEs)) + '</div>'
+      + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Measure this amount')) + ': ' + esc(bi(kit.amountText, kit.amountTextEs)) + '</div>'
+      + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Use this jug')) + ': ' + esc(bi(kit.jugName, kit.jugNameEs)) + '</div>'
+      + (S().kitNeedsTankClean(kit) ? '<div class="sp-rule">⚠ ' + esc(tr('Tank Clean')) + ' / Limpia el tanque</div>' : '')
+      + (bi(kit.mixNotes, kit.mixNotesEs) ? '<div class="sp-muted" style="margin-top:8px;">' + esc(bi(kit.mixNotes, kit.mixNotesEs)) + '</div>' : '')
+      + '<button class="sp-tab" style="margin-top:12px;" onclick="sprayOpenGuide()">' + esc(tr('How to spray')) + '</button>';
+    overlayRoot().innerHTML = html;
+  }
+
+  window.sprayStartCheck = function (planId) {
+    var plan = findPlan(planId);
+    if (!plan) return;
+    ensureStyles();
+    window._spOverlay = { kind: 'check', planId: planId, photo: '', notes: '', outcome: '' };
+    paintCheck();
+  };
+
+  window.spraySetCheckOutcome = function (outcome) {
+    if (!window._spOverlay || window._spOverlay.kind !== 'check') return;
+    var notesEl = document.getElementById('sp-check-notes');
+    if (notesEl) window._spOverlay.notes = notesEl.value;
+    window._spOverlay.outcome = outcome;
+    paintCheck();
+  };
+
+  function paintCheck() {
+    var o = window._spOverlay || {};
+    var plan = findPlan(o.planId);
+    if (!plan) { window.sprayCloseOverlay(); return; }
+    var kit = findKit(plan.kitId) || {};
+    var src = photoSrc(o.photo);
+    function outcomeBtn(id, label) {
+      var on = o.outcome === id;
+      return '<button type="button" class="sp-btn ' + (on ? 'sp-btn-green' : 'sp-btn-ghost') + '" style="margin-top:8px;" onclick="spraySetCheckOutcome(\'' + id + '\')">'
+        + esc(tr(label)) + '</button>';
+    }
+    var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
+      + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button></div>'
+      + '<div class="sp-title">' + esc(tr('Log Follow-Up Check')) + '</div>'
+      + '<div class="sp-muted" style="margin-bottom:8px;">Registrar revisión · ' + esc(plan.propName || '') + ' · ' + esc(S().kitLabel(kit, lang())) + '</div>'
+      + '<div class="sp-card"><div class="sp-shot-label">' + esc(tr('Log Follow-Up Check')) + '</div>'
+      + (src ? '<img class="sp-shot" src="' + esc(src) + '" alt=""/>' : '<div class="sp-muted">' + esc(tr('Take a follow-up photo first.')) + '</div>')
+      + '<div class="sp-row" style="margin-top:8px;">'
+        + '<label class="sp-tab">' + esc(tr('Camera')) + '<input class="sp-file" type="file" accept="image/*" capture="environment" onchange="sprayCheckPhoto(this)"/></label>'
+        + '<label class="sp-tab">' + esc(tr('Library')) + '<input class="sp-file" type="file" accept="image/*" onchange="sprayCheckPhoto(this)"/></label>'
+      + '</div></div>'
+      + outcomeBtn('cleared', 'Cleared')
+      + outcomeBtn('improving', 'Improving')
+      + outcomeBtn('needs_respray', 'Still Active — Needs Respray')
+      + field('sp-check-notes', tr('Notes (optional)'), o.notes, 'textarea')
+      + '<button class="sp-btn sp-btn-green" onclick="spraySubmitCheck()">' + esc(tr('Save')) + '</button>';
+    overlayRoot().innerHTML = html;
+  }
+
+  window.sprayCheckPhoto = function (input) {
+    var f = input && input.files && input.files[0];
+    if (!f) return;
+    input.value = '';
+    var notesEl = document.getElementById('sp-check-notes');
+    if (notesEl && window._spOverlay) window._spOverlay.notes = notesEl.value;
+    readAndCompress(f, function (dataUrl) {
+      window._spOverlay.photo = { url: dataUrl, path: '', at: new Date().toISOString(), by: who() };
+      paintCheck();
+    });
+  };
+
+  window.spraySubmitCheck = function () {
+    var o = window._spOverlay || {};
+    var plan = findPlan(o.planId);
+    if (!plan) return;
+    var notesEl = document.getElementById('sp-check-notes');
+    var notes = notesEl ? notesEl.value : (o.notes || '');
+    if (!S().photoOk(o.photo)) { toast(tr('Take a follow-up photo first.')); return; }
+    if (!o.outcome) { toast(tr('Pick an outcome.')); return; }
+    if (S().hasMoney(notes)) { toast(tr('Leave prices out.')); return; }
+    var logId = S().newId(S().LOG_PREFIX);
+    var rand = Math.random().toString(36).slice(2, 10);
+    var path = S().logPhotoPath(logId, rand);
+    var dataUrl = photoSrc(o.photo);
+    var kit = findKit(plan.kitId) || {};
+    function finish(url) {
+      var photo = { url: url, path: path, at: new Date().toISOString(), by: who() };
+      var out = S().logFollowUpCheck(plan, {
+        photo: photo,
+        outcome: o.outcome,
+        notes: lang() === 'es' ? '' : notes,
+        notesEs: lang() === 'es' ? notes : '',
+        by: who(),
+        at: new Date().toISOString(),
+        completedDate: todayISO(),
+        kitName: S().kitLabel(kit, 'en'),
+        logId: logId
+      });
+      if (!out.ok) { toast(tr('Take a follow-up photo first.')); return; }
+      var savedPlan = Object.assign({}, plan, {
+        nextDueDate: out.plan.nextDueDate,
+        nextCheckDate: out.plan.nextCheckDate || '',
+        lastCheckAt: out.plan.lastCheckAt,
+        lastCheckBy: out.plan.lastCheckBy,
+        lastCheckOutcome: out.plan.lastCheckOutcome,
+        lastCheckNotes: out.plan.lastCheckNotes,
+        active: out.plan.active,
+        updatedAt: out.plan.updatedAt
+      });
+      Promise.all([saveDoc('sprayLogs', out.log), saveDoc('sprayPlans', savedPlan)]).then(function () {
+        toast('✓ ' + tr('Saved'));
+        window.sprayCloseOverlay();
+        rerender();
+        afterSprayWrite();
+      });
+    }
+    if (window._dlFixture || String(dataUrl).indexOf('data:') !== 0) { finish(dataUrl); return; }
+    uploadOrKeep(dataUrl, path, function (url) {
+      if (!url) return;
+      finish(url);
+    });
+  };
+
+  window.sprayStopTaskHtml = function (propId, stop, route) {
     ensureStyles();
     ensureArrays();
     window.sprayEnsureListeners();
-    // Spray cards on a stop are truck-scoped. A stop with no notes /
-    // sprayPlanIds must not show another crew's spray at this property.
-    if (!stop || typeof RouteStopNotes === 'undefined' || !RouteStopNotes.stopHasSprayScope(stop)) return '';
-    var rows = S().sortPlans(RouteStopNotes.plansForStop(stop, plans(), todayISO()), todayISO());
+    if (!stop || typeof RouteStopNotes === 'undefined') return '';
+    var rows = S().sortPlans(RouteStopNotes.plansForStop(stop, plans(), todayISO(), route, state.crew || []), todayISO());
     if (!rows.length) return '';
     return rows.map(function (plan) {
       var kit = findKit(plan.kitId) || {};
       var dueNow = S().dueOrOverdue(plan, todayISO());
+      var checkNow = S().checkDueOrOverdue(plan, todayISO());
       return '<div class="sp-box">'
         + '<div style="font-size:11px;font-weight:800;color:var(--green);letter-spacing:1px;margin-bottom:6px;">🌿 ' + esc(tr('Fertilizing & Spraying')) + (dueNow ? ' · ' + esc(tr('On this stop today')) : '') + '</div>'
         + '<div class="sp-row" style="justify-content:space-between;margin-bottom:6px;"><div style="font-weight:800;">' + esc(S().kitLabel(kit, lang())) + '</div>' + statusChip(plan) + '</div>'
@@ -940,6 +1214,7 @@
         + '<div class="sp-muted">' + esc(tr('Use this jug')) + ': ' + esc(bi(kit.jugName, kit.jugNameEs)) + '</div>'
         + (bi(plan.postSprayRule, plan.postSprayRuleEs) ? '<div class="sp-rule">⚠ ' + esc(bi(plan.postSprayRule, plan.postSprayRuleEs)) + '</div>' : '')
         + (dueNow ? '<button class="sp-btn sp-btn-green" style="margin-top:8px;" onclick="sprayStartComplete(\'' + esc(plan.id) + '\')">' + esc(tr('Complete with photo')) + '</button>' : '')
+        + (checkNow ? '<button class="sp-btn sp-btn-green" style="margin-top:8px;" onclick="sprayStartCheck(\'' + esc(plan.id) + '\')">' + esc(tr('Log Follow-Up Check')) + '</button>' : '')
         + '<button class="sp-tab" style="margin-top:8px;" onclick="sprayOpenGuide()">' + esc(tr('How to spray')) + '</button>'
         + '</div>';
     }).join('');
@@ -957,15 +1232,20 @@
     var when = new Date().toISOString();
     state.properties = [
       { id: 'phil-swift', name: 'TEST Phil Swift', address: '100 Example Lane', services: ['Fertilize'], serviceDays: [], notes: 'Property-wide: lock the side gate after service.' },
-      { id: 'oak-court', name: 'TEST Oak Court', address: '200 Example Lane', services: [], serviceDays: [], notes: 'Property-wide: park on the street.' }
+      { id: 'oak-court', name: 'TEST Oak Court', address: '200 Example Lane', services: [], serviceDays: [], notes: 'Property-wide: park on the street.' },
+      { id: 'eileen', name: 'TEST Eileen', address: '300 Example Lane', services: [], serviceDays: [], notes: '' }
     ];
-    state.crew = [{ id: 'test-crew', name: 'TEST Crew', role: 'Crew' }];
+    state.crew = [
+      { id: 'test-crew', name: 'TEST Crew', role: 'Crew' },
+      { id: 'other-crew', name: 'Other Crew', role: 'Crew' }
+    ];
     state.routes = [{
       id: 'rt-today', date: today, day: new Date().toLocaleDateString('en-US', { weekday: 'long' }),
       name: 'TEST spray route', crewId: 'test-crew', status: 'Scheduled',
       stops: [
-        { propId: 'phil-swift', completed: false, completedServices: [], notes: 'Spray Strobe 50WDG on the front and side turf. This truck only.', sprayPlanIds: ['sp_philswift0001'] },
-        { propId: 'oak-court', completed: false, completedServices: [] }
+        { propId: 'phil-swift', completed: false, completedServices: [], notes: 'Spray Strobe 50WDG on the front and side turf. This truck only.', sprayPlanIds: ['sp_philswift0001', 'sp_philswift0002'] },
+        { propId: 'oak-court', completed: false, completedServices: [] },
+        { propId: 'eileen', completed: false, completedServices: [], notes: "Eileen's front entry rock install", projectId: 'prj_eileenrock01' }
       ]
     }];
     state.workOrders = [];
@@ -980,8 +1260,8 @@
       amountTextEs: '2 onzas en 2 galones',
       jugName: '2-gallon pump sprayer',
       jugNameEs: 'Bomba de 2 galones',
-      mixNotes: 'Fill halfway with water, add 2 oz, then top off.',
-      mixNotesEs: 'Llena hasta la mitad con agua, agrega 2 onzas y termina de llenar.',
+      mixNotes: 'Clean the tank first. Fill halfway with water, add 2 oz, then top off.',
+      mixNotesEs: 'Limpia el tanque primero. Llena hasta la mitad con agua, agrega 2 onzas y termina de llenar.',
       photoProduct: { url: swatch('STROBE 50WDG', '#1d4ed8'), path: 'fixture/product.jpg' },
       photoMeasure: { url: swatch('2 OZ LINE', '#b45309'), path: 'fixture/measure.jpg' },
       photoJug: { url: swatch('2-GAL JUG', '#0f766e'), path: 'fixture/jug.jpg' },
@@ -1028,11 +1308,12 @@
         notes: 'Regular scheduled fungicide.', notesEs: 'Fungicida programado regular.',
         postSprayRule: 'Keep irrigation off for 48 hours after spraying',
         postSprayRuleEs: 'Mantener el riego apagado 48 horas después de rociar',
-        active: true, createdAt: when, createdBy: 'TEST Manager', updatedAt: when
+        active: true, assignedCrew: 'TEST Crew', checkAfterDays: 14,
+        createdAt: when, createdBy: 'TEST Manager', updatedAt: when
       }),
       S().normalizePlan({
         id: 'sp_oakcourt00001', propId: 'oak-court', propName: 'TEST Oak Court', kitId: fert.id,
-        intervalDays: 42, nextDueDate: S().addDays(today, -3),
+        intervalDays: 42, nextDueDate: S().addDays(today, -3), assignedCrew: 'Other Crew',
         targetArea: 'All turf', targetAreaEs: 'Todo el césped',
         postSprayRule: 'Keep people and pets off until dry',
         postSprayRuleEs: 'Personas y mascotas fuera hasta que se seque',
@@ -1041,6 +1322,7 @@
       S().normalizePlan({
         id: 'sp_philswift0002', propId: 'phil-swift', propName: 'TEST Phil Swift', kitId: fert.id,
         intervalDays: 42, nextDueDate: S().addDays(today, 10),
+        checkAfterDays: 7, nextCheckDate: today, assignedCrew: 'TEST Crew',
         targetArea: 'Back turf', targetAreaEs: 'Césped de atrás',
         postSprayRule: 'Water in within 24 hours',
         postSprayRuleEs: 'Regar dentro de 24 horas',
@@ -1064,6 +1346,29 @@
         notesEs: 'Césped del frente listo'
       })
     ];
+    state.projects = [{
+      id: 'prj_eileenrock01',
+      name: 'TEST Eileen front entry rock',
+      nameEs: 'Piedra de la entrada de Eileen',
+      propertyId: 'eileen',
+      propertyName: 'TEST Eileen',
+      addressLabel: '300 Example Lane',
+      date: today,
+      description: 'Install rock at the front entry. Upload before and after photos.',
+      assignedTo: '__team__',
+      kind: 'single'
+    }];
+    state.projectSections = [{
+      id: 'sec_eileenrock01',
+      projectId: 'prj_eileenrock01',
+      stopKey: 'main',
+      stopLabel: 'TEST Eileen',
+      name: 'Front entry',
+      status: 'open',
+      beforePhotos: [],
+      afterPhotos: [],
+      referenceImages: []
+    }];
     var asCrew = /(?:\?|&)as=crew(?:&|$)/.test(location.search || '');
     var asEs = /(?:\?|&)lang=es(?:&|$)/.test(location.search || '');
     try { localStorage.setItem('dl_spray_lang', asEs ? 'es' : 'en'); } catch (e) {}

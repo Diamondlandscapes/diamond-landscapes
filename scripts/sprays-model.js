@@ -16,6 +16,9 @@
   var PHOTO_SLOTS = ['product', 'measure', 'jug'];
   var MAX_TEXT = 400;
   var MAX_NAME = 120;
+  var MAX_CREW = 80;
+  var CHECK_OUTCOMES = ['cleared', 'improving', 'needs_respray'];
+  var LOG_KINDS = ['spray', 'check'];
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
@@ -107,6 +110,29 @@
     return 0;
   }
 
+  function checkAfterDaysOf(raw) {
+    if (!raw || raw.checkAfterDays == null || raw.checkAfterDays === '') return 0;
+    var d = Math.floor(Number(raw.checkAfterDays));
+    if (!isFinite(d) || d < 0) return 0;
+    return Math.min(d, 90);
+  }
+
+  function outcomeOf(raw) {
+    var s = cleanText(raw, 40);
+    return CHECK_OUTCOMES.indexOf(s) >= 0 ? s : '';
+  }
+
+  function logKindOf(raw) {
+    var s = cleanText(raw, 20);
+    return LOG_KINDS.indexOf(s) >= 0 ? s : '';
+  }
+
+  function kitNeedsTankClean(kit) {
+    kit = kit || {};
+    var blob = [kit.mixNotes, kit.mixNotesEs, kit.name, kit.nameEs].join(' ').toLowerCase();
+    return /clean(?:ing)? (?:the )?tank|tank[- ]clean|rinse (?:the )?tank|limpi(?:ar|eza) (?:el )?tanque|enjuag(?:a|ar) (?:el )?tanque/.test(blob);
+  }
+
   function normalizeKit(raw) {
     raw = raw || {};
     return {
@@ -163,6 +189,13 @@
       active: raw.active === false ? false : true,
       lastCompletedAt: cleanText(raw.lastCompletedAt, 40),
       lastCompletedBy: cleanText(raw.lastCompletedBy, 80),
+      assignedCrew: cleanText(raw.assignedCrew, MAX_CREW),
+      checkAfterDays: checkAfterDaysOf(raw),
+      nextCheckDate: validDate(raw.nextCheckDate) ? raw.nextCheckDate : '',
+      lastCheckAt: cleanText(raw.lastCheckAt, 40),
+      lastCheckBy: cleanText(raw.lastCheckBy, 80),
+      lastCheckOutcome: outcomeOf(raw.lastCheckOutcome),
+      lastCheckNotes: cleanText(raw.lastCheckNotes, MAX_TEXT),
       createdAt: cleanText(raw.createdAt, 40),
       createdBy: cleanText(raw.createdBy, 80),
       updatedAt: cleanText(raw.updatedAt, 40)
@@ -175,9 +208,11 @@
     if (!plan.propId) errors.push('propId');
     if (!plan.kitId) errors.push('kitId');
     if (!plan.nextDueDate) errors.push('nextDueDate');
-    ['propName', 'targetArea', 'targetAreaEs', 'notes', 'notesEs', 'postSprayRule', 'postSprayRuleEs'].forEach(function (k) {
+    ['propName', 'targetArea', 'targetAreaEs', 'notes', 'notesEs', 'postSprayRule', 'postSprayRuleEs',
+      'assignedCrew', 'lastCheckNotes'].forEach(function (k) {
       if (hasMoney(plan[k])) errors.push(k + '-money');
     });
+    if (plan.checkAfterDays < 0 || plan.checkAfterDays > 90) errors.push('checkAfterDays');
     return errors;
   }
 
@@ -194,6 +229,21 @@
   function dueOrOverdue(plan, today) {
     var s = statusOf(plan, today);
     return s === 'due' || s === 'overdue';
+  }
+
+  function checkDueOrOverdue(plan, today) {
+    plan = normalizePlan(plan);
+    today = validDate(today) ? today : todayISO();
+    if (!plan.active) return false;
+    if (!plan.nextCheckDate) return false;
+    return plan.nextCheckDate <= today;
+  }
+
+  function sprayDueOnDate(plan, routeDate) {
+    plan = normalizePlan(plan);
+    routeDate = validDate(routeDate) ? routeDate : todayISO();
+    if (!plan.active || !plan.nextDueDate) return false;
+    return plan.nextDueDate <= routeDate;
   }
 
   function nextDueAfterComplete(plan, completedDate) {
@@ -230,7 +280,9 @@
       dueDateAtCompletion: validDate(raw.dueDateAtCompletion) ? raw.dueDateAtCompletion : '',
       photo: raw.photo || '',
       notes: cleanText(raw.notes, MAX_TEXT),
-      notesEs: cleanText(raw.notesEs, MAX_TEXT)
+      notesEs: cleanText(raw.notesEs, MAX_TEXT),
+      entryKind: logKindOf(raw.entryKind),
+      outcome: outcomeOf(raw.outcome)
     };
   }
 
@@ -247,11 +299,16 @@
     var date = validDate(opts.completedDate) ? opts.completedDate : todayISO(at);
     var by = cleanText(opts.by, 80) || 'Crew';
     var nextDue = nextDueAfterComplete(plan, date);
+    var checkDays = plan.checkAfterDays || 0;
+    var nextCheck = checkDays > 0 ? addDays(date, checkDays) : '';
+    // One-time sprays with a follow-up stay active until the check is cleared.
+    var stayActive = plan.intervalDays ? true : (checkDays > 0);
     var nextPlan = Object.assign({}, plan, {
       lastCompletedAt: at,
       lastCompletedBy: by,
-      nextDueDate: nextDue || plan.nextDueDate,
-      active: plan.intervalDays ? true : false,
+      nextDueDate: nextDue || (plan.intervalDays ? plan.nextDueDate : (stayActive ? '' : plan.nextDueDate)),
+      nextCheckDate: nextCheck,
+      active: stayActive,
       updatedAt: at
     });
     var log = normalizeLog({
@@ -267,9 +324,154 @@
       dueDateAtCompletion: plan.nextDueDate,
       photo: opts.photo,
       notes: opts.notes,
-      notesEs: opts.notesEs
+      notesEs: opts.notesEs,
+      entryKind: 'spray',
+      outcome: ''
     });
     return { ok: true, plan: nextPlan, log: log };
+  }
+
+  function logFollowUpCheck(plan, opts) {
+    opts = opts || {};
+    plan = normalizePlan(plan);
+    var errors = [];
+    var outcome = outcomeOf(opts.outcome);
+    if (!plan.id) errors.push('plan');
+    if (!plan.active) errors.push('inactive');
+    if (!photoOk(opts.photo)) errors.push('photo');
+    if (!outcome) errors.push('outcome');
+    if (hasMoney(opts.notes) || hasMoney(opts.notesEs)) errors.push('notes-money');
+    if (errors.length) return { ok: false, errors: errors };
+    var at = opts.at || new Date().toISOString();
+    var date = validDate(opts.completedDate) ? opts.completedDate : todayISO(at);
+    var by = cleanText(opts.by, 80) || 'Crew';
+    var notes = cleanText(opts.notes, MAX_TEXT);
+    var notesEs = cleanText(opts.notesEs, MAX_TEXT);
+    var nextPlan = Object.assign({}, plan, {
+      lastCheckAt: at,
+      lastCheckBy: by,
+      lastCheckOutcome: outcome,
+      lastCheckNotes: notes || notesEs,
+      nextCheckDate: '',
+      updatedAt: at
+    });
+    if (outcome === 'cleared' && !plan.intervalDays) {
+      nextPlan.active = false;
+    }
+    if (outcome === 'needs_respray') {
+      nextPlan.nextDueDate = date;
+      nextPlan.active = true;
+    }
+    var log = normalizeLog({
+      id: opts.logId || newId(LOG_PREFIX),
+      planId: plan.id,
+      propId: plan.propId,
+      propName: plan.propName,
+      kitId: plan.kitId,
+      kitName: cleanText(opts.kitName, MAX_NAME),
+      completedAt: at,
+      completedBy: by,
+      completedDate: date,
+      dueDateAtCompletion: plan.nextCheckDate || plan.nextDueDate,
+      photo: opts.photo,
+      notes: notes,
+      notesEs: notesEs,
+      entryKind: 'check',
+      outcome: outcome
+    });
+    return { ok: true, plan: nextPlan, log: log };
+  }
+
+  function crewKeys(route, crewList) {
+    var keys = [];
+    function add(v) {
+      v = cleanText(v, MAX_CREW).toLowerCase();
+      if (v && keys.indexOf(v) < 0) keys.push(v);
+    }
+    if (!route) return keys;
+    add(route.crewId);
+    add(route.crewName);
+    add(route.assignedCrew);
+    var id = cleanText(route.crewId, MAX_CREW);
+    (crewList || []).forEach(function (c) {
+      if (!c) return;
+      if (id && c.id === id) {
+        add(c.id);
+        add(c.name);
+      }
+    });
+    return keys;
+  }
+
+  function assignedCrewMatches(plan, route, crewList) {
+    plan = normalizePlan(plan);
+    var assigned = cleanText(plan.assignedCrew, MAX_CREW).toLowerCase();
+    if (!assigned) return true;
+    return crewKeys(route, crewList).indexOf(assigned) >= 0;
+  }
+
+  function stopPlanIds(stop) {
+    if (!stop || !Array.isArray(stop.sprayPlanIds)) return [];
+    var out = [];
+    var seen = {};
+    stop.sprayPlanIds.forEach(function (id) {
+      var clean = cleanText(id, 40);
+      if (!clean || seen[clean]) return;
+      seen[clean] = true;
+      out.push(clean);
+    });
+    return out;
+  }
+
+  // A plan is for THIS truck when:
+  // - the stop lists the plan id, or
+  // - assignedCrew is blank (any crew servicing that property), or
+  // - assignedCrew matches the route lead / crew key.
+  // If the stop lists sprayPlanIds, only those ids are in scope for the stop.
+  function planVisibleOnStop(plan, stop, route, crewList) {
+    plan = normalizePlan(plan);
+    if (!plan.active || !stop) return false;
+    if (stop.propId && plan.propId && plan.propId !== stop.propId) return false;
+    var ids = stopPlanIds(stop);
+    if (ids.length) return ids.indexOf(plan.id) >= 0;
+    if (!plan.assignedCrew) return true;
+    return assignedCrewMatches(plan, route, crewList);
+  }
+
+  function routeStops(route, stops) {
+    if (Array.isArray(stops) && stops.length) return stops;
+    return (route && Array.isArray(route.stops)) ? route.stops : [];
+  }
+
+  function loadOutForRoute(route, plans, opts) {
+    opts = opts || {};
+    var date = validDate(opts.date) ? opts.date : ((route && validDate(route.date)) ? route.date : todayISO());
+    var crewList = opts.crew || [];
+    var stops = routeStops(route, opts.stops);
+    var sprays = [];
+    var checks = [];
+    var seenSpray = {};
+    var seenCheck = {};
+    stops.forEach(function (stop) {
+      (plans || []).forEach(function (raw) {
+        var plan = normalizePlan(raw);
+        if (!planVisibleOnStop(plan, stop, route, crewList)) return;
+        var row = { plan: plan, stop: stop, propId: stop.propId || plan.propId, propName: plan.propName };
+        if (sprayDueOnDate(plan, date) && !seenSpray[plan.id]) {
+          seenSpray[plan.id] = true;
+          sprays.push(row);
+        }
+        if (checkDueOrOverdue(plan, date) && !seenCheck[plan.id]) {
+          seenCheck[plan.id] = true;
+          checks.push(row);
+        }
+      });
+    });
+    return { date: date, sprays: sprays, checks: checks };
+  }
+
+  function dueChecksForProperty(plans, propId, today) {
+    return plansForProperty(plans, propId).filter(function (p) { return checkDueOrOverdue(p, today); });
   }
 
   function plansForProperty(plans, propId) {
@@ -445,6 +647,7 @@
     PLAN_PREFIX: PLAN_PREFIX,
     LOG_PREFIX: LOG_PREFIX,
     PHOTO_SLOTS: PHOTO_SLOTS,
+    CHECK_OUTCOMES: CHECK_OUTCOMES,
     MAX_PHOTO_BYTES: 1500 * 1024,
     todayISO: todayISO,
     validDate: validDate,
@@ -461,17 +664,26 @@
     photoOk: photoOk,
     kitPhotosReady: kitPhotosReady,
     intervalDaysOf: intervalDaysOf,
+    checkAfterDaysOf: checkAfterDaysOf,
+    kitNeedsTankClean: kitNeedsTankClean,
     normalizeKit: normalizeKit,
     kitErrors: kitErrors,
     normalizePlan: normalizePlan,
     planErrors: planErrors,
     statusOf: statusOf,
     dueOrOverdue: dueOrOverdue,
+    checkDueOrOverdue: checkDueOrOverdue,
+    sprayDueOnDate: sprayDueOnDate,
     nextDueAfterComplete: nextDueAfterComplete,
     bilingual: bilingual,
     kitLabel: kitLabel,
     normalizeLog: normalizeLog,
     completePlan: completePlan,
+    logFollowUpCheck: logFollowUpCheck,
+    assignedCrewMatches: assignedCrewMatches,
+    planVisibleOnStop: planVisibleOnStop,
+    loadOutForRoute: loadOutForRoute,
+    dueChecksForProperty: dueChecksForProperty,
     plansForProperty: plansForProperty,
     allPlansForProperty: allPlansForProperty,
     logsForProperty: logsForProperty,

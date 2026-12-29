@@ -68,11 +68,13 @@
     var notes = stopHasRouteNote(stop) ? stopNoteText(stop) : stopNoteText(src);
     var ids = stopSprayPlanIds(stop).length ? stopSprayPlanIds(stop) : stopSprayPlanIds(src);
     var note = trimText(stop.note) ? stop.note : (src.note || stop.note || '');
-    if (notes === stop.notes && ids === stop.sprayPlanIds && note === (stop.note || '')) return stop;
+    var projectId = trimText(stop.projectId) ? stop.projectId : (src.projectId || stop.projectId || '');
+    if (notes === stop.notes && ids === stop.sprayPlanIds && note === (stop.note || '') && projectId === (stop.projectId || '')) return stop;
     return Object.assign({}, stop, {
       notes: notes,
       note: note,
-      sprayPlanIds: ids
+      sprayPlanIds: ids,
+      projectId: projectId
     });
   }
 
@@ -90,22 +92,34 @@
     return String(plan.nextDueDate) <= String(today);
   }
 
-  function plansForStop(stop, plans, today) {
-    if (!stopHasSprayScope(stop)) return [];
+  function appCrew() {
+    var st = appState();
+    return (st && Array.isArray(st.crew)) ? st.crew : [];
+  }
+
+  function planDueOrCheck(plan, today) {
+    var Sprays = root.Sprays;
+    if (Sprays && typeof Sprays.dueOrOverdue === 'function' && Sprays.dueOrOverdue(plan, today)) return true;
+    if (Sprays && typeof Sprays.checkDueOrOverdue === 'function' && Sprays.checkDueOrOverdue(plan, today)) return true;
+    return planIsDueOrOverdue(plan, today);
+  }
+
+  function planVisibleHere(plan, stop, route, crewList) {
+    var Sprays = root.Sprays;
+    if (Sprays && typeof Sprays.planVisibleOnStop === 'function') {
+      return Sprays.planVisibleOnStop(plan, stop, route, crewList || appCrew());
+    }
+    if (!stopHasSprayScope(stop)) return false;
+    var ids = stopSprayPlanIds(stop);
+    if (ids.length) return ids.indexOf(plan.id) >= 0;
+    return notesMentionSpray(stopNoteText(stop)) && plan.propId === (stop && stop.propId);
+  }
+
+  function plansForStop(stop, plans, today, route, crewList) {
     today = todayISO(today);
     var list = (plans || []).filter(function (p) { return p && p.active !== false; });
-    var ids = stopSprayPlanIds(stop);
-    var propId = stop && stop.propId;
-    if (ids.length) {
-      var want = {};
-      ids.forEach(function (id) { want[id] = true; });
-      return list.filter(function (p) {
-        return want[p.id] && (!propId || !p.propId || p.propId === propId);
-      });
-    }
-    if (!notesMentionSpray(stopNoteText(stop))) return [];
     return list.filter(function (p) {
-      return p.propId === propId && planIsDueOrOverdue(p, today);
+      return planVisibleHere(p, stop, route, crewList) && planDueOrCheck(p, today);
     });
   }
 
@@ -118,18 +132,111 @@
     return { t: t, tf: tf };
   }
 
-  function noteBannerHtml(stop, opts) {
-    var text = stopNoteText(stop);
-    if (!trimText(text)) return '';
+  function stopActionPlanIds(stop, opts) {
+    opts = opts || {};
+    var plans = opts.plans || appState().sprayPlans || [];
+    return plansForStop(stop, plans, opts.today, opts.route, opts.crew).map(function (p) { return p.id; });
+  }
+
+  function projectComplete(project, sections) {
+    if (!project) return true;
+    var rows = (sections || []).filter(function (s) { return s && s.projectId === project.id; });
+    if (!rows.length) return false;
+    return rows.every(function (s) { return s.status === 'done' || s.completedAt; });
+  }
+
+  function openProjectForStop(stop, opts) {
+    opts = opts || {};
+    var st = appState();
+    var projects = opts.projects || st.projects || [];
+    var sections = opts.sections || st.projectSections || [];
+    var wantId = stop && trimText(stop.projectId);
+    var i;
+    if (wantId) {
+      for (i = 0; i < projects.length; i++) {
+        if (projects[i] && projects[i].id === wantId && !projectComplete(projects[i], sections)) return projects[i];
+      }
+    }
+    var propId = stop && stop.propId;
+    if (!propId) return null;
+    for (i = 0; i < projects.length; i++) {
+      var p = projects[i];
+      if (p && p.propertyId === propId && !projectComplete(p, sections)) return p;
+    }
+    return null;
+  }
+
+  function stopHasOpenFlag(stop, opts) {
+    opts = opts || {};
+    var flags = opts.flags || appState().flags || [];
+    var propId = stop && stop.propId;
+    if (!propId) return false;
+    return flags.some(function (f) { return f && f.propId === propId && !f.resolved; });
+  }
+
+  function bannerDestination(stop, opts) {
+    opts = opts || {};
+    var actionIds = stopActionPlanIds(stop, opts);
+    var sprayIds = stopSprayPlanIds(stop);
+    if (sprayIds.length || actionIds.length) return { kind: 'spray', actionIds: actionIds };
+    if (!stopHasRouteNote(stop)) return { kind: '' };
+    var project = openProjectForStop(stop, opts);
+    if (project) return { kind: 'project', projectId: project.id };
+    if (stopHasOpenFlag(stop, opts)) return { kind: 'flag' };
+    return { kind: '' };
+  }
+
+  function tapHint(stop, opts) {
     var tr = translator(opts);
-    var body = esc(tr.tf(text)).replace(/\r\n|\r|\n/g, '<br>');
-    return '<div class="route-stop-note" style="background:rgba(249,115,22,.16);border:2px solid rgba(249,115,22,.7);border-radius:10px;padding:12px 14px;margin:8px 0 10px;box-shadow:0 0 0 1px rgba(249,115,22,.2);">'
-      + '<div style="font-size:11px;font-weight:800;color:#fb923c;letter-spacing:.6px;text-transform:uppercase;margin-bottom:6px;line-height:1.35;">🧪 '
-      + esc(tr.t('Spray / Stop Note (This Truck Only)'))
+    var dest = bannerDestination(stop, opts);
+    if (dest.kind === 'spray') {
+      var today = todayISO(opts && opts.today);
+      var plans = (opts && opts.plans) || appState().sprayPlans || [];
+      var rows = plansForStop(stop, plans, today, opts && opts.route, opts && opts.crew);
+      var Sprays = root.Sprays;
+      var hasSpray = rows.some(function (p) { return planIsDueOrOverdue(p, today); });
+      var hasCheck = rows.some(function (p) {
+        return Sprays && typeof Sprays.checkDueOrOverdue === 'function' && Sprays.checkDueOrOverdue(p, today);
+      });
+      if (hasSpray || !hasCheck) return tr.t('Tap to log spray') + ' / Toca para registrar';
+      return tr.t('Tap to log follow-up') + ' / Toca para registrar revisión';
+    }
+    if (dest.kind === 'project') return tr.t('Tap to open project & upload photos') + ' / Toca para abrir proyecto y subir fotos';
+    if (dest.kind === 'flag') return tr.t('Tap to open flags & photos') + ' / Toca para abrir banderas y fotos';
+    return '';
+  }
+
+  function noteBannerHtml(stop, opts) {
+    opts = opts || {};
+    var text = stopNoteText(stop);
+    var dest = bannerDestination(stop, opts);
+    var sprayIds = stopSprayPlanIds(stop);
+    var isSpray = dest.kind === 'spray' || sprayIds.length > 0;
+    if (!trimText(text) && !isSpray) return '';
+    var tr = translator(opts);
+    var body = trimText(text) ? esc(tr.tf(text)).replace(/\r\n|\r|\n/g, '<br>') : '';
+    var clickable = dest.kind === 'spray' || dest.kind === 'project' || dest.kind === 'flag';
+    var propId = esc((stop && stop.propId) || '');
+    var routeId = esc((opts.route && opts.route.id) || '');
+    var hint = clickable ? tapHint(stop, opts) : '';
+    var tag = clickable ? 'button' : 'div';
+    var extra = clickable
+      ? ' type="button" onclick="typeof routeStopBannerTap===\'function\'&&routeStopBannerTap(this,\'' + propId + '\',\'' + routeId + '\')" '
+      : ' ';
+    var icon = isSpray ? '🧪 ' : '📝 ';
+    var title = isSpray ? tr.t('Spray (This Truck Only)') : tr.t('Stop Note (This Truck Only)');
+    return '<' + tag + extra + 'class="route-stop-note" style="display:block;width:100%;text-align:left;background:rgba(249,115,22,.16);border:2px solid rgba(249,115,22,.7);border-radius:10px;padding:12px 14px;margin:8px 0 10px;box-shadow:0 0 0 1px rgba(249,115,22,.2);'
+      + (clickable ? 'cursor:pointer;min-height:44px;color:inherit;font:inherit;' : '') + '">'
+      + '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">'
+      + '<div style="min-width:0;flex:1;">'
+      + '<div style="font-size:11px;font-weight:800;color:#fb923c;letter-spacing:.6px;text-transform:uppercase;margin-bottom:6px;line-height:1.35;">' + icon
+      + esc(title)
       + '</div>'
-      + '<div style="font-size:14px;color:var(--text);line-height:1.45;white-space:normal;word-break:break-word;">'
-      + body
-      + '</div></div>';
+      + (body ? '<div style="font-size:14px;color:var(--text);line-height:1.45;white-space:normal;word-break:break-word;">' + body + '</div>' : '')
+      + (hint ? '<div style="margin-top:8px;font-size:13px;font-weight:800;color:#fb923c;">' + esc(hint) + '</div>' : '')
+      + '</div>'
+      + (clickable ? '<span aria-hidden="true" style="flex-shrink:0;font-size:22px;line-height:1;color:#fb923c;font-weight:800;">›</span>' : '')
+      + '</div></' + tag + '>';
   }
 
   // app-core.js declares `let state`, which is visible to later classic
@@ -164,31 +271,46 @@
   function sprayBannerHtml(stop, opts) {
     opts = opts || {};
     var plans = opts.plans || appState().sprayPlans || [];
-    var rows = plansForStop(stop, plans, opts.today);
+    var rows = plansForStop(stop, plans, opts.today, opts.route, opts.crew);
     if (!rows.length) return '';
     var tr = translator(opts);
     var today = todayISO(opts.today);
+    var Sprays = root.Sprays;
     var html = '<div class="route-stop-spray" style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.4);border-radius:10px;padding:10px 12px;margin:0 0 10px;">'
       + '<div style="font-size:11px;font-weight:800;color:var(--green);letter-spacing:.6px;text-transform:uppercase;margin-bottom:8px;">🌿 '
       + esc(tr.t('Spray for this truck'))
       + '</div>';
     rows.forEach(function (plan) {
       var dueNow = planIsDueOrOverdue(plan, today);
+      var checkNow = Sprays && typeof Sprays.checkDueOrOverdue === 'function' && Sprays.checkDueOrOverdue(plan, today);
       var id = esc(plan.id);
-      html += '<button type="button" onclick="typeof sprayStartComplete===\'function\'&&sprayStartComplete(\'' + id + '\')" '
-        + 'style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;margin-bottom:6px;background:var(--bg3);border:1px solid rgba(34,197,94,.35);border-radius:10px;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;text-align:left;min-height:44px;">'
-        + '<span style="min-width:0;flex:1;">' + esc(planLabel(plan, opts))
-        + (dueNow ? ' · ' + esc(tr.t('Due today')) : '')
-        + '</span>'
-        + '<span style="flex-shrink:0;color:var(--green);font-size:12px;">' + esc(tr.t('Log spray')) + ' →</span>'
-        + '</button>';
+      if (dueNow) {
+        html += '<button type="button" onclick="typeof sprayStartComplete===\'function\'&&sprayStartComplete(\'' + id + '\')" '
+          + 'style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;margin-bottom:6px;background:var(--bg3);border:1px solid rgba(34,197,94,.35);border-radius:10px;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;text-align:left;min-height:44px;">'
+          + '<span style="min-width:0;flex:1;">' + esc(planLabel(plan, opts))
+          + ' · ' + esc(tr.t('Due today'))
+          + '</span>'
+          + '<span style="flex-shrink:0;color:var(--green);font-size:12px;">' + esc(tr.t('Log spray')) + ' →</span>'
+          + '</button>';
+      }
+      if (checkNow) {
+        html += '<button type="button" onclick="typeof sprayStartCheck===\'function\'&&sprayStartCheck(\'' + id + '\')" '
+          + 'style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px;margin-bottom:6px;background:var(--bg3);border:1px solid rgba(250,204,21,.4);border-radius:10px;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;text-align:left;min-height:44px;">'
+          + '<span style="min-width:0;flex:1;">' + esc(planLabel(plan, opts))
+          + ' · ' + esc(tr.t('Follow-up check due'))
+          + '</span>'
+          + '<span style="flex-shrink:0;color:var(--yellow);font-size:12px;">' + esc(tr.t('Log Follow-Up Check')) + ' →</span>'
+          + '</button>';
+      }
     });
     html += '</div>';
     return html;
   }
 
   function extrasHtml(stop, opts) {
-    return noteBannerHtml(stop, opts) + sprayBannerHtml(stop, opts);
+    // Keep the stop close-out screen clean: one orange banner, no extra
+    // inline spray forms. Tapping the banner opens the log / check modal.
+    return noteBannerHtml(stop, opts);
   }
 
   var api = {
@@ -202,7 +324,10 @@
     plansForStop: plansForStop,
     noteBannerHtml: noteBannerHtml,
     sprayBannerHtml: sprayBannerHtml,
-    extrasHtml: extrasHtml
+    extrasHtml: extrasHtml,
+    stopActionPlanIds: stopActionPlanIds,
+    bannerDestination: bannerDestination,
+    openProjectForStop: openProjectForStop
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -211,7 +336,39 @@
     var resolved = resolveStopForDisplay(route, stop);
     return extrasHtml(resolved, {
       t: typeof root.t === 'function' ? root.t : null,
-      tf: typeof root.tf === 'function' ? root.tf : null
+      tf: typeof root.tf === 'function' ? root.tf : null,
+      route: route,
+      today: route && route.date ? route.date : null
     });
+  };
+
+  root.routeStopBannerTap = function (fromEl, propId, routeId) {
+    var st = appState();
+    var route = ((st && st.routes) || []).find(function (r) { return r && r.id === routeId; }) || null;
+    var stop = route ? ((route.stops || []).find(function (s) { return s && s.propId === propId; }) || { propId: propId }) : { propId: propId };
+    stop = resolveStopForDisplay(route, stop);
+    var dest = bannerDestination(stop, {
+      route: route,
+      today: route && route.date ? route.date : null,
+      plans: (st && st.sprayPlans) || [],
+      crew: (st && st.crew) || [],
+      projects: (st && st.projects) || [],
+      sections: (st && st.projectSections) || [],
+      flags: (st && st.flags) || []
+    });
+    if (dest.kind === 'spray' && typeof root.sprayOpenStopBanner === 'function') {
+      root.sprayOpenStopBanner(fromEl, propId, routeId);
+      return;
+    }
+    if (dest.kind === 'project' && dest.projectId && typeof root.openProject === 'function') {
+      root.openProject(dest.projectId);
+      return;
+    }
+    if (dest.kind === 'flag') {
+      var manager = st && st.role === 'manager';
+      if (manager && typeof root.openManagerFlagDetail === 'function') root.openManagerFlagDetail(propId);
+      else if (typeof root.openCrewPropFlags === 'function') root.openCrewPropFlags(propId);
+      else if (routeId && typeof root.openStopCompletion === 'function') root.openStopCompletion(routeId, propId);
+    }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

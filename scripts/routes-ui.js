@@ -236,6 +236,7 @@ function setRouteDay(d) { // legacy compat
 function openRouteDetail(id) {
   const r = state.routes.find(x => x.id === id);
   if (!r) return;
+  window._openRouteId = id;
   const crew = state.crew.find(c => c.id === r.crewId);
   // Build editable title
   const rpTitle = document.getElementById('rp-title');
@@ -355,6 +356,9 @@ function openRouteDetail(id) {
       html += '<button class="btn btn-green" onclick="addStopToRoute(\''+ r.id +'\')" style="width:100%;font-size:13px;padding:8px 14px;">+ Add Stop</button>';
       html += '</div></div>';
     }
+  if (typeof sprayRouteLoadOutHtml === 'function') {
+    html += sprayRouteLoadOutHtml(r, stops, r.date || state.routeDate);
+  }
   if (!stops.length) {
     html += `<div style="font-size:13px;color:var(--text4);text-align:center;padding:16px;">No stops added yet</div>`;
   } else {
@@ -4833,9 +4837,17 @@ var UI_ES = {
   'Complete':                     'Completar',
   'Complete Job':                 'Completar Trabajo',
   'Spray / Stop Note (This Truck Only)': 'Fumigación / Nota de esta parada (Solo este camión)',
+  'Stop Note (This Truck Only)':  'Nota de esta parada (Solo este camión)',
+  'Spray (This Truck Only)':      'Fumigación (Solo este camión)',
   'Spray for this truck':         'Rocío de este camión',
   'Due today':                    'Vence hoy',
   'Log spray':                    'Registrar rocío',
+  'Follow-up check due':          'Revisión de seguimiento pendiente',
+  'Log Follow-Up Check':          'Registrar revisión',
+  'Tap to log spray':             'Toca para registrar',
+  'Tap to log follow-up':         'Toca para registrar revisión',
+  'Tap to open project & upload photos': 'Toca para abrir proyecto y subir fotos',
+  'Tap to open flags & photos':   'Toca para abrir banderas y fotos',
   'open flag':                    'bandera abierta',
   'open flags':                   'banderas abiertas',
   'tap to view':                  'toca para ver',

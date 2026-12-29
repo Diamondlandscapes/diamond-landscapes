@@ -8,7 +8,7 @@ Example: Phil Swift's Strobe 50WDG fungicide — exact chemical, exact amount, e
 
 - **Manager.** Menu → **Fertilizing & Spraying**. Tabs: Due / Overdue / Upcoming, Mix kits, Schedule, History. Instant EN/ES switch on the screen.
 - **Manager property.** Open a property and use **Fertilizing & Spraying** on that card: assigned schedules, mix-kit photo thumbnails, post-spray rules, add/edit/pause, and recent spray history. **+ Add Spray Schedule** is pre-filled with that property. **+ New Mix Kit** creates a kit without leaving the property.
-- **Crew.** Same menu item, plus a spray box on today's route stop only when that stop has a this-truck note or `sprayPlanIds`. Other crews at the same property do not see that spray. My Jobs shows the 3 mix photos, amount, jug, post-spray rule, and **How to spray**. Crew still cannot open the manager property panel.
+- **Crew.** Same menu item, plus a morning **Sprays to Bring Today / Químicos para traer hoy** card at the top of My Jobs when this truck has a due spray or follow-up check. On the stop card, a plain this-truck note stays **📝 Stop Note (This Truck Only)**. If that stop has `projectId` or an open project on the same property, tapping the note opens the project so the crew can view the reference photo and upload before/after photos (**Tap to open project & upload photos / Toca para abrir proyecto y subir fotos**). If there is no project and no spray, but the property has an open flag, tapping opens the flags / photo path. When the stop has `sprayPlanIds` or a matched due spray / follow-up for this truck, the orange box is **🧪 Spray (This Truck Only)** and tapping it (**Tap to log spray / Toca para registrar**) opens the spray log or follow-up check. Back returns to that same stop. The stop close-out screen stays free of extra inline spray forms. A plan shows for this truck when `assignedCrew` is blank, matches the route crew, or the stop lists the plan in `sprayPlanIds`. Crew still cannot open the manager property panel.
 
 ## Mix kit (3 photos)
 
@@ -24,9 +24,11 @@ A mix kit is either **Treatment / Tratamiento** or **Tank Cleaning / Limpieza de
 
 ## Schedule and completion
 
-A plan has a property, mix kit, interval in days (0 = one-time), next due date, bilingual target area / notes, and a bilingual post-spray rule.
+A plan has a property, mix kit, interval in days (0 = one-time), next due date, optional `assignedCrew`, optional `checkAfterDays` (0–90), bilingual target area / notes, and a bilingual post-spray rule.
 
-Crew marks a spray complete with a **required photo** and optional notes. The app stores `completedBy` + timestamp, writes a history row, and advances `nextDueDate` by the interval (from the day it was actually sprayed). A one-time plan is marked inactive.
+Crew marks a spray complete with a **required photo** and optional notes. The app stores `completedBy` + timestamp, writes a history row, and advances `nextDueDate` by the interval (from the day it was actually sprayed). If `checkAfterDays` is set, `nextCheckDate` becomes the spray date plus those days. A one-time plan with no follow-up is marked inactive; a one-time plan with a follow-up stays active until the check is cleared.
+
+**Log Follow-Up Check / Registrar revisión** needs a photo and one outcome: Cleared, Improving, or Still Active — Needs Respray. The history row uses `entryKind: "check"` so the property timeline reads Applied → Follow-up Check → Next Application.
 
 ## How to spray
 
@@ -42,7 +44,7 @@ Photos: `sprays/kits/{kitId}/{product|measure|jug}_xxxxxxxx.jpg` and `sprays/log
 
 ## Rules (not deployed)
 
-- `firestore.sprays.rules` — paste before the golden catch-all. Manager writes kits and plans. Crew reads all three collections, creates logs, and may update only completion fields on a plan.
+- `firestore.sprays.rules` — paste before the golden catch-all. Manager and `isBot()` read and create/update kits and plans (bot cannot delete). Crew reads all three collections, creates logs, and may update only completion / follow-up fields on a plan. `isBot()` may read logs. New plan/log fields are optional so older docs still save.
 - `storage.sprays.rules` — manager writes kit photos; crew + manager write completion photos; JPEG &lt; 1500 KB.
 
 ## Local preview (no Firebase)
