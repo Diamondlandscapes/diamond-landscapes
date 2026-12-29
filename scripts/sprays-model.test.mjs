@@ -1,8 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const S = require('./sprays-model.js');
+const scriptDir = dirname(fileURLToPath(import.meta.url));
+
+function routeLoadOutHtml(route, plans, crew, kits) {
+  const sandbox = {
+    console,
+    state: {
+      sprayPlans: plans,
+      sprayKits: kits || [kit],
+      crew: crew || [],
+      properties: [],
+      routeDate: route.date
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(readFileSync(join(scriptDir, 'sprays-model.js'), 'utf8'), sandbox);
+  sandbox.sprayUi = {
+    lang: () => 'en',
+    tr: (s) => s,
+    bi: (en, es) => en || es || '',
+    esc: (s) => String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+    findKit: (id) => (sandbox.state.sprayKits || []).find((k) => k && k.id === id) || null,
+    ensureStyles() {},
+    ensureArrays() {}
+  };
+  vm.runInContext(readFileSync(join(scriptDir, 'sprays-route-ui.js'), 'utf8'), sandbox);
+  return sandbox.sprayRouteLoadOutHtml(route, route.stops, route.date);
+}
 
 const kit = {
   id: 'sk_strobe50wdg01',
@@ -260,6 +294,44 @@ test('route load-out scopes sprays to this truck and lists due checks', () => {
   assert.equal(S.checkDueOrOverdue(rows[2], today), true);
   assert.equal(S.kitNeedsTankClean({ mixNotes: 'Clean the tank first, then mix.' }), true);
   assert.equal(S.kitNeedsTankClean({ mixNotes: 'Fill halfway with water.' }), false);
+});
+
+test('mowing crew sees follow-up checks on a visited property but not another truck spray', () => {
+  const today = '2026-12-29';
+  const mowRoute = { id: 'rt-mow', date: today, crewId: 'mowers', stops: [{ propId: 'oak-court' }] };
+  const crew = [{ id: 'mowers', name: 'Mow Crew' }, { id: 'jeremias', name: 'Jeremias' }];
+  const sprayPlan = Object.assign({}, plan, {
+    id: 'sp_oakcourt00001', propId: 'oak-court', propName: 'Oak Court',
+    assignedCrew: 'Jeremias', nextDueDate: today
+  });
+  const checkPlan = Object.assign({}, plan, {
+    id: 'sp_checkdue0001', propId: 'oak-court', propName: 'Oak Court',
+    assignedCrew: 'Jeremias', nextDueDate: '2027-02-01', nextCheckDate: today, checkAfterDays: 7
+  });
+  const load = S.loadOutForRoute(mowRoute, [sprayPlan, checkPlan], { date: today, crew: crew });
+  assert.deepEqual(load.sprays.map((r) => r.plan.id), []);
+  assert.deepEqual(load.checks.map((r) => r.plan.id), ['sp_checkdue0001']);
+  assert.equal(S.planVisibleOnStop(sprayPlan, { propId: 'oak-court' }, mowRoute, crew), false);
+  assert.equal(S.checkVisibleOnStop(checkPlan, { propId: 'oak-court' }), true);
+});
+
+test('route load-out card omits Sprays to Bring Today when only follow-up checks are due', () => {
+  const today = '2026-12-29';
+  const mowRoute = { id: 'rt-mow', date: today, crewId: 'mowers', stops: [{ propId: 'oak-court' }] };
+  const crew = [{ id: 'mowers', name: 'Mow Crew' }, { id: 'jeremias', name: 'Jeremias' }];
+  const checkPlan = Object.assign({}, plan, {
+    id: 'sp_checkdue0001', propId: 'oak-court', propName: 'Oak Court',
+    assignedCrew: 'Jeremias', nextDueDate: '2027-02-01', nextCheckDate: today, checkAfterDays: 7
+  });
+  const html = routeLoadOutHtml(mowRoute, [checkPlan], crew, [kit]);
+  assert.equal(html.includes('Sprays to Bring Today'), false);
+  assert.equal(html.includes('Químicos para traer hoy'), false);
+  assert.match(html, /Follow-Up Checks Today \(No Spray Needed\)/);
+  assert.match(html, /Revisiones con foto hoy \(sin químico\)/);
+  assert.match(html, /Oak Court/);
+  assert.match(html, /Front and side turf/);
+  assert.match(html, /Log Follow-Up Check/);
+  assert.match(html, /sprayStartCheck\('sp_checkdue0001'\)/);
 });
 
 test('legacy logs without snapshot fields still normalize', () => {

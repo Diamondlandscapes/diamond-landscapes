@@ -650,11 +650,13 @@
     return out;
   }
 
-  // A plan is for THIS truck when:
+  // A spray is for THIS truck when:
   // - the stop lists the plan id, or
   // - assignedCrew is blank (any crew servicing that property), or
   // - assignedCrew matches the route lead / crew key.
   // If the stop lists sprayPlanIds, only those ids are in scope for the stop.
+  // Follow-up checks use checkVisibleOnStop instead: any crew visiting the
+  // property can inspect, even when assignedCrew is another truck.
   function planVisibleOnStop(plan, stop, route, crewList) {
     plan = normalizePlan(plan);
     if (!plan.active || !stop) return false;
@@ -663,6 +665,15 @@
     if (ids.length) return ids.indexOf(plan.id) >= 0;
     if (!plan.assignedCrew) return true;
     return assignedCrewMatches(plan, route, crewList);
+  }
+
+  // Any crew visiting this property can see a due follow-up check.
+  // assignedCrew and sprayPlanIds do not hide the photo inspection.
+  function checkVisibleOnStop(plan, stop) {
+    plan = normalizePlan(plan);
+    if (!plan.active || !stop) return false;
+    if (!stop.propId || !plan.propId) return false;
+    return plan.propId === stop.propId;
   }
 
   function routeStops(route, stops) {
@@ -682,13 +693,12 @@
     stops.forEach(function (stop) {
       (plans || []).forEach(function (raw) {
         var plan = normalizePlan(raw);
-        if (!planVisibleOnStop(plan, stop, route, crewList)) return;
         var row = { plan: plan, stop: stop, propId: stop.propId || plan.propId, propName: plan.propName };
-        if (sprayDueOnDate(plan, date) && !seenSpray[plan.id]) {
+        if (planVisibleOnStop(plan, stop, route, crewList) && sprayDueOnDate(plan, date) && !seenSpray[plan.id]) {
           seenSpray[plan.id] = true;
           sprays.push(row);
         }
-        if (checkDueOrOverdue(plan, date) && !seenCheck[plan.id]) {
+        if (checkVisibleOnStop(plan, stop) && checkDueOrOverdue(plan, date) && !seenCheck[plan.id]) {
           seenCheck[plan.id] = true;
           checks.push(row);
         }
@@ -924,6 +934,7 @@
     shareHasMoney: shareHasMoney,
     assignedCrewMatches: assignedCrewMatches,
     planVisibleOnStop: planVisibleOnStop,
+    checkVisibleOnStop: checkVisibleOnStop,
     loadOutForRoute: loadOutForRoute,
     dueChecksForProperty: dueChecksForProperty,
     plansForProperty: plansForProperty,
