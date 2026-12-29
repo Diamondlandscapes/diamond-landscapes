@@ -65,6 +65,20 @@
   .toast.show{ opacity:1; }
   .star{ font-size:34px; cursor:pointer; color:var(--border2); transition:color .1s; }
   .star.on{ color:var(--yellow); }
+  .tp-brand{ font-size:11px; font-weight:800; letter-spacing:.5px; color:var(--green); text-transform:uppercase; }
+  .tp-title{ font-size:18px; font-weight:800; margin:6px 0; }
+  .tp-sub,.tp-muted,.tp-foot{ color:var(--text3); font-size:12px; line-height:1.45; }
+  .tp-card,.tp-hist,.tp-contact{ background:var(--bg3); border:1px solid var(--border2); border-radius:12px; padding:12px; margin:10px 0; }
+  .tp-latest-head,.tp-contact-row{ display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; }
+  .tp-kicker,.tp-label{ font-size:10px; font-weight:800; letter-spacing:.4px; text-transform:uppercase; color:var(--green); }
+  .tp-pill{ background:rgba(63,185,80,.15); color:var(--green); border-radius:999px; padding:3px 8px; font-size:11px; font-weight:800; }
+  .tp-row{ margin-top:10px; }
+  .tp-value{ font-size:14px; font-weight:800; margin-top:2px; }
+  .tp-care{ background:rgba(210,153,34,.12); border-radius:10px; padding:10px; margin-top:10px; }
+  .tp-next{ background:rgba(63,185,80,.1); border-radius:10px; padding:10px; margin-top:10px; }
+  .tp-section-title{ font-size:14px; font-weight:800; margin:12px 0 6px; }
+  .tp-btn-outline{ flex:1; text-align:center; text-decoration:none; border:1px solid var(--border2); border-radius:10px; padding:10px 8px; color:var(--text); font-weight:700; font-size:12px; }
+  .tp-foot{ text-align:center; margin-top:8px; }
   @media (min-width:768px){
     .wrap{ padding-top:32px; }
     .overlay{ align-items:center; }
@@ -127,6 +141,12 @@
         <div id="upcoming-events-list"></div>
       </div>
 
+      <div class="card" id="treatments-section">
+        <div style="font-size:10px;font-weight:700;letter-spacing:.6px;color:var(--green);text-transform:uppercase;margin-bottom:8px;">Treatments</div>
+        <div id="treatments-body"><div style="font-size:13px;color:var(--text3);">Loading treatments…</div></div>
+        <div style="font-size:12px;color:var(--text3);margin-top:8px;">Questions? Call 561-341-9315 or email contact@yourdiamondlawn.com</div>
+      </div>
+
       <div id="last-visit-section" style="display:none;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
           <div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:.5px;">YOUR YARD — LAST VISIT</div>
@@ -183,7 +203,7 @@
 // on the current version instead of a stale one. Uses its own version key,
 // separate from the main app's — same origin, but a different page with an
 // independent release cycle.
-var PORTAL_VERSION = '2026-10-13-v2';
+var PORTAL_VERSION = '2026-12-29-treatments-b';
 (function(){
   try{
     var v=localStorage.getItem('portal_version');
@@ -198,9 +218,10 @@ var PORTAL_VERSION = '2026-10-13-v2';
   }catch(e){}
 })();
 </script>
+<script src="treatment-view.js?v=20261229u"></script>
 <script type="module">
 import { initializeApp, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, collection, query, where, getDocs, addDoc, doc, setDoc }
+import { getFirestore, collection, query, where, getDocs, addDoc, doc, setDoc, getDoc }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getStorage, ref, uploadString, getDownloadURL }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
@@ -243,7 +264,9 @@ let selectedRating = 0;
 // error here previously meant the entire script stopped executing right
 // here, silently, and every button in the app would do nothing at all.
 try {
-  signInAnonymously(getAuth(fbApp)).catch(function(e){ console.warn('Auth failed:', e.message); });
+  if (!/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '')) {
+    signInAnonymously(getAuth(fbApp)).catch(function(e){ console.warn('Auth failed:', e.message); });
+  }
 } catch(e) {
   console.error('Auth setup threw synchronously:', e);
 }
@@ -391,7 +414,10 @@ function showMainScreen() {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('main-screen').style.display = 'block';
 
-  var firstName = (currentProp.name || '').split(' ')[0] || 'there';
+  var displayName = (window.TreatmentView && currentProp.customerDisplayName)
+    ? currentProp.customerDisplayName
+    : String(currentProp.customerDisplayName || currentProp.portalName || currentProp.name || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+  var firstName = (displayName || '').split(' ')[0] || 'there';
   document.getElementById('main-greeting').textContent = 'Welcome back, ' + firstName;
 
   var switcherBtn = document.getElementById('property-switcher-btn');
@@ -419,10 +445,45 @@ function showMainScreen() {
   document.getElementById('info-phone').textContent = currentProp.phone || 'No phone on file';
   document.getElementById('info-address').textContent = currentProp.address || '';
 
+  if (/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '')) {
+    loadTreatments();
+    renderRatingStars();
+    var req = document.getElementById('request-history');
+    if (req) req.innerHTML = '<div style="text-align:center;color:var(--text4);font-size:13px;padding:20px 0;">No requests yet</div>';
+    return;
+  }
   loadLastVisitPhoto();
   loadUpcomingEvents();
+  loadTreatments();
   loadRequestHistory();
   renderRatingStars();
+}
+
+async function loadTreatments() {
+  var body = document.getElementById('treatments-body');
+  if (!body) return;
+  var V = window.TreatmentView;
+  body.innerHTML = '<div style="font-size:13px;color:var(--text3);">Loading treatments…</div>';
+  if (/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '') && V) {
+    body.innerHTML = V.renderShare(V.fixtureShare(), { compact: true });
+    return;
+  }
+  var token = currentProp && currentProp.treatmentShareToken;
+  if (!V || !V.tokenOk(token)) {
+    body.innerHTML = '<div style="font-size:13px;color:var(--text3);">No treatments logged yet</div>';
+    return;
+  }
+  try {
+    var snap = await getDoc(doc(db, 'treatmentShares', token));
+    if (!snap.exists()) {
+      body.innerHTML = '<div style="font-size:13px;color:var(--text3);">No treatments logged yet</div>';
+      return;
+    }
+    body.innerHTML = V.renderShare(snap.data() || {}, { compact: true });
+  } catch (e) {
+    console.warn('treatments unavailable:', e.message);
+    body.innerHTML = '<div style="font-size:13px;color:var(--text3);">No treatments logged yet</div>';
+  }
 }
 
 // ── Last visit photo — pulled from the crew's completed-stop photo, not a
@@ -814,6 +875,20 @@ function compressPhoto(dataUrl, maxSize, quality, callback) {
   };
   img.onerror = function() { callback(dataUrl); };
   img.src = dataUrl;
+}
+
+if (/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '')) {
+  currentProp = {
+    id: 'phil-swift',
+    name: 'Phil Swift (JOINT JOB — 5 people)',
+    customerDisplayName: 'Phil Swift',
+    address: '1275 N Ocean Blvd, Gulf Stream FL',
+    email: 'phil.swift@example.com',
+    treatmentShareToken: 'philSwiftFixtureToken00000000001'
+  };
+  myProperties = [currentProp];
+  currentEmail = currentProp.email;
+  showMainScreen();
 }
 </script>
 </body>

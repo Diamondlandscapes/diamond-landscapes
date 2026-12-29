@@ -1146,6 +1146,7 @@ function openPropDetail(id) {
 
       <div id="prop-edit-${id}" style="display:none;flex-direction:column;gap:10px;">
         <input class="inp" id="pe-name-${id}" value="${p.name||''}" placeholder="Customer name"/>
+        <input class="inp" id="pe-portal-name-${id}" value="${p.customerDisplayName||p.portalName||''}" placeholder="Customer display name (optional — shown on the portal)"/>
         <input class="inp" id="pe-address-${id}" value="${p.address||''}" placeholder="Address"/>
         <input class="inp" id="pe-phone-${id}" value="${p.phone||''}" placeholder="Phone" type="tel"/>
         <input class="inp" id="pe-email-${id}" value="${p.email||''}" placeholder="Email (enables customer portal access)" type="email"/>
@@ -1348,6 +1349,7 @@ function savePropEdit(id) {
   const p = state.properties.find(x => x.id === id);
   if (!p) return;
   p.name       = document.getElementById('pe-name-'+id)?.value.trim()    || p.name;
+  p.customerDisplayName = (document.getElementById('pe-portal-name-'+id)?.value || '').trim();
   p.address    = document.getElementById('pe-address-'+id)?.value.trim() || '';
   p.phone      = document.getElementById('pe-phone-'+id)?.value.trim()   || '';
   p.email      = (document.getElementById('pe-email-'+id)?.value || '').trim().toLowerCase();

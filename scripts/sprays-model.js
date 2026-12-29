@@ -19,6 +19,15 @@
   var MAX_CREW = 80;
   var CHECK_OUTCOMES = ['cleared', 'improving', 'needs_respray'];
   var LOG_KINDS = ['spray', 'check'];
+  var TREATMENT_TYPES = ['fertilization', 'fungicide', 'pest', 'herbicide', 'other'];
+  var EMAIL_STATUSES = ['pending', 'skipped', 'sent', 'review'];
+  var AREA_CHIPS = [
+    { id: 'lawn', en: 'Lawn', es: 'Césped' },
+    { id: 'shrubs', en: 'Shrubs', es: 'Arbustos' },
+    { id: 'palms', en: 'Palms', es: 'Palmas' },
+    { id: 'beds', en: 'Beds', es: 'Jardineras' }
+  ];
+  var TOKEN_RE = /^[a-zA-Z0-9_-]{32,96}$/;
 
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
@@ -125,6 +134,92 @@
   function logKindOf(raw) {
     var s = cleanText(raw, 20);
     return LOG_KINDS.indexOf(s) >= 0 ? s : '';
+  }
+
+  function treatmentTypeOf(raw) {
+    var s = cleanText(raw, 20);
+    return TREATMENT_TYPES.indexOf(s) >= 0 ? s : '';
+  }
+
+  function emailStatusOf(raw) {
+    var s = cleanText(raw, 20);
+    return EMAIL_STATUSES.indexOf(s) >= 0 ? s : '';
+  }
+
+  function inferTreatmentType(kit, plan) {
+    kit = kit || {};
+    plan = plan || {};
+    var blob = [kit.name, kit.nameEs, kit.chemicalName, kit.chemicalNameEs, kit.mixNotes, plan.notes, plan.targetArea].join(' ').toLowerCase();
+    if (/fungicid|strobe|azoxy/.test(blob)) return 'fungicide';
+    if (/fertiliz|granular turf|24-0-11/.test(blob)) return 'fertilization';
+    if (/herbicide|weed|broadleaf/.test(blob)) return 'herbicide';
+    if (/pest|insect|bifenthrin/.test(blob)) return 'pest';
+    return 'other';
+  }
+
+  function tokenOk(token) {
+    return typeof token === 'string' && TOKEN_RE.test(token);
+  }
+
+  function newShareToken() {
+    var chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-';
+    var bytes = [];
+    var i;
+    try {
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        var buf = new Uint8Array(32);
+        crypto.getRandomValues(buf);
+        for (i = 0; i < 32; i++) bytes.push(buf[i]);
+      }
+    } catch (e) {}
+    while (bytes.length < 32) bytes.push(Math.floor(Math.random() * 256));
+    var out = '';
+    for (i = 0; i < 32; i++) out += chars.charAt(bytes[i] % chars.length);
+    return out;
+  }
+
+  // Customer-facing names drop internal crew suffixes such as
+  // "Phil Swift (JOINT JOB — 5 people)". An explicit customerDisplayName
+  // or portalName on the property wins when the manager set one.
+  function customerDisplayName(propOrName) {
+    var raw = '';
+    if (propOrName && typeof propOrName === 'object') {
+      raw = cleanText(propOrName.customerDisplayName || propOrName.portalName, 200)
+        || cleanText(propOrName.name || propOrName.propName, 200);
+    } else {
+      raw = cleanText(propOrName, 200);
+    }
+    var stripped = raw.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    return stripped || raw;
+  }
+
+  function snapshotMoneyError(snap) {
+    snap = snap || {};
+    var keys = ['chemicalName', 'chemicalNameEs', 'activeIngredient', 'treatedArea', 'treatedAreaEs', 'careNote', 'careNoteEs'];
+    for (var i = 0; i < keys.length; i++) {
+      if (hasMoney(snap[keys[i]])) return keys[i] + '-money';
+    }
+    return '';
+  }
+
+  function customerSnapshot(plan, kit, opts, date) {
+    plan = plan || {};
+    kit = kit ? normalizeKit(kit) : {};
+    opts = opts || {};
+    date = validDate(date) ? date : todayISO();
+    var checkDays = checkAfterDaysOf(plan);
+    var nextCheck = validDate(opts.nextCheckDate) ? opts.nextCheckDate : (checkDays > 0 ? addDays(date, checkDays) : '');
+    return {
+      chemicalName: cleanText(opts.chemicalName, MAX_NAME) || kit.chemicalName || cleanText(opts.kitName, MAX_NAME),
+      chemicalNameEs: cleanText(opts.chemicalNameEs, MAX_NAME) || kit.chemicalNameEs || '',
+      activeIngredient: cleanText(opts.activeIngredient, MAX_TEXT),
+      treatmentType: treatmentTypeOf(opts.treatmentType) || inferTreatmentType(kit, plan),
+      treatedArea: cleanText(opts.treatedArea, MAX_TEXT) || cleanText(plan.targetArea, MAX_TEXT),
+      treatedAreaEs: cleanText(opts.treatedAreaEs, MAX_TEXT) || cleanText(plan.targetAreaEs, MAX_TEXT),
+      careNote: cleanText(opts.careNote, MAX_TEXT) || cleanText(plan.postSprayRule, MAX_TEXT),
+      careNoteEs: cleanText(opts.careNoteEs, MAX_TEXT) || cleanText(plan.postSprayRuleEs, MAX_TEXT),
+      nextCheckDate: nextCheck
+    };
   }
 
   function kitNeedsTankClean(kit) {
@@ -282,7 +377,18 @@
       notes: cleanText(raw.notes, MAX_TEXT),
       notesEs: cleanText(raw.notesEs, MAX_TEXT),
       entryKind: logKindOf(raw.entryKind),
-      outcome: outcomeOf(raw.outcome)
+      outcome: outcomeOf(raw.outcome),
+      chemicalName: cleanText(raw.chemicalName, MAX_NAME),
+      chemicalNameEs: cleanText(raw.chemicalNameEs, MAX_NAME),
+      activeIngredient: cleanText(raw.activeIngredient, MAX_TEXT),
+      treatmentType: treatmentTypeOf(raw.treatmentType),
+      treatedArea: cleanText(raw.treatedArea, MAX_TEXT),
+      treatedAreaEs: cleanText(raw.treatedAreaEs, MAX_TEXT),
+      careNote: cleanText(raw.careNote, MAX_TEXT),
+      careNoteEs: cleanText(raw.careNoteEs, MAX_TEXT),
+      nextCheckDate: validDate(raw.nextCheckDate) ? raw.nextCheckDate : '',
+      homeownerEmailStatus: emailStatusOf(raw.homeownerEmailStatus),
+      homeownerEmailSentAt: cleanText(raw.homeownerEmailSentAt, 40)
     };
   }
 
@@ -294,13 +400,18 @@
     if (!plan.active) errors.push('inactive');
     if (!photoOk(opts.photo)) errors.push('photo');
     if (hasMoney(opts.notes) || hasMoney(opts.notesEs)) errors.push('notes-money');
-    if (errors.length) return { ok: false, errors: errors };
+    var kit = opts.kit ? normalizeKit(opts.kit) : { id: plan.kitId };
     var at = opts.at || new Date().toISOString();
     var date = validDate(opts.completedDate) ? opts.completedDate : todayISO(at);
+    var snap = customerSnapshot(plan, kit, opts, date);
+    var moneyKey = snapshotMoneyError(snap);
+    if (moneyKey) errors.push(moneyKey);
+    if (errors.length) return { ok: false, errors: errors };
     var by = cleanText(opts.by, 80) || 'Crew';
     var nextDue = nextDueAfterComplete(plan, date);
     var checkDays = plan.checkAfterDays || 0;
-    var nextCheck = checkDays > 0 ? addDays(date, checkDays) : '';
+    var nextCheck = snap.nextCheckDate || (checkDays > 0 ? addDays(date, checkDays) : '');
+    snap.nextCheckDate = nextCheck;
     // One-time sprays with a follow-up stay active until the check is cleared.
     var stayActive = plan.intervalDays ? true : (checkDays > 0);
     var nextPlan = Object.assign({}, plan, {
@@ -311,7 +422,8 @@
       active: stayActive,
       updatedAt: at
     });
-    var log = normalizeLog({
+    var clean = isCleanKit(kit.id || plan.kitId);
+    var log = normalizeLog(Object.assign({
       id: opts.logId || newId(LOG_PREFIX),
       planId: plan.id,
       propId: plan.propId,
@@ -326,8 +438,10 @@
       notes: opts.notes,
       notesEs: opts.notesEs,
       entryKind: 'spray',
-      outcome: ''
-    });
+      outcome: '',
+      homeownerEmailStatus: clean ? 'skipped' : 'pending',
+      homeownerEmailSentAt: ''
+    }, snap));
     return { ok: true, plan: nextPlan, log: log };
   }
 
@@ -377,9 +491,122 @@
       notes: notes,
       notesEs: notesEs,
       entryKind: 'check',
-      outcome: outcome
+      outcome: outcome,
+      homeownerEmailStatus: 'skipped',
+      homeownerEmailSentAt: ''
     });
     return { ok: true, plan: nextPlan, log: log };
+  }
+
+  function shareItemKey(item) {
+    item = item || {};
+    return [item.completedDate || '', item.chemicalName || '', item.treatedArea || ''].join('|');
+  }
+
+  function normalizeShareItem(raw) {
+    raw = raw || {};
+    var item = {
+      completedDate: validDate(raw.completedDate) ? raw.completedDate : '',
+      treatmentType: treatmentTypeOf(raw.treatmentType) || 'other',
+      treatedArea: cleanText(raw.treatedArea, MAX_TEXT),
+      treatedAreaEs: cleanText(raw.treatedAreaEs, MAX_TEXT),
+      chemicalName: cleanText(raw.chemicalName, MAX_NAME),
+      chemicalNameEs: cleanText(raw.chemicalNameEs, MAX_NAME),
+      activeIngredient: cleanText(raw.activeIngredient, MAX_TEXT),
+      careNote: cleanText(raw.careNote, MAX_TEXT),
+      careNoteEs: cleanText(raw.careNoteEs, MAX_TEXT),
+      nextCheckDate: validDate(raw.nextCheckDate) ? raw.nextCheckDate : ''
+    };
+    item.key = shareItemKey(item);
+    return item;
+  }
+
+  function shareItemFromLog(log) {
+    log = normalizeLog(log);
+    if (log.entryKind === 'check') return null;
+    if (isCleanKit(log.kitId)) return null;
+    if (!log.completedDate) return null;
+    return normalizeShareItem({
+      completedDate: log.completedDate,
+      treatmentType: log.treatmentType || 'other',
+      treatedArea: log.treatedArea,
+      treatedAreaEs: log.treatedAreaEs,
+      chemicalName: log.chemicalName || log.kitName,
+      chemicalNameEs: log.chemicalNameEs,
+      activeIngredient: log.activeIngredient,
+      careNote: log.careNote,
+      careNoteEs: log.careNoteEs,
+      nextCheckDate: log.nextCheckDate
+    });
+  }
+
+  function mergeShareItems(existing, incoming) {
+    var map = {};
+    var order = [];
+    function add(raw) {
+      var item = normalizeShareItem(raw);
+      if (!item.completedDate) return;
+      if (!map[item.key]) order.push(item.key);
+      map[item.key] = item;
+    }
+    (existing || []).forEach(add);
+    (incoming || []).forEach(add);
+    return order.map(function (k) { return map[k]; }).sort(function (a, b) {
+      return String(b.completedDate || '').localeCompare(String(a.completedDate || ''));
+    });
+  }
+
+  function shareHasMoney(doc) {
+    doc = doc || {};
+    if (hasMoney(doc.displayName) || hasMoney(doc.address)) return true;
+    var rows = [];
+    if (doc.latest) rows.push(doc.latest);
+    (doc.history || []).forEach(function (row) { rows.push(row); });
+    for (var i = 0; i < rows.length; i++) {
+      if (snapshotMoneyError(rows[i])) return true;
+    }
+    return false;
+  }
+
+  function normalizeShare(raw) {
+    raw = raw || {};
+    var latest = raw.latest ? normalizeShareItem(raw.latest) : null;
+    if (latest && !latest.completedDate) latest = null;
+    var history = mergeShareItems([], raw.history || []);
+    return {
+      displayName: customerDisplayName({ customerDisplayName: raw.displayName, name: raw.displayName }),
+      address: cleanText(raw.address, 300),
+      latest: latest,
+      history: history,
+      updatedAt: cleanText(raw.updatedAt, 40),
+      revoked: raw.revoked === true
+    };
+  }
+
+  function buildTreatmentShare(prop, logs, opts) {
+    opts = opts || {};
+    prop = prop || {};
+    var incoming = [];
+    (logs || []).forEach(function (log) {
+      if (!log || (prop.id && log.propId !== prop.id)) return;
+      var item = shareItemFromLog(log);
+      if (item) incoming.push(item);
+    });
+    var existing = opts.existing || {};
+    var items = mergeShareItems(
+      [].concat(existing.latest ? [existing.latest] : [], existing.history || []),
+      incoming
+    );
+    var doc = {
+      displayName: customerDisplayName(prop) || cleanText(opts.displayName, 200),
+      address: cleanText(prop.address || opts.address, 300),
+      latest: items[0] || null,
+      history: items.slice(1),
+      updatedAt: cleanText(opts.updatedAt, 40) || new Date().toISOString(),
+      revoked: false
+    };
+    if (shareHasMoney(doc)) return { ok: false, errors: ['money'] };
+    return { ok: true, doc: doc };
   }
 
   function crewKeys(route, crewList) {
@@ -648,6 +875,9 @@
     LOG_PREFIX: LOG_PREFIX,
     PHOTO_SLOTS: PHOTO_SLOTS,
     CHECK_OUTCOMES: CHECK_OUTCOMES,
+    TREATMENT_TYPES: TREATMENT_TYPES,
+    EMAIL_STATUSES: EMAIL_STATUSES,
+    AREA_CHIPS: AREA_CHIPS,
     MAX_PHOTO_BYTES: 1500 * 1024,
     todayISO: todayISO,
     validDate: validDate,
@@ -680,6 +910,18 @@
     normalizeLog: normalizeLog,
     completePlan: completePlan,
     logFollowUpCheck: logFollowUpCheck,
+    treatmentTypeOf: treatmentTypeOf,
+    emailStatusOf: emailStatusOf,
+    inferTreatmentType: inferTreatmentType,
+    tokenOk: tokenOk,
+    newShareToken: newShareToken,
+    customerDisplayName: customerDisplayName,
+    customerSnapshot: customerSnapshot,
+    shareItemFromLog: shareItemFromLog,
+    mergeShareItems: mergeShareItems,
+    normalizeShare: normalizeShare,
+    buildTreatmentShare: buildTreatmentShare,
+    shareHasMoney: shareHasMoney,
     assignedCrewMatches: assignedCrewMatches,
     planVisibleOnStop: planVisibleOnStop,
     loadOutForRoute: loadOutForRoute,

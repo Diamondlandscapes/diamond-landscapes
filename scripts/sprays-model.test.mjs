@@ -261,3 +261,90 @@ test('route load-out scopes sprays to this truck and lists due checks', () => {
   assert.equal(S.kitNeedsTankClean({ mixNotes: 'Clean the tank first, then mix.' }), true);
   assert.equal(S.kitNeedsTankClean({ mixNotes: 'Fill halfway with water.' }), false);
 });
+
+test('legacy logs without snapshot fields still normalize', () => {
+  const log = S.normalizeLog({ id: 'sl_old', planId: plan.id, propId: plan.propId, kitId: kit.id });
+  assert.equal(log.chemicalName, '');
+  assert.equal(log.treatmentType, '');
+  assert.equal(log.homeownerEmailStatus, '');
+  assert.equal(log.homeownerEmailSentAt, '');
+  assert.equal(log.nextCheckDate, '');
+});
+
+test('completing a spray snapshots customer-safe fields and queues the homeowner email', () => {
+  const watched = Object.assign({}, plan, { checkAfterDays: 10 });
+  const done = S.completePlan(watched, {
+    photo: { url: 'https://example.com/done.jpg' },
+    by: 'Jeremias',
+    completedDate: '2026-12-29',
+    kit: kit,
+    kitName: 'Strobe 50WDG',
+    logId: 'sl_snap0001'
+  });
+  assert.equal(done.ok, true);
+  assert.equal(done.log.chemicalName, 'Strobe 50WDG fungicide');
+  assert.equal(done.log.treatedArea, 'Front and side turf');
+  assert.equal(done.log.careNote, 'Keep irrigation off for 48 hours after spraying');
+  assert.equal(done.log.nextCheckDate, '2027-01-08');
+  assert.equal(done.log.treatmentType, 'fungicide');
+  assert.equal(done.log.homeownerEmailStatus, 'pending');
+  assert.equal(done.log.homeownerEmailSentAt, '');
+  assert.equal(done.log.notes, '');
+});
+
+test('follow-up checks skip the homeowner email and tank-clean kits do too', () => {
+  const waiting = Object.assign({}, plan, { nextCheckDate: '2026-12-29', checkAfterDays: 7 });
+  const check = S.logFollowUpCheck(waiting, {
+    photo: { url: 'https://example.com/check.jpg' },
+    outcome: 'cleared',
+    completedDate: '2026-12-29'
+  });
+  assert.equal(check.log.homeownerEmailStatus, 'skipped');
+  const cleanKit = Object.assign({}, kit, { id: 'sk_tankclean001' });
+  const cleanPlan = Object.assign({}, plan, { kitId: cleanKit.id });
+  const cleaned = S.completePlan(cleanPlan, {
+    photo: { url: 'https://example.com/done.jpg' },
+    kit: cleanKit,
+    completedDate: '2026-12-29'
+  });
+  assert.equal(cleaned.log.homeownerEmailStatus, 'skipped');
+});
+
+test('customer display names drop internal crew suffixes unless a portal name is set', () => {
+  assert.equal(S.customerDisplayName('Phil Swift (JOINT JOB — 5 people)'), 'Phil Swift');
+  assert.equal(S.customerDisplayName({ name: 'Phil Swift (JOINT JOB — 5 people)' }), 'Phil Swift');
+  assert.equal(S.customerDisplayName({ name: 'Phil Swift (JOINT JOB — 5 people)', customerDisplayName: 'The Swift House' }), 'The Swift House');
+});
+
+test('treatment shares stay duplicate-safe and never copy internal notes', () => {
+  const first = S.completePlan(Object.assign({}, plan, { checkAfterDays: 10 }), {
+    photo: { url: 'https://example.com/done.jpg' },
+    completedDate: '2026-12-29',
+    kit: kit,
+    notes: 'Crew only: dog in yard',
+    logId: 'sl_share0001'
+  }).log;
+  const older = S.normalizeLog({
+    id: 'sl_share0000',
+    propId: plan.propId,
+    kitId: kit.id,
+    kitName: 'Granular Turf Fertilizer',
+    chemicalName: 'Granular Turf Fertilizer',
+    treatedArea: 'Front and back lawn',
+    completedDate: '2026-11-18',
+    entryKind: 'spray',
+    notes: 'internal'
+  });
+  const prop = { id: plan.propId, name: 'Phil Swift (JOINT JOB — 5 people)', address: '1275 N Ocean Blvd, Gulf Stream FL' };
+  const built = S.buildTreatmentShare(prop, [older, first, first]);
+  assert.equal(built.ok, true);
+  assert.equal(built.doc.displayName, 'Phil Swift');
+  assert.equal(built.doc.latest.chemicalName, 'Strobe 50WDG fungicide');
+  assert.equal(built.doc.history.length, 1);
+  assert.equal(JSON.stringify(built.doc).indexOf('Crew only'), -1);
+  assert.equal(JSON.stringify(built.doc).indexOf('internal'), -1);
+  const again = S.buildTreatmentShare(prop, [first], { existing: built.doc });
+  assert.equal(again.doc.history.length, 1);
+  assert.equal(S.tokenOk(S.newShareToken()), true);
+  assert.equal(S.tokenOk('short'), false);
+});

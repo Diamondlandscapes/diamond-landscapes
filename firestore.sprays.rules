@@ -135,7 +135,10 @@
       return spLogIdOk(id)
         && d.keys().hasOnly(['planId', 'propId', 'propName', 'kitId', 'kitName',
           'completedAt', 'completedBy', 'completedDate', 'dueDateAtCompletion',
-          'photo', 'notes', 'notesEs', 'entryKind', 'outcome'])
+          'photo', 'notes', 'notesEs', 'entryKind', 'outcome',
+          'chemicalName', 'chemicalNameEs', 'activeIngredient', 'treatmentType',
+          'treatedArea', 'treatedAreaEs', 'careNote', 'careNoteEs', 'nextCheckDate',
+          'homeownerEmailStatus', 'homeownerEmailSentAt'])
         && spPlanIdOk(d.planId) && spText(d.propId, 1, 80) && spText(d.propName, 0, 200)
         && spKitIdOk(d.kitId) && spText(d.kitName, 0, 120)
         && spStamp(d.completedAt) && spText(d.completedBy, 1, 80)
@@ -143,7 +146,32 @@
         && spPhotoOk(d.photo, 'sprays/logs/' + id + '/done_[a-z0-9]{6,20}\\.jpg')
         && spText(d.notes, 0, 400) && spText(d.notesEs, 0, 400)
         && (!spHas(d, 'entryKind') || d.entryKind in ['', 'spray', 'check'])
-        && (!spHas(d, 'outcome') || d.outcome in ['', 'cleared', 'improving', 'needs_respray']);
+        && (!spHas(d, 'outcome') || d.outcome in ['', 'cleared', 'improving', 'needs_respray'])
+        && spOptText(d, 'chemicalName', 0, 120) && spOptText(d, 'chemicalNameEs', 0, 120)
+        && spOptText(d, 'activeIngredient', 0, 400)
+        && (!spHas(d, 'treatmentType') || d.treatmentType in ['', 'fertilization', 'fungicide', 'pest', 'herbicide', 'other'])
+        && spOptText(d, 'treatedArea', 0, 400) && spOptText(d, 'treatedAreaEs', 0, 400)
+        && spOptText(d, 'careNote', 0, 400) && spOptText(d, 'careNoteEs', 0, 400)
+        && spOptDate(d, 'nextCheckDate')
+        && (!spHas(d, 'homeownerEmailStatus') || d.homeownerEmailStatus in ['', 'pending', 'skipped', 'sent', 'review'])
+        && spOptStamp(d, 'homeownerEmailSentAt');
+    }
+
+    function spLogCreateOk(id) {
+      let d = request.resource.data;
+      return spLogOk(id)
+        && (!spHas(d, 'homeownerEmailStatus')
+          || d.homeownerEmailStatus in ['pending', 'skipped']
+          || (d.entryKind == 'check' && d.homeownerEmailStatus == 'skipped'));
+    }
+
+    function spLogEmailUpdate() {
+      let d = request.resource.data;
+      let r = resource.data;
+      return (isManager() || isBot())
+        && d.diff(r).affectedKeys().hasOnly(['homeownerEmailStatus', 'homeownerEmailSentAt'])
+        && (!spHas(d, 'homeownerEmailStatus') || d.homeownerEmailStatus in ['', 'pending', 'skipped', 'sent', 'review'])
+        && spOptStamp(d, 'homeownerEmailSentAt');
     }
 
     match /sprayKits/{kitId} {
@@ -161,7 +189,8 @@
 
     match /sprayLogs/{logId} {
       allow read: if isManager() || isCrewAnon() || isBot();
-      allow create: if (isManager() || isCrewAnon()) && spLogOk(logId);
-      allow update, delete: if isManager();
+      allow create: if (isManager() || isCrewAnon()) && spLogCreateOk(logId);
+      allow update: if spLogEmailUpdate();
+      allow delete: if isManager();
     }
     // ---- FERTILIZING & SPRAYING RULES END ----

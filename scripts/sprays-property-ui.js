@@ -26,6 +26,7 @@
         + '<div class="sp-muted">' + U.esc(log.entryKind === 'check' ? U.tr('Follow-up Check') : (log.kitName || '')) + ' · ' + U.esc(log.completedDate || '') + ' · ' + U.esc(U.tr(log.entryKind === 'check' ? 'Checked by' : 'Completed by')) + ' ' + U.esc(log.completedBy || '') + '</div>'
         + (log.outcome ? '<div class="sp-rule">' + U.esc(U.tr('Outcome')) + ': ' + U.esc(log.outcome === 'cleared' ? U.tr('Cleared') : log.outcome === 'improving' ? U.tr('Improving') : log.outcome === 'needs_respray' ? U.tr('Still Active — Needs Respray') : log.outcome) + '</div>' : '')
         + (src ? '<img class="sp-thumb" style="margin-top:8px;max-width:120px;" src="' + U.esc(src) + '" alt="" referrerpolicy="no-referrer" onclick="openPhoto(\'' + String(src).replace(/'/g, '') + '\',\'\')"/>' : '')
+        + (log.chemicalName || log.treatedArea ? '<div class="sp-muted" style="margin-top:4px;">' + U.esc(log.chemicalName || '') + (log.treatedArea ? ' · ' + U.esc(U.bi(log.treatedArea, log.treatedAreaEs)) : '') + '</div>' : '')
         + (U.bi(log.notes, log.notesEs) ? '<div style="margin-top:6px;">' + U.esc(U.bi(log.notes, log.notesEs)) + '</div>' : '')
         + '</div>';
     }).join('');
@@ -88,6 +89,9 @@
     if (!plans.length) html += '<div class="sp-muted" style="margin-bottom:8px;">' + U.esc(U.tr('No sprays on this property.')) + '</div>';
     html += plans.map(function (p) { return planHtml(p, manager); }).join('');
     html += historyHtml(propId);
+    if (manager) {
+      html += '<button class="sp-tab" style="margin-top:8px;" onclick="sprayShareProperty(\'' + U.esc(propId) + '\')">' + U.esc(U.tr('Share with customer')) + '</button>';
+    }
     html += '</div>';
     return html;
   };
