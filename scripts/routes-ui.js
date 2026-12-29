@@ -4757,6 +4757,7 @@ var UI_ES = {
   'Notes & Issues':               'Notas y Problemas',
   'Review & Submit':             'Revisar y Enviar',
   'Complete':                    'Completar',
+  'Fertilizing & Spraying':      'Fertilización y rocío',
   'PROPERTY NOTES':              'NOTAS DE LA PROPIEDAD',
   'No description':              'Sin descripción',
   'Issue':                       'Problema',

@@ -26,7 +26,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes' || window._dlFixtureName === 'sprays');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -65,6 +65,9 @@ let state = {
   projectPrivate: [], // contract amount + office notes. Manager memory only — never cached, never shown to crew.
   wetChecks: [],
   treatments: [], // pest & fertilization service reports. Collection: treatments.
+  sprayKits: [], // mix recipes with 3 photos. Collection: sprayKits.
+  sprayPlans: [], // property spray schedules. Collection: sprayPlans.
+  sprayLogs: [], // spray completion history. Collection: sprayLogs.
   routeWeeks: {},
   eqCategory: 'All',
   routeDay: 'Monday',
@@ -148,6 +151,9 @@ async function load() {
   if (!state.routeWeeks || typeof state.routeWeeks !== 'object' || Array.isArray(state.routeWeeks)) state.routeWeeks = {};
   if(!Array.isArray(state.attendance)) state.attendance=[];
   if(!Array.isArray(state.treatments)) state.treatments=[];
+  if(!Array.isArray(state.sprayKits)) state.sprayKits=[];
+  if(!Array.isArray(state.sprayPlans)) state.sprayPlans=[];
+  if(!Array.isArray(state.sprayLogs)) state.sprayLogs=[];
   // Calls are manager-only and must not come back from a shared-phone cache.
   state.receptionistCalls = [];
   // PAY SPLIT: a previous cache must never revive crew pay. Rates live only
@@ -368,7 +374,7 @@ function switchTab(tab) {
     workorders: renderWorkOrders, 'wo-crew': renderCrewWorkOrders, attendance: renderAttendance,
     customerrequests: renderCustomerRequests, calls: renderReceptionistCalls, calendar: renderCalendar,
     jobcost: renderJobCost, bills: renderBills, finance: window.renderFinance, projects: window.renderProjects,
-    sales: renderSalesTab };
+    sales: renderSalesTab, sprays: window.renderSprays };
   renders[tab]?.();
 }
 
@@ -644,6 +650,7 @@ function applyRole(r) {
     <button class="nb" onclick="switchTab('attendance')" data-tab="attendance"><span class="ni"><i class="ti ti-calendar-check"></i></span><span class="nl">Attendance</span></button>
     <button class="nb" onclick="switchTab('equipment')" data-tab="equipment"><span class="ni"><i class="ti ti-tool"></i></span><span class="nl">Equipment</span></button>
     <button class="nb" onclick="switchTab('inventory')" data-tab="inventory"><span class="ni"><i class="ti ti-package"></i></span><span class="nl">Inventory</span></button>
+    <button class="nb" onclick="switchTab('sprays')" data-tab="sprays"><span class="ni"><i class="ti ti-droplet"></i></span><span class="nl">Fertilizing &amp; Spraying</span></button>
     <div class="nav-group-label" style="margin-top:10px;">Customers</div>
     <button class="nb" onclick="switchTab('properties')" data-tab="properties"><span class="ni"><i class="ti ti-home"></i></span><span class="nl">Properties</span><span class="n-count" id="nav-prop-count"></span></button>
     <button class="nb" onclick="switchTab('propmap')" data-tab="propmap"><span class="ni"><i class="ti ti-map-pin"></i></span><span class="nl">Property Map</span></button>

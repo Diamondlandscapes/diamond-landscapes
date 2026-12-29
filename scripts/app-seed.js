@@ -31,6 +31,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'headsup') startHeadsUpFixture();
   else if (window._dlFixtureName === 'projects') startProjectsFixture();
   else if (window._dlFixtureName === 'health' && typeof startHealthFixture === 'function') startHealthFixture();
+  else if (window._dlFixtureName === 'sprays' && typeof startSpraysFixture === 'function') startSpraysFixture();
   else if (window._dlFixtureName === 'finance') startFinanceFixture();
   else if (window._dlFixtureName === 'sales') startSalesFixture();
   else if (window._dlFixtureName === 'flags') startFlagsFixture();

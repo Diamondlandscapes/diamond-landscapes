@@ -421,6 +421,7 @@ const MANAGER_MENU = [
   { tab:'propmap',   icon:'📍', label:'Property Map' },
   { tab:'crew',      icon:'👷', label:'Crew' },
   { tab:'inventory', icon:'📦', label:'Inventory' },
+  { tab:'sprays',    icon:'🌿', label:'Fertilizing & Spraying' },
   { tab:'equipment', icon:'🔧', label:'Equipment' },
   { tab:'reports',   icon:'📊', label:'Reports' },
   { tab:'jobcost',   icon:'🧮', label:'Job costing' },
@@ -438,6 +439,7 @@ const CREW_MENU = [
   { tab:'crew-week', icon:'📅', label:'My Week' },
   { tab:'wo-crew',   icon:'📋', label:'Work Orders' },
   { tab:'projects',  icon:'📷', label:'Projects' },
+  { tab:'sprays',    icon:'🌿', label:'Fertilizing & Spraying' },
 ];
 
 // Returns the menu for the currently logged-in crew member.
@@ -459,6 +461,7 @@ function getCrewMenu() {
   if (canViewPropertyList) menu.push({ tab:'properties', icon:'🏡', label:'Properties' });
   if (canViewRoutes)  menu.push({ tab:'routes',     icon:'🗺️', label:'Routes' });
   menu.push({ tab:'projects', icon:'📷', label:'Projects' });
+  menu.push({ tab:'sprays', icon:'🌿', label:'Fertilizing & Spraying' });
   menu.push({ tab:'wo-crew', icon:'📋', label:'Work Orders' });
   if (isSupervisor)   menu.push({ tab:'attendance', icon:'📅', label:'Attendance' });
   return menu;
@@ -481,7 +484,8 @@ function buildDrawerItems(menuItems, activeTab) {
     'bills':      'ti-receipt', 'finance': 'ti-cash',
     'attendance': 'ti-calendar-check',
     'field':      'ti-clipboard-list',   'crew-week':  'ti-calendar-week',
-    'wo-crew':    'ti-clipboard-check', 'sales': 'ti-chart-line'
+    'wo-crew':    'ti-clipboard-check', 'sales': 'ti-chart-line',
+    'sprays':     'ti-droplet'
   };
 
   function itemBtn(m) {
@@ -504,7 +508,7 @@ function buildDrawerItems(menuItems, activeTab) {
     // "Sales" only shows once MANAGER_MENU has a { tab:'sales' } entry (Sales CRM branch).
     var groups = [
       { label: 'Sales',     tabs: ['sales'] },
-      { label: 'Field',     tabs: ['dashboard','routes','schedule','workorders','calendar','crew','attendance','equipment','inventory'] },
+      { label: 'Field',     tabs: ['dashboard','routes','schedule','workorders','calendar','crew','attendance','equipment','inventory','sprays'] },
       { label: 'Customers', tabs: ['properties','propmap','customerrequests','calls'] },
       { label: 'Money',     tabs: ['finance','bills','jobcost','reports'] },
       { label: 'Projects',  tabs: ['projects'] },
@@ -550,7 +554,8 @@ function rebuildCrewNav(activeTab) {
     'properties': 'ti-home',
     'wo-crew':    'ti-clipboard-check',
     'projects':   'ti-camera',
-    'attendance': 'ti-calendar-check'
+    'attendance': 'ti-calendar-check',
+    'sprays':     'ti-droplet'
   };
 
   // Desktop sidebar

@@ -537,6 +537,7 @@ function signOut() {
     <button class="nb" onclick="switchTab('propmap')" data-tab="propmap"><span class="ni">📍</span><span class="nl">Property Map</span></button>
     <button class="nb" onclick="switchTab('crew')" data-tab="crew"><span class="ni">👷</span><span class="nl">Crew</span></button>
     <button class="nb" onclick="switchTab('inventory')" data-tab="inventory"><span class="ni">📦</span><span class="nl">Inventory</span></button>
+    <button class="nb" onclick="switchTab('sprays')" data-tab="sprays"><span class="ni">🌿</span><span class="nl">Fertilizing & Spraying</span></button>
     <button class="nb" onclick="switchTab('equipment')" data-tab="equipment"><span class="ni">🔧</span><span class="nl">Equipment</span></button>
     <button class="nb" onclick="switchTab('reports')" data-tab="reports"><span class="ni">📊</span><span class="nl">Reports</span></button>
     <button class="nb" onclick="switchTab('jobcost')" data-tab="jobcost"><span class="ni">🧮</span><span class="nl">Job costing</span></button>

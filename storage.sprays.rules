@@ -1,0 +1,51 @@
+// STORAGE FRAGMENT — Fertilizing & Chemical Spraying (2026-12-29).
+// Paste inside the existing match /b/{bucket}/o { ... } block of the
+// LIVE Cloud Storage rules. Do not deploy this file by itself.
+// It is not a complete ruleset. The live Storage rules are not in this
+// repository. Do not deploy until the owner approves.
+//
+// Mix-kit photos (manager only to create, replace, or delete):
+//   sprays/kits/{kitId}/product_xxxxxxxx.jpg
+//   sprays/kits/{kitId}/measure_xxxxxxxx.jpg
+//   sprays/kits/{kitId}/jug_xxxxxxxx.jpg
+// Completion photos (crew or manager may create; manager may delete):
+//   sprays/logs/{logId}/done_xxxxxxxx.jpg
+// JPEG only, under 1500 KB. Crew and manager can read.
+//
+// isCrewSpray() allows the current crew password login
+// (*@crew.diamondlandscapes.app) and the older anonymous crew session.
+// isManager() is the existing Storage helper and is not redefined here.
+// If the live file already defines isCrewAuth() / isCrewLogin(), you may
+// use that helper instead, as long as signed-in crew can upload a
+// completion photo and cannot upload or delete mix-kit photos.
+
+function isCrewSpray() {
+  return request.auth != null && (
+    request.auth.token.firebase.sign_in_provider == 'anonymous'
+    || (request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email.matches('^[a-z]+@crew[.]diamondlandscapes[.]app$'))
+  );
+}
+
+function sprayJpegOk() {
+  return request.resource.size < 1500 * 1024
+    && request.resource.contentType == 'image/jpeg';
+}
+
+match /sprays/kits/{kitId}/{fileName} {
+  allow read: if isCrewSpray() || isManager();
+  allow create, update: if isManager()
+    && sprayJpegOk()
+    && kitId.matches('^sk_[a-z0-9]{8,30}$')
+    && fileName.matches('^(product|measure|jug)_[a-z0-9]{6,20}\\.jpg$');
+  allow delete: if isManager();
+}
+
+match /sprays/logs/{logId}/{fileName} {
+  allow read: if isCrewSpray() || isManager();
+  allow create: if (isCrewSpray() || isManager())
+    && sprayJpegOk()
+    && logId.matches('^sl_[a-z0-9]{8,30}$')
+    && fileName.matches('^done_[a-z0-9]{6,20}\\.jpg$');
+  allow update, delete: if isManager();
+}
