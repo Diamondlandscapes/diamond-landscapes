@@ -111,7 +111,32 @@
     'Next check': 'Próxima revisión',
     'Tap to log spray': 'Toca para registrar',
     'Tap to log follow-up': 'Toca para registrar revisión',
-    'Spray on this stop': 'Rocío en esta parada'
+    'Spray on this stop': 'Rocío en esta parada',
+    'Log Treatment': 'Registrar tratamiento',
+    'Chemical Used': 'Químico usado',
+    'From plan': 'Del plan',
+    'Ad-hoc': 'No programado',
+    'What Was Treated': 'Qué se trató',
+    'Visible to homeowner': 'Visible para el cliente',
+    'Date Applied': 'Fecha de aplicación',
+    'Auto-filled': 'Automática',
+    'Next Check-Up': 'Próxima revisión',
+    'Edit date': 'Editar fecha',
+    'Completion Photo': 'Foto',
+    'Required': 'Obligatoria',
+    'Photo added': 'Foto agregada',
+    'Retake': 'Repetir',
+    'Add internal crew note': 'Nota interna',
+    'Not shared with homeowner': 'No se comparte con el cliente',
+    'Completion email is queued for the manager at end of day. Crew never sends it.': 'El correo de confirmación lo envía el gerente al final del día. La cuadrilla no lo envía.',
+    'Complete Treatment': 'Completar tratamiento',
+    'Lawn': 'Césped',
+    'Shrubs': 'Arbustos',
+    'Palms': 'Palmas',
+    'Beds': 'Jardineras',
+    'Share with customer': 'Compartir con el cliente',
+    'Customer link copied': 'Enlace copiado',
+    'Treatments shared with the customer portal.': 'Tratamientos compartidos con el portal del cliente.'
   };
 
   function isManager() { return state.role === 'manager'; }
@@ -190,7 +215,13 @@
       '.sp-thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0;}',
       '.sp-thumb{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--bg4);cursor:zoom-in;display:block;}',
       '.sp-thumb-empty{width:100%;aspect-ratio:1;border-radius:10px;background:var(--bg4);display:flex;align-items:center;justify-content:center;color:var(--text4);font-size:12px;}',
-      '.sp-thumb-label{font-size:10px;font-weight:800;color:var(--text3);margin-top:4px;line-height:1.2;}'
+      '.sp-thumb-label{font-size:10px;font-weight:800;color:var(--text3);margin-top:4px;line-height:1.2;}',
+      '.sp-chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0;}',
+      '.sp-chip-btn{border:1px solid var(--border);background:var(--bg3);color:var(--text);border-radius:12px;padding:8px 4px;font-weight:800;min-height:48px;cursor:pointer;font-size:12px;line-height:1.2;}',
+      '.sp-chip-btn.on{background:var(--green2);border-color:var(--green);color:#fff;}',
+      '.sp-split{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0;}',
+      '.sp-mini{background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:10px;}',
+      '.sp-note{background:rgba(63,185,80,.08);border:1px solid rgba(63,185,80,.28);border-radius:12px;padding:10px;margin:10px 0;font-size:13px;line-height:1.4;}'
     ].join('');
     document.head.appendChild(el);
   }
@@ -248,6 +279,53 @@
       refreshPropertyIfOpen();
       restoreStopReturn();
     } catch (e) {}
+  }
+
+  function findProp(id) {
+    return (state.properties || []).find(function (p) { return p && p.id === id; }) || null;
+  }
+
+  function shareUrl(token) {
+    var base = String(location.origin || '') + String(location.pathname || '').replace(/\/index\.html$/, '/');
+    if (base.slice(-1) !== '/') base += '/';
+    return base + 'portal/treatment/#' + token;
+  }
+
+  function saveShareDoc(token, doc) {
+    if (!S().tokenOk(token) || !doc) return Promise.resolve();
+    if (window._dlFixture || !window._db || !window._fbSDK) return Promise.resolve();
+    var body = JSON.parse(JSON.stringify(doc));
+    return window._fbSDK.setDoc(window._fbSDK.doc(window._db, 'treatmentShares', token), body)
+      .catch(function (err) {
+        toast((err && err.code === 'permission-denied')
+          ? 'Customer share was not saved. Treatment portal rules may not be published yet.'
+          : 'Customer share was not saved.');
+      });
+  }
+
+  function publishTreatmentShare(propId) {
+    if (!isManager() || !propId) return Promise.resolve('');
+    var prop = findProp(propId);
+    if (!prop) return Promise.resolve('');
+    var token = S().tokenOk(prop.treatmentShareToken) ? prop.treatmentShareToken : S().newShareToken();
+    var built = S().buildTreatmentShare(prop, logs(), { updatedAt: new Date().toISOString() });
+    if (!built.ok) return Promise.resolve('');
+    if (prop.treatmentShareToken !== token) {
+      prop.treatmentShareToken = token;
+      try { if (typeof saveAndSync === 'function') saveAndSync('properties', prop); } catch (e) {}
+    }
+    return saveShareDoc(token, built.doc).then(function () { return token; });
+  }
+
+  function publishPendingShares() {
+    if (!isManager()) return;
+    var seen = {};
+    logs().forEach(function (log) {
+      if (!log || !log.propId || seen[log.propId]) return;
+      if (log.entryKind === 'check' || S().isCleanKit(log.kitId)) return;
+      seen[log.propId] = true;
+      publishTreatmentShare(log.propId);
+    });
   }
 
   function saveDoc(table, rec) {
@@ -503,7 +581,10 @@
         + ' · ' + esc(isCheck ? tr('Checked by') : tr('Completed by')) + ' ' + esc(log.completedBy || '') + ' · ' + esc(log.completedDate || '') + '</div>'
         + (outcomeLabel ? '<div class="sp-rule">' + esc(tr('Outcome')) + ': ' + esc(outcomeLabel) + '</div>' : '')
         + (src ? '<img class="sp-shot" style="margin-top:8px;" src="' + esc(src) + '" alt="" referrerpolicy="no-referrer" onclick="openPhoto(\'' + String(src).replace(/'/g, '') + '\',\'\')"/>' : '')
+        + (log.chemicalName ? '<div class="sp-muted">' + esc(log.chemicalName) + (log.treatedArea ? ' · ' + esc(log.treatedArea) : '') + '</div>' : '')
+        + (log.homeownerEmailStatus === 'pending' ? '<div class="sp-muted">' + esc(tr('Completion email is queued for the manager at end of day. Crew never sends it.')) + '</div>' : '')
         + (bi(log.notes, log.notesEs) ? '<div style="margin-top:6px;">' + esc(bi(log.notes, log.notesEs)) + '</div>' : '')
+        + (isManager() && !isCheck ? '<button class="sp-tab" style="margin-top:8px;" onclick="sprayShareProperty(\'' + esc(log.propId) + '\')">' + esc(tr('Share with customer')) + '</button>' : '')
         + '</div>';
     }).join('');
   }
@@ -512,6 +593,10 @@
     ensureStyles();
     ensureArrays();
     window.sprayEnsureListeners();
+    if (isManager() && !window._spSharesPublished) {
+      window._spSharesPublished = true;
+      publishPendingShares();
+    }
     var root = document.getElementById('sprays-root');
     if (!root) return;
     var body = '';
@@ -904,11 +989,85 @@
     });
   };
 
+  function readCompleteFields() {
+    var o = window._spOverlay;
+    if (!o || o.kind !== 'complete') return;
+    var chem = document.getElementById('sp-complete-chem');
+    var area = document.getElementById('sp-complete-area');
+    var next = document.getElementById('sp-complete-next');
+    var notesEl = document.getElementById('sp-complete-notes');
+    if (chem) o.chemicalName = chem.value;
+    if (area) o.treatedArea = area.value;
+    if (next) o.nextCheckDate = next.value;
+    if (notesEl) o.notes = notesEl.value;
+  }
+
+  function defaultCompleteState(plan, kit) {
+    var today = todayISO();
+    var snap = S().customerSnapshot(plan, kit, {}, today);
+    return {
+      kind: 'complete',
+      planId: plan.id,
+      photo: '',
+      notes: '',
+      chemicalName: snap.chemicalName,
+      chemicalNameEs: snap.chemicalNameEs,
+      activeIngredient: snap.activeIngredient,
+      treatmentType: snap.treatmentType,
+      treatedArea: snap.treatedArea,
+      treatedAreaEs: snap.treatedAreaEs,
+      careNote: snap.careNote,
+      careNoteEs: snap.careNoteEs,
+      nextCheckDate: snap.nextCheckDate,
+      areaChip: '',
+      adHoc: false,
+      notesOpen: false
+    };
+  }
+
   window.sprayStartComplete = function (planId) {
     var plan = findPlan(planId);
     if (!plan) return;
     ensureStyles();
-    window._spOverlay = { kind: 'complete', planId: planId, photo: '', notes: '' };
+    window._spOverlay = defaultCompleteState(plan, findKit(plan.kitId) || {});
+    paintComplete();
+  };
+
+  window.sprayToggleAdHoc = function () {
+    readCompleteFields();
+    if (!window._spOverlay) return;
+    window._spOverlay.adHoc = !window._spOverlay.adHoc;
+    paintComplete();
+  };
+
+  window.sprayPickAreaChip = function (id) {
+    readCompleteFields();
+    var o = window._spOverlay;
+    if (!o) return;
+    var chip = (S().AREA_CHIPS || []).find(function (c) { return c.id === id; });
+    if (!chip) return;
+    var selected = Array.isArray(o.areaChips) ? o.areaChips.slice() : (o.areaChip ? [o.areaChip] : []);
+    var at = selected.indexOf(id);
+    if (at >= 0) selected.splice(at, 1); else selected.push(id);
+    o.areaChips = selected;
+    o.areaChip = selected[selected.length - 1] || '';
+    if (!String(o.treatedArea || '').trim() && selected.length) {
+      o.treatedArea = selected.map(function (cid) {
+        var row = (S().AREA_CHIPS || []).find(function (c) { return c.id === cid; });
+        return row ? row.en : cid;
+      }).join(', ');
+      o.treatedAreaEs = selected.map(function (cid) {
+        var row = (S().AREA_CHIPS || []).find(function (c) { return c.id === cid; });
+        return row ? row.es : cid;
+      }).join(', ');
+    }
+    paintComplete();
+  };
+
+  window.sprayToggleNotes = function () {
+    readCompleteFields();
+    if (!window._spOverlay) return;
+    window._spOverlay.notesOpen = !window._spOverlay.notesOpen;
     paintComplete();
   };
 
@@ -917,20 +1076,51 @@
     var plan = findPlan(o.planId);
     if (!plan) { window.sprayCloseOverlay(); return; }
     var kit = findKit(plan.kitId) || {};
+    var prop = findProp(plan.propId) || {};
     var src = photoSrc(o.photo);
+    var display = S().customerDisplayName(prop.name ? prop : { name: plan.propName });
+    var chips = (S().AREA_CHIPS || []).map(function (chip) {
+      var on = (o.areaChips || []).indexOf(chip.id) >= 0 || o.areaChip === chip.id;
+      return '<button type="button" class="sp-chip-btn' + (on ? ' on' : '') + '" onclick="sprayPickAreaChip(\'' + chip.id + '\')">'
+        + esc(tr(chip.en)) + '<div class="sp-muted" style="color:inherit;font-weight:700;">' + esc(chip.es) + '</div></button>';
+    }).join('');
     var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
-      + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button></div>'
-      + '<div class="sp-title">' + esc(plan.propName || '') + '</div>'
-      + mixPhotosHtml(kit)
-      + (bi(plan.postSprayRule, plan.postSprayRuleEs) ? '<div class="sp-rule">⚠ ' + esc(bi(plan.postSprayRule, plan.postSprayRuleEs)) + '</div>' : '')
-      + '<div class="sp-card"><div class="sp-shot-label">' + esc(tr('Complete with photo')) + '</div>'
-      + (src ? '<img class="sp-shot" src="' + esc(src) + '" alt=""/>' : '<div class="sp-muted">' + esc(tr('Take a completion photo first.')) + '</div>')
+      + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? 'EN · ES' : 'EN · ES') + '</button></div>'
+      + '<div class="sp-title">' + esc(tr('Log Treatment')) + '</div>'
+      + '<div class="sp-muted" style="margin-bottom:10px;">Registrar tratamiento · ' + esc(who()) + '</div>'
+      + '<div class="sp-card"><div style="font-weight:800;">' + esc(display || plan.propName || '') + '</div>'
+      + '<div class="sp-muted">' + esc(prop.address || '') + '</div></div>'
+      + '<div class="sp-row" style="justify-content:space-between;"><div class="sp-label">' + esc(tr('Chemical Used')) + ' / Químico usado *</div>'
+      + '<div class="sp-muted">' + esc(o.adHoc ? tr('Ad-hoc') : tr('From plan')) + '</div></div>'
+      + (o.adHoc
+        ? '<input class="sp-field" id="sp-complete-chem" value="' + esc(o.chemicalName || '') + '"/>'
+        : '<div class="sp-card"><div style="font-weight:800;">' + esc(bi(kit.name, kit.nameEs) || o.chemicalName) + '</div>'
+          + '<div class="sp-muted">' + esc(bi(o.chemicalName, o.chemicalNameEs) || bi(kit.chemicalName, kit.chemicalNameEs)) + '</div></div>'
+          + '<input type="hidden" id="sp-complete-chem" value="' + esc(o.chemicalName || '') + '"/>')
+      + '<button type="button" class="sp-tab" style="margin-bottom:10px;" onclick="sprayToggleAdHoc()">' + esc(tr('Ad-hoc')) + ' / No programado</button>'
+      + '<div class="sp-label">' + esc(tr('What Was Treated')) + ' / Qué se trató *</div>'
+      + '<div class="sp-chips">' + chips + '</div>'
+      + '<input class="sp-field" id="sp-complete-area" value="' + esc(lang() === 'es' ? (o.treatedAreaEs || o.treatedArea || '') : (o.treatedArea || '')) + '"/>'
+      + '<div class="sp-muted">' + esc(tr('Visible to homeowner')) + ' / Visible para el cliente</div>'
+      + '<div class="sp-split"><div class="sp-mini"><div class="sp-label">' + esc(tr('Date Applied')) + '</div>'
+      + '<div style="font-weight:800;margin-top:4px;">' + esc(todayISO()) + '</div>'
+      + '<div class="sp-muted">' + esc(tr('Auto-filled')) + '</div></div>'
+      + '<div class="sp-mini"><div class="sp-label">' + esc(tr('Next Check-Up')) + '</div>'
+      + '<input class="sp-field" id="sp-complete-next" type="date" value="' + esc(o.nextCheckDate || '') + '"/>'
+      + '<div class="sp-muted">' + esc(tr('Edit date')) + '</div></div></div>'
+      + (bi(o.careNote, o.careNoteEs) ? '<div class="sp-rule">⚠ ' + esc(bi(o.careNote, o.careNoteEs)) + '</div>' : '')
+      + '<div class="sp-card"><div class="sp-row" style="justify-content:space-between;"><div class="sp-shot-label">' + esc(tr('Completion Photo')) + ' *</div>'
+      + '<div class="sp-muted">' + esc(tr('Required')) + '</div></div>'
+      + (src ? '<img class="sp-shot" src="' + esc(src) + '" alt=""/><div class="sp-muted">✓ ' + esc(tr('Photo added')) + '</div>' : '<div class="sp-muted">' + esc(tr('Take a completion photo first.')) + '</div>')
       + '<div class="sp-row" style="margin-top:8px;">'
-        + '<label class="sp-tab">' + esc(tr('Camera')) + '<input class="sp-file" type="file" accept="image/*" capture="environment" onchange="sprayCompletePhoto(this)"/></label>'
+        + '<label class="sp-tab">' + esc(src ? tr('Retake') : tr('Camera')) + '<input class="sp-file" type="file" accept="image/*" capture="environment" onchange="sprayCompletePhoto(this)"/></label>'
         + '<label class="sp-tab">' + esc(tr('Library')) + '<input class="sp-file" type="file" accept="image/*" onchange="sprayCompletePhoto(this)"/></label>'
       + '</div></div>'
-      + field('sp-complete-notes', tr('Notes (optional)'), o.notes, 'textarea')
-      + '<button class="sp-btn sp-btn-green" onclick="spraySubmitComplete()">' + esc(tr('Complete with photo')) + '</button>'
+      + '<button type="button" class="sp-tab" onclick="sprayToggleNotes()">+ ' + esc(tr('Add internal crew note')) + '</button>'
+      + '<div class="sp-muted" style="margin:6px 0 10px;">' + esc(tr('Not shared with homeowner')) + '</div>'
+      + (o.notesOpen ? field('sp-complete-notes', tr('Notes (optional)'), o.notes, 'textarea') : '<input type="hidden" id="sp-complete-notes" value="' + esc(o.notes || '') + '"/>')
+      + '<div class="sp-note">✓ ' + esc(tr('Completion email is queued for the manager at end of day. Crew never sends it.')) + '</div>'
+      + '<button class="sp-btn sp-btn-green" onclick="spraySubmitComplete()">✓ ' + esc(tr('Complete Treatment')) + '</button>'
       + '<button class="sp-tab" style="margin-top:8px;" onclick="sprayOpenGuide()">' + esc(tr('How to spray')) + '</button>';
     overlayRoot().innerHTML = html;
   }
@@ -939,8 +1129,7 @@
     var f = input && input.files && input.files[0];
     if (!f) return;
     input.value = '';
-    var notesEl = document.getElementById('sp-complete-notes');
-    if (notesEl) window._spOverlay.notes = notesEl.value;
+    readCompleteFields();
     readAndCompress(f, function (dataUrl) {
       window._spOverlay.photo = { url: dataUrl, path: '', at: new Date().toISOString(), by: who() };
       paintComplete();
@@ -951,10 +1140,11 @@
     var o = window._spOverlay || {};
     var plan = findPlan(o.planId);
     if (!plan) return;
+    readCompleteFields();
     var notesEl = document.getElementById('sp-complete-notes');
     var notes = notesEl ? notesEl.value : (o.notes || '');
     if (!S().photoOk(o.photo)) { toast(tr('Take a completion photo first.')); return; }
-    if (S().hasMoney(notes)) { toast(tr('Leave prices out.')); return; }
+    if (S().hasMoney(notes) || S().hasMoney(o.chemicalName) || S().hasMoney(o.treatedArea)) { toast(tr('Leave prices out.')); return; }
     var logId = S().newId(S().LOG_PREFIX);
     var rand = Math.random().toString(36).slice(2, 10);
     var path = S().logPhotoPath(logId, rand);
@@ -970,7 +1160,17 @@
         at: new Date().toISOString(),
         completedDate: todayISO(),
         kitName: S().kitLabel(kit, 'en'),
-        logId: logId
+        logId: logId,
+        kit: kit,
+        chemicalName: o.chemicalName,
+        chemicalNameEs: o.chemicalNameEs,
+        activeIngredient: o.activeIngredient,
+        treatmentType: o.treatmentType,
+        treatedArea: lang() === 'es' ? (o.treatedArea || o.treatedAreaEs) : o.treatedArea,
+        treatedAreaEs: o.treatedAreaEs || (lang() === 'es' ? o.treatedArea : ''),
+        careNote: o.careNote,
+        careNoteEs: o.careNoteEs,
+        nextCheckDate: o.nextCheckDate
       });
       if (!out.ok) { toast(tr('Take a completion photo first.')); return; }
       var savedPlan = Object.assign({}, plan, {
@@ -986,6 +1186,7 @@
         window.sprayCloseOverlay();
         rerender();
         afterSprayWrite();
+        if (isManager()) publishTreatmentShare(plan.propId);
       });
     }
     if (window._dlFixture || String(dataUrl).indexOf('data:') !== 0) { finish(dataUrl); return; }
@@ -1230,7 +1431,7 @@
     var today = todayISO();
     var when = new Date().toISOString();
     state.properties = [
-      { id: 'phil-swift', name: 'TEST Phil Swift', address: '100 Example Lane', services: ['Fertilize'], serviceDays: [], notes: 'Property-wide: lock the side gate after service.' },
+      { id: 'phil-swift', name: 'TEST Phil Swift (JOINT JOB — 5 people)', customerDisplayName: 'Phil Swift', address: '100 Example Lane', email: 'phil.swift@example.com', services: ['Fertilize'], serviceDays: [], notes: 'Property-wide: lock the side gate after service.', treatmentShareToken: 'philSwiftFixtureToken00000000001' },
       { id: 'oak-court', name: 'TEST Oak Court', address: '200 Example Lane', services: [], serviceDays: [], notes: 'Property-wide: park on the street.' },
       { id: 'eileen', name: 'TEST Eileen', address: '300 Example Lane', services: [], serviceDays: [], notes: '' }
     ];
@@ -1342,7 +1543,17 @@
         dueDateAtCompletion: S().addDays(today, -28),
         photo: { url: swatch('SPRAY DONE', '#166534'), path: 'fixture/done.jpg' },
         notes: 'Front lawn done',
-        notesEs: 'Césped del frente listo'
+        notesEs: 'Césped del frente listo',
+        chemicalName: 'Strobe 50WDG fungicide',
+        chemicalNameEs: 'Fungicida Strobe 50WDG',
+        treatmentType: 'fungicide',
+        treatedArea: 'Front and side turf',
+        treatedAreaEs: 'Césped del frente y los lados',
+        careNote: 'Keep irrigation off for 48 hours after spraying',
+        careNoteEs: 'Mantener el riego apagado 48 horas después de rociar',
+        nextCheckDate: S().addDays(today, -14),
+        homeownerEmailStatus: 'pending',
+        homeownerEmailSentAt: ''
       })
     ];
     state.projects = [{
@@ -1382,6 +1593,17 @@
     setTimeout(function () { switchTab(asCrew ? 'field' : 'sprays'); }, 400);
   };
 
+  window.sprayShareProperty = function (propId) {
+    publishTreatmentShare(propId).then(function (token) {
+      if (!token) { toast(tr('Treatments shared with the customer portal.')); return; }
+      var url = shareUrl(token);
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url);
+      } catch (e) {}
+      toast(tr('Customer link copied'));
+    });
+  };
+
   window.sprayUi = {
     lang: lang,
     tr: tr,
@@ -1389,7 +1611,10 @@
     esc: esc,
     todayISO: todayISO,
     findKit: findKit,
+    findProp: findProp,
     photoSrc: photoSrc,
+    publishTreatmentShare: publishTreatmentShare,
+    shareUrl: shareUrl,
     statusChip: statusChip,
     mixPhotosHtml: mixPhotosHtml,
     mixThumbsHtml: mixThumbsHtml,

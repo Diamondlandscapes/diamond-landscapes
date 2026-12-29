@@ -1,0 +1,139 @@
+// FRAGMENT — Customer treatment portal (2026-12-29).
+// Paste inside match /databases/{database}/documents { ... },
+// just before the final catch-all match /{document=**}.
+// Do not deploy this file alone. It uses the golden's existing
+// isManager(), isCrewAnon(), and isBot() helpers.
+//
+// If firestore.sprays.rules is already live, replace that sprayLogs
+// match with the sprayLogs block below so the new optional snapshot
+// fields are accepted. Then add the treatmentShares match.
+//
+// sprayLogs snapshot fields stay optional so older docs still save.
+// Crew never sends homeowner email. New spray logs are created with
+// homeownerEmailStatus pending (or skipped for checks / tank cleans).
+// Manager or bot may later update only the email status fields.
+//
+// treatmentShares/{token} is the ONLY customer-readable treatment
+// record. Anyone who knows the unguessable token may get that one
+// document. Listing is forbidden. Customers never read sprayLogs,
+// properties, or routes through this fragment. No prices.
+
+    function tpText(s, lo, hi) {
+      return s is string && s.size() >= lo && s.size() <= hi
+        && !s.matches('.*[$€£].*') && !s.matches('.*[0-9]+\\.[0-9]{2}.*');
+    }
+    function tpDateOrBlank(s) {
+      return s is string && (s == '' || s.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'));
+    }
+    function tpStamp(s) {
+      return s is string && s.size() <= 40 && !s.matches('.*[$€£].*');
+    }
+    function tpHas(d, key) { return d.keys().hasAny([key]); }
+    function tpOptText(d, key, lo, hi) {
+      return !tpHas(d, key) || tpText(d[key], lo, hi);
+    }
+    function tpOptDate(d, key) {
+      return !tpHas(d, key) || tpDateOrBlank(d[key]);
+    }
+    function tpOptStamp(d, key) {
+      return !tpHas(d, key) || tpStamp(d[key]);
+    }
+    function tpTokenOk(token) {
+      return token is string && token.matches('^[a-zA-Z0-9_-]{32,96}$');
+    }
+    function tpPlanIdOk(id) { return id is string && id.matches('sp_[a-z0-9]{8,30}'); }
+    function tpKitIdOk(id) { return id is string && id.matches('sk_[a-z0-9]{8,30}'); }
+    function tpLogIdOk(id) { return id is string && id.matches('sl_[a-z0-9]{8,30}'); }
+
+    function tpPhotoOk(p, pathPrefix) {
+      return p is map
+        && p.keys().hasOnly(['url', 'path', 'at', 'by'])
+        && p.url is string && p.url.size() > 12 && p.url.size() < 2000
+        && (p.url.matches('https://.*') || p.url.matches('data:image/jpeg.*'))
+        && p.path is string && p.path.size() <= 200
+        && (p.path == '' || p.path.matches(pathPrefix))
+        && p.at is string && p.at.size() > 8 && p.at.size() < 40
+        && p.by is string && p.by.size() > 0 && p.by.size() < 80;
+    }
+
+    function tpLogOk(id) {
+      let d = request.resource.data;
+      return tpLogIdOk(id)
+        && d.keys().hasOnly(['planId', 'propId', 'propName', 'kitId', 'kitName',
+          'completedAt', 'completedBy', 'completedDate', 'dueDateAtCompletion',
+          'photo', 'notes', 'notesEs', 'entryKind', 'outcome',
+          'chemicalName', 'chemicalNameEs', 'activeIngredient', 'treatmentType',
+          'treatedArea', 'treatedAreaEs', 'careNote', 'careNoteEs', 'nextCheckDate',
+          'homeownerEmailStatus', 'homeownerEmailSentAt'])
+        && tpPlanIdOk(d.planId) && tpText(d.propId, 1, 80) && tpText(d.propName, 0, 200)
+        && tpKitIdOk(d.kitId) && tpText(d.kitName, 0, 120)
+        && tpStamp(d.completedAt) && tpText(d.completedBy, 1, 80)
+        && tpDateOrBlank(d.completedDate) && tpDateOrBlank(d.dueDateAtCompletion)
+        && tpPhotoOk(d.photo, 'sprays/logs/' + id + '/done_[a-z0-9]{6,20}\\.jpg')
+        && tpText(d.notes, 0, 400) && tpText(d.notesEs, 0, 400)
+        && (!tpHas(d, 'entryKind') || d.entryKind in ['', 'spray', 'check'])
+        && (!tpHas(d, 'outcome') || d.outcome in ['', 'cleared', 'improving', 'needs_respray'])
+        && tpOptText(d, 'chemicalName', 0, 120) && tpOptText(d, 'chemicalNameEs', 0, 120)
+        && tpOptText(d, 'activeIngredient', 0, 400)
+        && (!tpHas(d, 'treatmentType') || d.treatmentType in ['', 'fertilization', 'fungicide', 'pest', 'herbicide', 'other'])
+        && tpOptText(d, 'treatedArea', 0, 400) && tpOptText(d, 'treatedAreaEs', 0, 400)
+        && tpOptText(d, 'careNote', 0, 400) && tpOptText(d, 'careNoteEs', 0, 400)
+        && tpOptDate(d, 'nextCheckDate')
+        && (!tpHas(d, 'homeownerEmailStatus') || d.homeownerEmailStatus in ['', 'pending', 'skipped', 'sent', 'review'])
+        && tpOptStamp(d, 'homeownerEmailSentAt');
+    }
+
+    function tpLogCreateOk(id) {
+      let d = request.resource.data;
+      return tpLogOk(id)
+        && (!tpHas(d, 'homeownerEmailStatus') || d.homeownerEmailStatus in ['pending', 'skipped']);
+    }
+
+    function tpLogEmailUpdate() {
+      let d = request.resource.data;
+      let r = resource.data;
+      return (isManager() || isBot())
+        && d.diff(r).affectedKeys().hasOnly(['homeownerEmailStatus', 'homeownerEmailSentAt'])
+        && (!tpHas(d, 'homeownerEmailStatus') || d.homeownerEmailStatus in ['', 'pending', 'skipped', 'sent', 'review'])
+        && tpOptStamp(d, 'homeownerEmailSentAt');
+    }
+
+    function tpShareItemOk(item) {
+      return item is map
+        && item.keys().hasOnly(['key', 'completedDate', 'treatmentType',
+          'treatedArea', 'treatedAreaEs', 'chemicalName', 'chemicalNameEs',
+          'activeIngredient', 'careNote', 'careNoteEs', 'nextCheckDate'])
+        && tpDateOrBlank(item.completedDate)
+        && (!tpHas(item, 'treatmentType') || item.treatmentType in ['', 'fertilization', 'fungicide', 'pest', 'herbicide', 'other'])
+        && tpOptText(item, 'key', 0, 400)
+        && tpOptText(item, 'treatedArea', 0, 400) && tpOptText(item, 'treatedAreaEs', 0, 400)
+        && tpOptText(item, 'chemicalName', 0, 120) && tpOptText(item, 'chemicalNameEs', 0, 120)
+        && tpOptText(item, 'activeIngredient', 0, 400)
+        && tpOptText(item, 'careNote', 0, 400) && tpOptText(item, 'careNoteEs', 0, 400)
+        && tpOptDate(item, 'nextCheckDate');
+    }
+
+    function tpShareOk() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['displayName', 'address', 'latest', 'history', 'updatedAt', 'revoked'])
+        && tpText(d.displayName, 0, 200) && tpText(d.address, 0, 300)
+        && (d.latest == null || tpShareItemOk(d.latest))
+        && d.history is list && d.history.size() <= 40
+        && tpStamp(d.updatedAt)
+        && d.revoked is bool;
+    }
+
+    match /sprayLogs/{logId} {
+      allow read: if isManager() || isCrewAnon() || isBot();
+      allow create: if (isManager() || isCrewAnon()) && tpLogCreateOk(logId);
+      allow update: if tpLogEmailUpdate();
+      allow delete: if isManager();
+    }
+
+    match /treatmentShares/{token} {
+      allow get: if tpTokenOk(token);
+      allow list: if false;
+      allow create, update: if (isManager() || isBot()) && tpTokenOk(token) && tpShareOk();
+      allow delete: if isManager();
+    }
+    // ---- CUSTOMER TREATMENT PORTAL RULES END ----

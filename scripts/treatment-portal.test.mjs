@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const here = path.dirname(fileURLToPath(import.meta.url));
+const V = require('../portal/treatment-view.js');
+const rules = fs.readFileSync(path.join(here, '..', 'firestore.treatment-portal.rules'), 'utf8');
+const sprays = fs.readFileSync(path.join(here, '..', 'firestore.sprays.rules'), 'utf8');
+const page = fs.readFileSync(path.join(here, '..', 'portal', 'treatment', 'index.html'), 'utf8');
+const portal = fs.readFileSync(path.join(here, '..', 'portal', 'index.html'), 'utf8');
+
+test('token helper accepts unguessable hashes and rejects short values', () => {
+  assert.equal(V.tokenOk('philSwiftFixtureToken00000000001'), true);
+  assert.equal(V.tokenFromHash('#philSwiftFixtureToken00000000001'), 'philSwiftFixtureToken00000000001');
+  assert.equal(V.tokenFromHash('#short'), '');
+  assert.equal(V.tokenOk('bad token with spaces!!!!!!!!!!!!'), false);
+});
+
+test('customer treatment page never queries internal collections', () => {
+  assert.match(page, /no-referrer/);
+  assert.match(page, /noindex, nofollow/);
+  assert.match(page, /treatmentShares/);
+  assert.doesNotMatch(page, /collection\(db, ['"]properties['"]\)/);
+  assert.doesNotMatch(page, /sprayLogs/);
+  assert.doesNotMatch(page, /['"]routes['"]/);
+  assert.match(portal, /treatmentShareToken/);
+  assert.match(portal, /treatmentShares/);
+  assert.match(portal, /No treatments logged yet/);
+});
+
+test('rendered share shows customer-safe fields and hides prices or notes', () => {
+  const html = V.renderShare(V.fixtureShare());
+  assert.match(html, /Phil Swift/);
+  assert.match(html, /Strobe 50WDG/);
+  assert.match(html, /Azoxystrobin/);
+  assert.match(html, /Keep irrigation off/);
+  assert.match(html, /561-341-9315/);
+  assert.match(html, /contact@yourdiamondlawn.com/);
+  const compact = V.renderShare(V.fixtureShare(), { compact: true });
+  assert.doesNotMatch(compact, /Treatment Record/);
+  assert.doesNotMatch(html, /\$/);
+  assert.doesNotMatch(html, /JOINT JOB/);
+  const empty = V.renderShare({ displayName: 'Phil Swift', latest: null, history: [] });
+  assert.match(empty, /No treatments logged yet/);
+  const err = V.errorHtml('invalid');
+  assert.match(err, /contact@yourdiamondlawn.com/);
+});
+
+test('rules fragment keeps shares unlisted and customer-safe', () => {
+  assert.match(rules, /allow get: if tpTokenOk\(token\);/);
+  assert.match(rules, /allow list: if false;/);
+  assert.match(rules, /\^\[a-zA-Z0-9_-\]\{32,96\}\$/);
+  assert.match(rules, /allow create, update: if \(isManager\(\) \|\| isBot\(\)\)/);
+  assert.match(rules, /homeownerEmailStatus/);
+  assert.match(rules, /\['pending', 'skipped'\]/);
+  assert.doesNotMatch(rules, /monthlyRate|'price'|\"price\"|'cost'|\"cost\"/);
+  assert.match(sprays, /chemicalName/);
+  assert.match(sprays, /homeownerEmailStatus/);
+  assert.match(sprays, /allow update: if spLogEmailUpdate\(\);/);
+});

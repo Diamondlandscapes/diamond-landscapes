@@ -26,7 +26,9 @@ A mix kit is either **Treatment / Tratamiento** or **Tank Cleaning / Limpieza de
 
 A plan has a property, mix kit, interval in days (0 = one-time), next due date, optional `assignedCrew`, optional `checkAfterDays` (0–90), bilingual target area / notes, and a bilingual post-spray rule.
 
-Crew marks a spray complete with a **required photo** and optional notes. The app stores `completedBy` + timestamp, writes a history row, and advances `nextDueDate` by the interval (from the day it was actually sprayed). If `checkAfterDays` is set, `nextCheckDate` becomes the spray date plus those days. A one-time plan with no follow-up is marked inactive; a one-time plan with a follow-up stays active until the check is cleared.
+Crew marks a spray complete with a **required photo** and optional notes. The log also stores a customer-safe snapshot (`chemicalName`, `treatedArea`, `careNote`, `nextCheckDate`, `treatmentType`) so later kit or plan edits do not rewrite history. Internal `notes` stay off the customer portal. New spray logs get `homeownerEmailStatus: "pending"`; follow-up checks and tank cleans are `"skipped"`. Crew never sends the homeowner email — a manager or bot reviews pending logs at end of day. The app stores `completedBy` + timestamp, writes a history row, and advances `nextDueDate` by the interval (from the day it was actually sprayed). If `checkAfterDays` is set, `nextCheckDate` becomes the spray date plus those days. A one-time plan with no follow-up is marked inactive; a one-time plan with a follow-up stays active until the check is cleared.
+
+Customers see treatments in two places, both reading only `treatmentShares/{token}`: the logged-in portal **Treatments** section, and the one-tap page `/portal/treatment/#<token>`. Optional `customerDisplayName` on the property keeps internal crew suffixes off those pages.
 
 **Log Follow-Up Check / Registrar revisión** needs a photo and one outcome: Cleared, Improving, or Still Active — Needs Respray. The history row uses `entryKind: "check"` so the property timeline reads Applied → Follow-up Check → Next Application.
 
@@ -38,13 +40,15 @@ One tap from the spraying screen or any treatment card. Field SOP in English and
 
 - `sprayKits/{sk_…}` mix recipe + 3 photos
 - `sprayPlans/{sp_…}` property schedule
-- `sprayLogs/{sl_…}` completion history
+- `sprayLogs/{sl_…}` completion history, including the customer-safe snapshot
+- `treatmentShares/{token}` customer-safe latest treatment + history
 
 Photos: `sprays/kits/{kitId}/{product|measure|jug}_xxxxxxxx.jpg` and `sprays/logs/{logId}/done_xxxxxxxx.jpg`.
 
 ## Rules (not deployed)
 
 - `firestore.sprays.rules` — paste before the golden catch-all. Manager and `isBot()` read and create/update kits and plans (bot cannot delete). Crew reads all three collections, creates logs, and may update only completion / follow-up fields on a plan. `isBot()` may read logs. New plan/log fields are optional so older docs still save.
+- `firestore.treatment-portal.rules` — customer `treatmentShares/{token}` (`get` by unguessable token, no list) plus the updated `sprayLogs` snapshot / email-status fields. If sprays rules are already live, replace that `sprayLogs` match, then add `treatmentShares`. Not deployed from this repo.
 - `storage.sprays.rules` — manager writes kit photos; crew + manager write completion photos; JPEG &lt; 1500 KB.
 
 ## Local preview (no Firebase)
@@ -53,3 +57,5 @@ Photos: `sprays/kits/{kitId}/{product|measure|jug}_xxxxxxxx.jpg` and `sprays/log
 - Manager property: open **Properties**, then **TEST Phil Swift**
 - Crew: `…?fixture=sprays&as=crew`
 - Spanish: add `&lang=es`
+- Customer one-tap page: `http://127.0.0.1:4180/portal/treatment/?fixture=1`
+- Logged-in portal treatments fixture: `http://127.0.0.1:4180/portal/?fixture=treatments`
