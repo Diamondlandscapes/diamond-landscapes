@@ -398,6 +398,7 @@ function openRouteDetail(id) {
                   onchange="toggleService('${r.id}','${s.propId}','${svc}',this.checked)"
                   style="width:18px;height:18px;accent-color:var(--green);cursor:pointer;"/>
               </div>`).join('')}
+            ${typeof routeStopExtrasHtml === 'function' ? routeStopExtrasHtml(s, r) : ''}
             ${prop?.notes?`<div style="background:rgba(250,204,21,.08);border:1px solid rgba(250,204,21,.2);border-radius:8px;padding:10px;margin-top:8px;font-size:12px;color:var(--yellow);">📝 ${prop.notes}</div>`:''}
             ${communityFieldButtons(s.propId)}
             ${s.completed
@@ -4831,6 +4832,10 @@ var UI_ES = {
   'Done':                         'Hecho',
   'Complete':                     'Completar',
   'Complete Job':                 'Completar Trabajo',
+  'Spray / Stop Note (This Truck Only)': 'Fumigación / Nota de esta parada (Solo este camión)',
+  'Spray for this truck':         'Rocío de este camión',
+  'Due today':                    'Vence hoy',
+  'Log spray':                    'Registrar rocío',
   'open flag':                    'bandera abierta',
   'open flags':                   'banderas abiertas',
   'tap to view':                  'toca para ver',

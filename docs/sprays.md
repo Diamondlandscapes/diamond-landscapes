@@ -8,7 +8,7 @@ Example: Phil Swift's Strobe 50WDG fungicide — exact chemical, exact amount, e
 
 - **Manager.** Menu → **Fertilizing & Spraying**. Tabs: Due / Overdue / Upcoming, Mix kits, Schedule, History. Instant EN/ES switch on the screen.
 - **Manager property.** Open a property and use **Fertilizing & Spraying** on that card: assigned schedules, mix-kit photo thumbnails, post-spray rules, add/edit/pause, and recent spray history. **+ Add Spray Schedule** is pre-filled with that property. **+ New Mix Kit** creates a kit without leaving the property.
-- **Crew.** Same menu item, plus a spray box on today's route stop for every spray assigned to that property. My Jobs shows the 3 mix photos, amount, jug, post-spray rule, and **How to spray**. Crew still cannot open the manager property panel.
+- **Crew.** Same menu item, plus a spray box on today's route stop only when that stop has a this-truck note or `sprayPlanIds`. Other crews at the same property do not see that spray. My Jobs shows the 3 mix photos, amount, jug, post-spray rule, and **How to spray**. Crew still cannot open the manager property panel.
 
 ## Mix kit (3 photos)
 

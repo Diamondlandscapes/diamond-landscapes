@@ -920,11 +920,14 @@
     });
   };
 
-  window.sprayStopTaskHtml = function (propId) {
+  window.sprayStopTaskHtml = function (propId, stop) {
     ensureStyles();
     ensureArrays();
     window.sprayEnsureListeners();
-    var rows = S().sortPlans(S().plansForProperty(plans(), propId), todayISO());
+    // Spray cards on a stop are truck-scoped. A stop with no notes /
+    // sprayPlanIds must not show another crew's spray at this property.
+    if (!stop || typeof RouteStopNotes === 'undefined' || !RouteStopNotes.stopHasSprayScope(stop)) return '';
+    var rows = S().sortPlans(RouteStopNotes.plansForStop(stop, plans(), todayISO()), todayISO());
     if (!rows.length) return '';
     return rows.map(function (plan) {
       var kit = findKit(plan.kitId) || {};
@@ -953,15 +956,15 @@
     var today = todayISO();
     var when = new Date().toISOString();
     state.properties = [
-      { id: 'phil-swift', name: 'TEST Phil Swift', address: '100 Example Lane', services: ['Fertilize'], serviceDays: [] },
-      { id: 'oak-court', name: 'TEST Oak Court', address: '200 Example Lane', services: [], serviceDays: [] }
+      { id: 'phil-swift', name: 'TEST Phil Swift', address: '100 Example Lane', services: ['Fertilize'], serviceDays: [], notes: 'Property-wide: lock the side gate after service.' },
+      { id: 'oak-court', name: 'TEST Oak Court', address: '200 Example Lane', services: [], serviceDays: [], notes: 'Property-wide: park on the street.' }
     ];
     state.crew = [{ id: 'test-crew', name: 'TEST Crew', role: 'Crew' }];
     state.routes = [{
       id: 'rt-today', date: today, day: new Date().toLocaleDateString('en-US', { weekday: 'long' }),
       name: 'TEST spray route', crewId: 'test-crew', status: 'Scheduled',
       stops: [
-        { propId: 'phil-swift', completed: false, completedServices: [] },
+        { propId: 'phil-swift', completed: false, completedServices: [], notes: 'Spray Strobe 50WDG on the front and side turf. This truck only.', sprayPlanIds: ['sp_philswift0001'] },
         { propId: 'oak-court', completed: false, completedServices: [] }
       ]
     }];
