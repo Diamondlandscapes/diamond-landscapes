@@ -70,7 +70,24 @@
     'Photo is too large. Try again closer.': 'La foto es muy grande. Inténtalo más cerca.',
     'Sprayed': 'Rociado',
     'Show upcoming': 'Ver próximos',
-    'Hide upcoming': 'Ocultar próximos'
+    'Hide upcoming': 'Ocultar próximos',
+    'Add Spray Schedule': 'Agregar calendario de rocío',
+    'Spray History': 'Historial de rocío',
+    'New Mix Kit': 'Nuevo kit de mezcla',
+    'Pause': 'Pausar',
+    'Resume': 'Reanudar',
+    'No sprays on this property.': 'Esta propiedad no tiene rocíos.',
+    'Every': 'Cada',
+    'days': 'días',
+    'Paused': 'Pausado',
+    'This property': 'Esta propiedad',
+    'Treatment': 'Tratamiento',
+    'Tank Cleaning': 'Limpieza del tanque',
+    'Add tank cleaning kit': 'Agregar kit de limpieza',
+    'Cleaning chemical / Product': 'Químico de limpieza / Producto',
+    'Cleanout notes': 'Notas de limpieza',
+    'No tank cleaning kits yet.': 'Todavía no hay kits de limpieza del tanque.',
+    'Kit type': 'Tipo de kit'
   };
 
   function isManager() { return state.role === 'manager'; }
@@ -145,7 +162,11 @@
       '.sp-file{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);}',
       '.sp-guide h3{margin:14px 0 6px;font-size:16px;}',
       '.sp-guide ol{padding-left:22px;margin:0 0 8px;}',
-      '.sp-guide li{margin:0 0 6px;line-height:1.45;}'
+      '.sp-guide li{margin:0 0 6px;line-height:1.45;}',
+      '.sp-thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0;}',
+      '.sp-thumb{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--bg4);cursor:zoom-in;display:block;}',
+      '.sp-thumb-empty{width:100%;aspect-ratio:1;border-radius:10px;background:var(--bg4);display:flex;align-items:center;justify-content:center;color:var(--text4);font-size:12px;}',
+      '.sp-thumb-label{font-size:10px;font-weight:800;color:var(--text3);margin-top:4px;line-height:1.2;}'
     ].join('');
     document.head.appendChild(el);
   }
@@ -173,11 +194,31 @@
     listen('sprayLogs', 'logs');
   };
 
+  function propertyPanelOpen() {
+    var panel = document.getElementById('prop-panel');
+    return !!(panel && panel.classList.contains('open') && window._openPropId);
+  }
+
+  function refreshPropertyIfOpen() {
+    try {
+      if (propertyPanelOpen() && typeof openPropDetail === 'function') openPropDetail(window._openPropId);
+    } catch (e) {}
+  }
+
+  function afterSprayWrite() {
+    try { if (typeof window.renderSprays === 'function' && document.getElementById('sprays-root')) window.renderSprays(); } catch (e) {}
+    refreshPropertyIfOpen();
+    try {
+      if (state.role !== 'manager' && state.currentTab === 'field' && typeof renderFieldView === 'function') renderFieldView();
+    } catch (e2) {}
+  }
+
   function rerender() {
     try {
       if (state.currentTab === 'sprays' && typeof window.renderSprays === 'function') window.renderSprays();
       if (document.getElementById('sp-overlay')) paintOverlay();
       if (state.role !== 'manager' && state.currentTab === 'field' && typeof renderFieldView === 'function') renderFieldView();
+      refreshPropertyIfOpen();
     } catch (e) {}
   }
 
@@ -256,13 +297,36 @@
       + '</div>';
   }
 
+  function productPhotoLabel(kit) {
+    return S().isCleanKit(kit) ? tr('Cleaning chemical / Product') : tr('Chemical / Product');
+  }
+
   function mixPhotosHtml(kit) {
     kit = kit || {};
     return '<div class="sp-muted">' + esc(tr('Tap a photo to zoom')) + '</div>'
       + '<div class="sp-photos">'
-      + photoBlock(photoSrc(kit.photoProduct), tr('Chemical / Product'), bi(kit.chemicalName, kit.chemicalNameEs))
+      + photoBlock(photoSrc(kit.photoProduct), productPhotoLabel(kit), bi(kit.chemicalName, kit.chemicalNameEs))
       + photoBlock(photoSrc(kit.photoMeasure), tr('Measuring cup / Amount'), bi(kit.amountText, kit.amountTextEs))
       + photoBlock(photoSrc(kit.photoJug), tr('Spray jug / Tank'), bi(kit.jugName, kit.jugNameEs))
+      + '</div>';
+  }
+
+  function mixThumbsHtml(kit) {
+    kit = kit || {};
+    function thumb(src, label, caption) {
+      if (!src) {
+        return '<div><div class="sp-thumb-empty">—</div><div class="sp-thumb-label">' + esc(label) + '</div></div>';
+      }
+      return '<div>'
+        + '<img class="sp-thumb" src="' + esc(src) + '" alt="' + esc(label) + '" referrerpolicy="no-referrer" onclick="openPhoto(\'' + String(src).replace(/'/g, '') + '\',\'' + esc(caption || label) + '\')"/>'
+        + '<div class="sp-thumb-label">' + esc(label) + '</div>'
+        + '</div>';
+    }
+    return '<div class="sp-muted">' + esc(tr('Tap a photo to zoom')) + '</div>'
+      + '<div class="sp-thumbs">'
+      + thumb(photoSrc(kit.photoProduct), productPhotoLabel(kit), bi(kit.chemicalName, kit.chemicalNameEs))
+      + thumb(photoSrc(kit.photoMeasure), tr('Measuring cup / Amount'), bi(kit.amountText, kit.amountTextEs))
+      + thumb(photoSrc(kit.photoJug), tr('Spray jug / Tank'), bi(kit.jugName, kit.jugNameEs))
       + '</div>';
   }
 
@@ -343,22 +407,35 @@
     return rows.map(function (p) { return planCardHtml(p); }).join('');
   }
 
+  function kitCardHtml(kit) {
+    var clean = S().isCleanKit(kit);
+    return '<div class="sp-card">'
+      + '<div class="sp-row" style="justify-content:space-between;">'
+        + '<div style="font-weight:800;">' + esc(S().kitLabel(kit, lang())) + '</div>'
+        + '<span class="sp-chip ' + (clean ? 'sp-due' : 'sp-ok') + '">' + esc(clean ? tr('Tank Cleaning') : tr('Treatment')) + '</span>'
+        + (S().kitPhotosReady(kit) ? '<span class="sp-chip sp-ok">3</span>' : '<span class="sp-chip sp-due">!</span>')
+      + '</div>'
+      + mixPhotosHtml(kit)
+      + '<div class="sp-muted">' + esc(bi(kit.chemicalName, kit.chemicalNameEs)) + ' · ' + esc(bi(kit.amountText, kit.amountTextEs)) + ' · ' + esc(bi(kit.jugName, kit.jugNameEs)) + '</div>'
+      + (bi(kit.mixNotes, kit.mixNotesEs) ? '<div class="sp-muted" style="margin-top:6px;">' + esc(bi(kit.mixNotes, kit.mixNotesEs)) + '</div>' : '')
+      + (isManager() ? '<button class="sp-tab" style="margin-top:8px;" onclick="sprayEditKit(\'' + esc(kit.id) + '\')">' + esc(tr('Edit')) + '</button>' : '')
+      + '</div>';
+  }
+
   function kitsHtml() {
-    var html = isManager()
-      ? '<button class="sp-btn sp-btn-green" style="margin-bottom:12px;" onclick="sprayEditKit(\'\')">+ ' + esc(tr('Add mix kit')) + '</button>'
-      : '';
-    if (!kits().length) return html + '<div class="sp-card"><div class="sp-muted">' + esc(tr('No mix kits yet.')) + '</div></div>';
-    html += kits().map(function (kit) {
-      return '<div class="sp-card">'
-        + '<div class="sp-row" style="justify-content:space-between;">'
-          + '<div style="font-weight:800;">' + esc(S().kitLabel(kit, lang())) + '</div>'
-          + (S().kitPhotosReady(kit) ? '<span class="sp-chip sp-ok">3</span>' : '<span class="sp-chip sp-due">!</span>')
-        + '</div>'
-        + mixPhotosHtml(kit)
-        + '<div class="sp-muted">' + esc(bi(kit.chemicalName, kit.chemicalNameEs)) + ' · ' + esc(bi(kit.amountText, kit.amountTextEs)) + ' · ' + esc(bi(kit.jugName, kit.jugNameEs)) + '</div>'
-        + (isManager() ? '<button class="sp-tab" style="margin-top:8px;" onclick="sprayEditKit(\'' + esc(kit.id) + '\')">' + esc(tr('Edit')) + '</button>' : '')
-        + '</div>';
-    }).join('');
+    var treat = S().treatKits(kits());
+    var clean = S().cleanKits(kits());
+    var html = '';
+    if (isManager()) {
+      html += '<button class="sp-btn sp-btn-green" style="margin-bottom:8px;" onclick="sprayEditKit(\'\')">+ ' + esc(tr('Add mix kit')) + '</button>';
+      html += '<button class="sp-btn sp-btn-ghost" style="margin-bottom:12px;" onclick="sprayEditKit(\'\',\'clean\')">+ ' + esc(tr('Add tank cleaning kit')) + '</button>';
+    }
+    html += '<div class="sp-label" style="margin:4px 0 8px;">' + esc(tr('Treatment')) + '</div>';
+    if (!treat.length) html += '<div class="sp-card"><div class="sp-muted">' + esc(tr('No mix kits yet.')) + '</div></div>';
+    html += treat.map(kitCardHtml).join('');
+    html += '<div class="sp-label" style="margin:12px 0 8px;">' + esc(tr('Tank Cleaning')) + '</div>';
+    if (!clean.length) html += '<div class="sp-card"><div class="sp-muted">' + esc(tr('No tank cleaning kits yet.')) + '</div></div>';
+    html += clean.map(kitCardHtml).join('');
     return html;
   }
 
@@ -434,6 +511,8 @@
     }
     window.renderSprays();
     if (document.getElementById('sp-overlay')) paintOverlay();
+    refreshPropertyIfOpen();
+    if (state.role !== 'manager' && state.currentTab === 'field' && typeof renderFieldView === 'function') renderFieldView();
   };
 
   function overlayRoot() {
@@ -445,9 +524,16 @@
     return el;
   }
   window.sprayCloseOverlay = function () {
+    var pending = window._spPendingPlan;
+    var wasKit = window._spOverlay && window._spOverlay.kind === 'kit';
     var el = document.getElementById('sp-overlay');
     if (el) el.remove();
     window._spOverlay = null;
+    if (wasKit && pending && pending.draft) {
+      window._spPendingPlan = null;
+      window._spOverlay = { kind: 'plan', draft: pending.draft, fromProperty: !!pending.fromProperty, lockProp: !!pending.lockProp };
+      paintPlanForm();
+    }
   };
 
   function paintOverlay() {
@@ -458,13 +544,34 @@
     else if (kind === 'complete') paintComplete();
   }
 
+  function tankCleanGuideHtml() {
+    var rows = S().cleanKits(kits());
+    var html = '';
+    if (!rows.length) {
+      html += '<div class="sp-muted">' + esc(tr('No tank cleaning kits yet.')) + '</div>';
+      return html;
+    }
+    html += rows.map(function (kit) {
+      return '<div class="sp-card" id="sp-clean-' + esc(kit.id) + '">'
+        + '<div style="font-weight:800;">' + esc(S().kitLabel(kit, lang())) + '</div>'
+        + mixThumbsHtml(kit)
+        + '<div style="font-weight:800;">' + esc(tr('Grab this chemical')) + ': ' + esc(bi(kit.chemicalName, kit.chemicalNameEs)) + '</div>'
+        + '<div style="font-weight:800;">' + esc(tr('Measure this amount')) + ': ' + esc(bi(kit.amountText, kit.amountTextEs)) + '</div>'
+        + '<div class="sp-muted">' + esc(tr('Use this jug')) + ': ' + esc(bi(kit.jugName, kit.jugNameEs)) + '</div>'
+        + (bi(kit.mixNotes, kit.mixNotesEs) ? '<div class="sp-rule" style="margin-top:8px;">' + esc(bi(kit.mixNotes, kit.mixNotesEs)) + '</div>' : '')
+        + '</div>';
+    }).join('');
+    return html;
+  }
+
   function paintGuide() {
     var g = S().GUIDE[lang()] || S().GUIDE.en;
     var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
       + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button></div>'
       + '<div class="sp-guide"><div class="sp-title">' + esc(g.title) + '</div>'
       + g.sections.map(function (sec) {
-        return '<h3>' + esc(sec.heading) + '</h3><ol>' + sec.items.map(function (it) { return '<li>' + esc(it) + '</li>'; }).join('') + '</ol>';
+        var extra = (sec.heading === 'Tank Cleaning' || sec.heading === 'Limpieza del tanque') ? tankCleanGuideHtml() : '';
+        return '<h3>' + esc(sec.heading) + '</h3><ol>' + sec.items.map(function (it) { return '<li>' + esc(it) + '</li>'; }).join('') + '</ol>' + extra;
       }).join('')
       + '</div>';
     overlayRoot().innerHTML = html;
@@ -483,19 +590,45 @@
     return '<label class="sp-label">' + esc(label) + '</label><input class="sp-field" id="' + id + '" type="' + type + '" value="' + esc(value || '') + '"/>';
   }
 
-  window.sprayEditKit = function (id) {
+  window.sprayEditKit = function (id, kind) {
     if (!isManager()) return;
     ensureStyles();
     var kit = id ? findKit(id) : null;
-    window._spOverlay = { kind: 'kit', id: kit ? kit.id : '', draft: kit ? S().normalizeKit(kit) : S().normalizeKit({ id: S().newId(S().KIT_PREFIX) }) };
+    var clean = kit ? S().isCleanKit(kit) : kind === 'clean';
+    window._spOverlay = {
+      kind: 'kit',
+      id: kit ? kit.id : '',
+      clean: clean,
+      draft: kit ? S().normalizeKit(kit) : S().normalizeKit({ id: S().newKitId(clean ? 'clean' : 'treat') })
+    };
+    paintKitForm();
+  };
+
+  window.spraySetKitKind = function (kind) {
+    if (!window._spOverlay || window._spOverlay.kind !== 'kit' || window._spOverlay.id) return;
+    readKitForm();
+    var d = window._spOverlay.draft;
+    var hasPhoto = S().photoOk(d.photoProduct) || S().photoOk(d.photoMeasure) || S().photoOk(d.photoJug);
+    window._spOverlay.clean = kind === 'clean';
+    if (!hasPhoto) d.id = S().newKitId(kind === 'clean' ? 'clean' : 'treat');
     paintKitForm();
   };
 
   function paintKitForm() {
     var d = (window._spOverlay && window._spOverlay.draft) || {};
+    var clean = !!(window._spOverlay && window._spOverlay.clean) || S().isCleanKit(d);
+    var notesLabel = clean ? tr('Cleanout notes') : tr('Mix notes');
     var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
-      + '<div class="sp-title">' + esc(tr('Mix kits')) + '</div></div>'
-      + field('sp-kit-name', tr('Name') + ' (' + tr('English') + ')', d.name)
+      + '<div class="sp-title">' + esc(clean ? tr('Tank Cleaning') : tr('Mix kits')) + '</div></div>';
+    if (!window._spOverlay.id) {
+      html += '<div class="sp-label">' + esc(tr('Kit type')) + '</div><div class="sp-tabs">'
+        + '<button class="sp-tab' + (!clean ? ' on' : '') + '" type="button" onclick="spraySetKitKind(\'treat\')">' + esc(tr('Treatment')) + '</button>'
+        + '<button class="sp-tab' + (clean ? ' on' : '') + '" type="button" onclick="spraySetKitKind(\'clean\')">' + esc(tr('Tank Cleaning')) + '</button>'
+        + '</div>';
+    } else {
+      html += '<div class="sp-muted" style="margin-bottom:8px;">' + esc(clean ? tr('Tank Cleaning') : tr('Treatment')) + '</div>';
+    }
+    html += field('sp-kit-name', tr('Name') + ' (' + tr('English') + ')', d.name)
       + field('sp-kit-nameEs', tr('Name') + ' (' + tr('Spanish') + ')', d.nameEs)
       + field('sp-kit-chem', tr('Chemical') + ' (' + tr('English') + ')', d.chemicalName)
       + field('sp-kit-chemEs', tr('Chemical') + ' (' + tr('Spanish') + ')', d.chemicalNameEs)
@@ -503,9 +636,9 @@
       + field('sp-kit-amtEs', tr('Amount') + ' (' + tr('Spanish') + ')', d.amountTextEs)
       + field('sp-kit-jug', tr('Spray jug') + ' (' + tr('English') + ')', d.jugName)
       + field('sp-kit-jugEs', tr('Spray jug') + ' (' + tr('Spanish') + ')', d.jugNameEs)
-      + field('sp-kit-mix', tr('Mix notes') + ' (' + tr('English') + ')', d.mixNotes, 'textarea')
-      + field('sp-kit-mixEs', tr('Mix notes') + ' (' + tr('Spanish') + ')', d.mixNotesEs, 'textarea')
-      + kitPhotoEditor('product', d.photoProduct, tr('Chemical / Product'))
+      + field('sp-kit-mix', notesLabel + ' (' + tr('English') + ')', d.mixNotes, 'textarea')
+      + field('sp-kit-mixEs', notesLabel + ' (' + tr('Spanish') + ')', d.mixNotesEs, 'textarea')
+      + kitPhotoEditor('product', d.photoProduct, productPhotoLabel(d))
       + kitPhotoEditor('measure', d.photoMeasure, tr('Measuring cup / Amount'))
       + kitPhotoEditor('jug', d.photoJug, tr('Spray jug / Tank'))
       + '<button class="sp-btn sp-btn-green" onclick="spraySaveKit()">' + esc(tr('Save')) + '</button>';
@@ -571,40 +704,95 @@
     d.updatedAt = now;
     saveDoc('sprayKits', d).then(function () {
       toast(tr('Saved'));
+      if (window._spPendingPlan && window._spPendingPlan.draft) {
+        window._spPendingPlan.draft.kitId = d.id;
+      }
       window.sprayCloseOverlay();
-      window._spTab = 'kits';
-      window.renderSprays();
+      if (!window._spOverlay) {
+        window._spTab = 'kits';
+        afterSprayWrite();
+      }
     });
   };
 
-  window.sprayEditPlan = function (id) {
+  function readPlanForm() {
+    var d = (window._spOverlay && window._spOverlay.draft) || {};
+    function val(id) { var el = document.getElementById(id); return el ? el.value : ''; }
+    if (document.getElementById('sp-plan-prop')) d.propId = val('sp-plan-prop');
+    var prop = (state.properties || []).find(function (p) { return p.id === d.propId; });
+    d.propName = prop ? (prop.name || '') : d.propName;
+    if (document.getElementById('sp-plan-kit')) d.kitId = val('sp-plan-kit');
+    if (document.getElementById('sp-plan-days')) d.intervalDays = val('sp-plan-days');
+    if (document.getElementById('sp-plan-due')) d.nextDueDate = val('sp-plan-due');
+    if (document.getElementById('sp-plan-area')) d.targetArea = val('sp-plan-area');
+    if (document.getElementById('sp-plan-areaEs')) d.targetAreaEs = val('sp-plan-areaEs');
+    if (document.getElementById('sp-plan-notes')) d.notes = val('sp-plan-notes');
+    if (document.getElementById('sp-plan-notesEs')) d.notesEs = val('sp-plan-notesEs');
+    if (document.getElementById('sp-plan-rule')) d.postSprayRule = val('sp-plan-rule');
+    if (document.getElementById('sp-plan-ruleEs')) d.postSprayRuleEs = val('sp-plan-ruleEs');
+    if (document.getElementById('sp-plan-active')) d.active = !!document.getElementById('sp-plan-active').checked;
+    if (window._spOverlay) window._spOverlay.draft = d;
+    return d;
+  }
+
+  window.sprayEditPlan = function (id, opts) {
     if (!isManager()) return;
+    opts = opts || {};
     ensureStyles();
     var plan = id ? findPlan(id) : null;
     var draft = plan ? S().normalizePlan(plan) : S().normalizePlan({
       id: S().newId(S().PLAN_PREFIX),
+      propId: opts.propId || '',
       nextDueDate: todayISO(),
       intervalDays: 28,
       postSprayRule: 'Keep irrigation off for 48 hours after spraying',
       postSprayRuleEs: 'Mantener el riego apagado 48 horas después de rociar'
     });
-    window._spOverlay = { kind: 'plan', draft: draft };
+    if (!plan && opts.propId) {
+      var prop = (state.properties || []).find(function (p) { return p.id === opts.propId; });
+      draft.propId = opts.propId;
+      draft.propName = prop ? (prop.name || '') : '';
+    }
+    window._spPendingPlan = null;
+    window._spOverlay = {
+      kind: 'plan',
+      draft: draft,
+      fromProperty: !!opts.fromProperty,
+      lockProp: !!(opts.lockProp || opts.fromProperty)
+    };
     paintPlanForm();
+  };
+
+  window.sprayNewKitFromPlan = function () {
+    if (!isManager()) return;
+    var overlay = window._spOverlay || {};
+    var draft = readPlanForm();
+    window._spPendingPlan = {
+      draft: draft,
+      fromProperty: !!overlay.fromProperty,
+      lockProp: !!overlay.lockProp
+    };
+    window.sprayEditKit('');
   };
 
   function paintPlanForm() {
     var d = (window._spOverlay && window._spOverlay.draft) || {};
+    var lockProp = !!(window._spOverlay && window._spOverlay.lockProp);
     var props = (state.properties || []).slice().sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || '')); });
+    var lockedName = d.propName || ((state.properties || []).find(function (p) { return p.id === d.propId; }) || {}).name || d.propId;
     var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
       + '<div class="sp-title">' + esc(tr('Schedule')) + '</div></div>'
       + '<label class="sp-label">' + esc(tr('Property')) + '</label>'
-      + '<select class="sp-field" id="sp-plan-prop">' + props.map(function (p) {
-        return '<option value="' + esc(p.id) + '"' + (p.id === d.propId ? ' selected' : '') + '>' + esc(p.name || p.id) + '</option>';
-      }).join('') + '</select>'
+      + (lockProp
+        ? '<input type="hidden" id="sp-plan-prop" value="' + esc(d.propId || '') + '"/><div class="sp-field" style="opacity:.9;">' + esc(lockedName || tr('This property')) + '</div>'
+        : '<select class="sp-field" id="sp-plan-prop">' + props.map(function (p) {
+          return '<option value="' + esc(p.id) + '"' + (p.id === d.propId ? ' selected' : '') + '>' + esc(p.name || p.id) + '</option>';
+        }).join('') + '</select>')
       + '<label class="sp-label">' + esc(tr('Mix kit')) + '</label>'
-      + '<select class="sp-field" id="sp-plan-kit">' + kits().map(function (k) {
+      + '<select class="sp-field" id="sp-plan-kit">' + S().treatKits(kits()).map(function (k) {
         return '<option value="' + esc(k.id) + '"' + (k.id === d.kitId ? ' selected' : '') + '>' + esc(S().kitLabel(k, lang())) + '</option>';
       }).join('') + '</select>'
+      + '<button class="sp-tab" type="button" style="display:block;width:100%;margin:0 0 12px;" onclick="sprayNewKitFromPlan()">+ ' + esc(tr('New Mix Kit')) + '</button>'
       + field('sp-plan-days', tr('Every (days)'), d.intervalDays, 'number')
       + field('sp-plan-due', tr('Next due date'), d.nextDueDate, 'date')
       + field('sp-plan-area', tr('Target area') + ' (' + tr('English') + ')', d.targetArea, 'textarea')
@@ -620,22 +808,7 @@
 
   window.spraySavePlan = function () {
     if (!isManager()) return;
-    var d = window._spOverlay.draft;
-    function val(id) { var el = document.getElementById(id); return el ? el.value : ''; }
-    d.propId = val('sp-plan-prop');
-    var prop = (state.properties || []).find(function (p) { return p.id === d.propId; });
-    d.propName = prop ? (prop.name || '') : d.propName;
-    d.kitId = val('sp-plan-kit');
-    d.intervalDays = val('sp-plan-days');
-    d.nextDueDate = val('sp-plan-due');
-    d.targetArea = val('sp-plan-area');
-    d.targetAreaEs = val('sp-plan-areaEs');
-    d.notes = val('sp-plan-notes');
-    d.notesEs = val('sp-plan-notesEs');
-    d.postSprayRule = val('sp-plan-rule');
-    d.postSprayRuleEs = val('sp-plan-ruleEs');
-    d.active = !!(document.getElementById('sp-plan-active') && document.getElementById('sp-plan-active').checked);
-    d = S().normalizePlan(d);
+    var d = S().normalizePlan(readPlanForm());
     var errors = S().planErrors(d);
     if (errors.length) {
       toast(errors.some(function (e) { return /money/.test(e); }) ? tr('Leave prices out.') : tr('Fill every required field.'));
@@ -646,9 +819,21 @@
     d.updatedAt = now;
     saveDoc('sprayPlans', d).then(function () {
       toast(tr('Saved'));
+      window._spPendingPlan = null;
       window.sprayCloseOverlay();
       window._spTab = 'plans';
-      window.renderSprays();
+      afterSprayWrite();
+    });
+  };
+
+  window.spraySetPlanActive = function (id, active) {
+    if (!isManager()) return;
+    var plan = findPlan(id);
+    if (!plan) return;
+    var next = S().normalizePlan(Object.assign({}, plan, { active: !!active, updatedAt: new Date().toISOString() }));
+    saveDoc('sprayPlans', next).then(function () {
+      toast(tr('Saved'));
+      afterSprayWrite();
     });
   };
 
@@ -725,7 +910,7 @@
         toast('✓ ' + tr('Sprayed'));
         window.sprayCloseOverlay();
         rerender();
-        if (state.currentTab === 'sprays') window.renderSprays();
+        afterSprayWrite();
       });
     }
     if (window._dlFixture || String(dataUrl).indexOf('data:') !== 0) { finish(dataUrl); return; }
@@ -739,21 +924,20 @@
     ensureStyles();
     ensureArrays();
     window.sprayEnsureListeners();
-    var due = S().duePlansForProperty(plans(), propId, todayISO());
-    if (!due.length) return '';
-    return due.map(function (plan) {
+    var rows = S().sortPlans(S().plansForProperty(plans(), propId), todayISO());
+    if (!rows.length) return '';
+    return rows.map(function (plan) {
       var kit = findKit(plan.kitId) || {};
-      var s = S().statusOf(plan, todayISO());
+      var dueNow = S().dueOrOverdue(plan, todayISO());
       return '<div class="sp-box">'
-        + '<div style="font-size:11px;font-weight:800;color:var(--green);letter-spacing:1px;margin-bottom:6px;">🌿 ' + esc(tr('Fertilizing & Spraying')) + ' · ' + esc(tr('On this stop today')) + '</div>'
+        + '<div style="font-size:11px;font-weight:800;color:var(--green);letter-spacing:1px;margin-bottom:6px;">🌿 ' + esc(tr('Fertilizing & Spraying')) + (dueNow ? ' · ' + esc(tr('On this stop today')) : '') + '</div>'
         + '<div class="sp-row" style="justify-content:space-between;margin-bottom:6px;"><div style="font-weight:800;">' + esc(S().kitLabel(kit, lang())) + '</div>' + statusChip(plan) + '</div>'
         + mixPhotosHtml(kit)
         + '<div style="font-weight:800;">' + esc(bi(kit.chemicalName, kit.chemicalNameEs)) + ' · ' + esc(bi(kit.amountText, kit.amountTextEs)) + '</div>'
         + '<div class="sp-muted">' + esc(tr('Use this jug')) + ': ' + esc(bi(kit.jugName, kit.jugNameEs)) + '</div>'
         + (bi(plan.postSprayRule, plan.postSprayRuleEs) ? '<div class="sp-rule">⚠ ' + esc(bi(plan.postSprayRule, plan.postSprayRuleEs)) + '</div>' : '')
-        + '<button class="sp-btn sp-btn-green" style="margin-top:8px;" onclick="sprayStartComplete(\'' + esc(plan.id) + '\')">' + esc(tr('Complete with photo')) + '</button>'
+        + (dueNow ? '<button class="sp-btn sp-btn-green" style="margin-top:8px;" onclick="sprayStartComplete(\'' + esc(plan.id) + '\')">' + esc(tr('Complete with photo')) + '</button>' : '')
         + '<button class="sp-tab" style="margin-top:8px;" onclick="sprayOpenGuide()">' + esc(tr('How to spray')) + '</button>'
-        + (s === 'overdue' ? '' : '')
         + '</div>';
     }).join('');
   };
@@ -815,7 +999,24 @@
       photoJug: { url: swatch('BACKPACK', '#3f6212'), path: 'fixture/pack.jpg' },
       createdAt: when, createdBy: 'TEST Manager', updatedAt: when
     });
-    state.sprayKits = [kit, fert];
+    var cleaner = S().normalizeKit({
+      id: 'sk_tankclean001',
+      name: 'Tank cleaner',
+      nameEs: 'Limpiador de tanque',
+      chemicalName: 'Tank cleaning solution',
+      chemicalNameEs: 'Solución para limpiar el tanque',
+      amountText: '4 oz in 2 gallons',
+      amountTextEs: '4 onzas en 2 galones',
+      jugName: 'Spray tank',
+      jugNameEs: 'Tanque de rocío',
+      mixNotes: 'Use after leftover mix is drained. Rinse well before switching between herbicide and fungicide or fertilizer.',
+      mixNotesEs: 'Úsalo después de vaciar la mezcla sobrante. Enjuaga bien antes de cambiar entre herbicida y fungicida o fertilizante.',
+      photoProduct: { url: swatch('TANK CLEANER', '#7c3aed'), path: 'fixture/cleaner.jpg' },
+      photoMeasure: { url: swatch('4 OZ LINE', '#a16207'), path: 'fixture/clean-measure.jpg' },
+      photoJug: { url: swatch('SPRAY TANK', '#0e7490'), path: 'fixture/clean-tank.jpg' },
+      createdAt: when, createdBy: 'TEST Manager', updatedAt: when
+    });
+    state.sprayKits = [kit, fert, cleaner];
     state.sprayPlans = [
       S().normalizePlan({
         id: 'sp_philswift0001', propId: 'phil-swift', propName: 'TEST Phil Swift', kitId: kit.id,
@@ -843,7 +1044,23 @@
         active: true, createdAt: when, createdBy: 'TEST Manager', updatedAt: when
       })
     ];
-    state.sprayLogs = [];
+    state.sprayLogs = [
+      S().normalizeLog({
+        id: 'sl_philhist0001',
+        planId: 'sp_philswift0001',
+        propId: 'phil-swift',
+        propName: 'TEST Phil Swift',
+        kitId: kit.id,
+        kitName: 'Strobe 50WDG',
+        completedAt: S().addDays(today, -28) + 'T15:00:00.000Z',
+        completedBy: 'TEST Crew',
+        completedDate: S().addDays(today, -28),
+        dueDateAtCompletion: S().addDays(today, -28),
+        photo: { url: swatch('SPRAY DONE', '#166534'), path: 'fixture/done.jpg' },
+        notes: 'Front lawn done',
+        notesEs: 'Césped del frente listo'
+      })
+    ];
     var asCrew = /(?:\?|&)as=crew(?:&|$)/.test(location.search || '');
     var asEs = /(?:\?|&)lang=es(?:&|$)/.test(location.search || '');
     try { localStorage.setItem('dl_spray_lang', asEs ? 'es' : 'en'); } catch (e) {}
@@ -856,5 +1073,21 @@
     }
     window._dlFixtureReady = true;
     setTimeout(function () { switchTab(asCrew ? 'field' : 'sprays'); }, 400);
+  };
+
+  window.sprayUi = {
+    lang: lang,
+    tr: tr,
+    bi: bi,
+    esc: esc,
+    todayISO: todayISO,
+    findKit: findKit,
+    photoSrc: photoSrc,
+    statusChip: statusChip,
+    mixPhotosHtml: mixPhotosHtml,
+    mixThumbsHtml: mixThumbsHtml,
+    ensureStyles: ensureStyles,
+    ensureArrays: ensureArrays,
+    isManager: isManager
   };
 })();

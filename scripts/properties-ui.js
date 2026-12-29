@@ -1081,6 +1081,8 @@ function openPropDetail(id) {
   if (state.role !== 'manager') return;
   const p = state.properties.find(x => x.id === id);
   if (!p) return;
+  window._openPropId = id;
+  if (typeof sprayEnsureListeners === 'function') sprayEnsureListeners();
   const flags     = state.flags.filter(f => f.propId === id);
   const openFlags = flags.filter(f => !f.resolved);
   document.getElementById('pp-title').textContent = p.name;
@@ -1309,6 +1311,7 @@ function openPropDetail(id) {
     ${state.role === 'manager' ? renderPropEventsCard(id) : ''}
     ${renderWetCheckCard(id)}
     ${renderTreatmentCard(id)}
+    ${typeof renderPropSprayCard === 'function' ? renderPropSprayCard(id) : ''}
 
     <div class="card" style="margin-bottom:12px;">
       <div class="sec-title">Service History</div>

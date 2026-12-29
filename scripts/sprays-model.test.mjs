@@ -84,6 +84,21 @@ test('interval weeks convert to days, and kit validation catches missing mix fie
   assert.equal(S.kitPhotosReady(Object.assign({}, kit, { photoJug: '' })), false);
 });
 
+test('property helpers list every plan on that property and the newest logs first', () => {
+  const paused = Object.assign({}, plan, { id: 'sp_paused', active: false, nextDueDate: '2026-12-01' });
+  const other = Object.assign({}, plan, { id: 'sp_other', propId: 'other' });
+  const rows = [plan, paused, other];
+  assert.deepEqual(S.plansForProperty(rows, 'phil-swift').map(p => p.id), ['sp_philswift0001']);
+  assert.deepEqual(S.allPlansForProperty(rows, 'phil-swift').map(p => p.id).sort(), ['sp_paused', 'sp_philswift0001']);
+  const logs = [
+    { id: 'sl_old', propId: 'phil-swift', completedAt: '2026-11-01T12:00:00.000Z' },
+    { id: 'sl_new', propId: 'phil-swift', completedAt: '2026-12-01T12:00:00.000Z' },
+    { id: 'sl_other', propId: 'other', completedAt: '2026-12-15T12:00:00.000Z' }
+  ];
+  assert.deepEqual(S.logsForProperty(logs, 'phil-swift', 5).map(l => l.id), ['sl_new', 'sl_old']);
+  assert.deepEqual(S.logsForProperty(logs, 'phil-swift', 1).map(l => l.id), ['sl_new']);
+});
+
 test('due plans for a property ignore upcoming and inactive rows', () => {
   const rows = [
     plan,
@@ -105,11 +120,28 @@ test('bilingual helper prefers Spanish when asked, and storage paths stay under 
   assert.equal(S.logPhotoPath('sl_done0001', 'aa11bb22'), 'sprays/logs/sl_done0001/done_aa11bb22.jpg');
 });
 
-test('guide is present in English and Spanish with the four field steps', () => {
-  assert.equal(S.GUIDE.en.sections.length, 4);
-  assert.equal(S.GUIDE.es.sections.length, 4);
+test('guide is present in English and Spanish with spray steps and tank cleaning', () => {
+  assert.equal(S.GUIDE.en.sections.length, 5);
+  assert.equal(S.GUIDE.es.sections.length, 5);
   assert.match(S.GUIDE.en.sections[1].items[0], /halfway/i);
   assert.match(S.GUIDE.es.sections[0].heading, /Antes/);
+  assert.equal(S.GUIDE.en.sections[4].heading, 'Tank Cleaning');
+  assert.equal(S.GUIDE.es.sections[4].heading, 'Limpieza del tanque');
+  assert.match(S.GUIDE.en.sections[4].items.join(' '), /herbicide/i);
+  assert.match(S.GUIDE.es.sections[4].items.join(' '), /herbicida/i);
+});
+
+test('tank-cleaning kits use the same collection and are marked by id prefix', () => {
+  const cleanId = S.newKitId('clean');
+  const treatId = S.newKitId('treat');
+  assert.match(cleanId, /^sk_tank[a-z0-9]+$/);
+  assert.equal(S.isCleanKit(cleanId), true);
+  assert.equal(S.isCleanKit(treatId), false);
+  assert.equal(S.isCleanKit({ id: 'sk_strobe50wdg01' }), false);
+  const rows = [{ id: treatId, name: 'Strobe' }, { id: cleanId, name: 'Tank cleaner' }];
+  assert.deepEqual(S.treatKits(rows).map(k => k.name), ['Strobe']);
+  assert.deepEqual(S.cleanKits(rows).map(k => k.name), ['Tank cleaner']);
+  assert.equal(S.kitPhotoPath(cleanId, 'product', 'abcd1234'), 'sprays/kits/' + cleanId + '/product_abcd1234.jpg');
 });
 
 test('prices are rejected in notes', () => {
