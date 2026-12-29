@@ -8,6 +8,9 @@
 // via require.
 (function (root) {
   var KIT_PREFIX = 'sk_';
+  // Tank-cleaning kits stay in sprayKits with the same 3 photo slots.
+  // The id prefix marks the category so live rules do not need a new field.
+  var CLEAN_KIT_PREFIX = 'sk_tank';
   var PLAN_PREFIX = 'sp_';
   var LOG_PREFIX = 'sl_';
   var PHOTO_SLOTS = ['product', 'measure', 'jug'];
@@ -56,6 +59,23 @@
   function newId(prefix) {
     var rand = Math.random().toString(36).slice(2, 10);
     return prefix + Date.now().toString(36) + rand;
+  }
+
+  function isCleanKit(kit) {
+    var id = typeof kit === 'string' ? kit : (kit && kit.id);
+    return typeof id === 'string' && id.indexOf(CLEAN_KIT_PREFIX) === 0;
+  }
+
+  function treatKits(list) {
+    return (list || []).filter(function (k) { return k && !isCleanKit(k); });
+  }
+
+  function cleanKits(list) {
+    return (list || []).filter(function (k) { return k && isCleanKit(k); });
+  }
+
+  function newKitId(kind) {
+    return newId(kind === 'clean' ? CLEAN_KIT_PREFIX : KIT_PREFIX);
   }
 
   function photoUrl(p) {
@@ -256,6 +276,20 @@
     return (plans || []).filter(function (p) { return p && p.propId === propId && p.active !== false; });
   }
 
+  // Manager property screens also list paused rows so they can resume or edit.
+  function allPlansForProperty(plans, propId) {
+    return (plans || []).filter(function (p) { return p && p.propId === propId; });
+  }
+
+  function logsForProperty(logs, propId, limit) {
+    var rows = (logs || []).filter(function (l) { return l && l.propId === propId; })
+      .slice()
+      .sort(function (a, b) { return String(b.completedAt || b.completedDate || '').localeCompare(String(a.completedAt || a.completedDate || '')); });
+    var n = Math.floor(Number(limit));
+    if (isFinite(n) && n > 0) rows = rows.slice(0, n);
+    return rows;
+  }
+
   function duePlansForProperty(plans, propId, today) {
     return plansForProperty(plans, propId).filter(function (p) { return dueOrOverdue(p, today); });
   }
@@ -339,6 +373,17 @@
             'Rinse the sprayer before switching to a different chemical.',
             'Wash your hands, gloves, and any skin that touched the mix.'
           ]
+        },
+        {
+          heading: 'Tank Cleaning',
+          items: [
+            'Drain leftover mix safely. Do not dump it on soil, drains, sidewalks, or plants.',
+            'Rinse the tank, pump, hose, wand, and nozzle with clean water.',
+            'Add the tank-cleaning chemical shown on this card at the shown measurement.',
+            'Fill the tank and agitate so the cleaner reaches every surface.',
+            'Flush the cleaner through the hose, wand, and nozzle.',
+            'Rinse thoroughly with clean water, especially before switching between herbicide and fungicide or fertilizer.'
+          ]
         }
       ]
     },
@@ -378,6 +423,17 @@
             'Enjuaga la bomba antes de cambiar a otro químico.',
             'Lávate las manos, los guantes y cualquier piel que tocó la mezcla.'
           ]
+        },
+        {
+          heading: 'Limpieza del tanque',
+          items: [
+            'Vacía la mezcla sobrante con cuidado. No la tires en tierra, drenajes, banquetas o plantas.',
+            'Enjuaga el tanque, la bomba, la manguera, la varilla y la boquilla con agua limpia.',
+            'Agrega el químico de limpieza del tanque que muestra esta tarjeta, en la medida indicada.',
+            'Llena el tanque y agítalo para que el limpiador llegue a todas las superficies.',
+            'Pasa el limpiador por la manguera, la varilla y la boquilla.',
+            'Enjuaga muy bien con agua limpia, sobre todo antes de cambiar entre herbicida y fungicida o fertilizante.'
+          ]
         }
       ]
     }
@@ -385,6 +441,7 @@
 
   var api = {
     KIT_PREFIX: KIT_PREFIX,
+    CLEAN_KIT_PREFIX: CLEAN_KIT_PREFIX,
     PLAN_PREFIX: PLAN_PREFIX,
     LOG_PREFIX: LOG_PREFIX,
     PHOTO_SLOTS: PHOTO_SLOTS,
@@ -396,6 +453,10 @@
     cleanText: cleanText,
     hasMoney: hasMoney,
     newId: newId,
+    isCleanKit: isCleanKit,
+    treatKits: treatKits,
+    cleanKits: cleanKits,
+    newKitId: newKitId,
     photoUrl: photoUrl,
     photoOk: photoOk,
     kitPhotosReady: kitPhotosReady,
@@ -412,6 +473,8 @@
     normalizeLog: normalizeLog,
     completePlan: completePlan,
     plansForProperty: plansForProperty,
+    allPlansForProperty: allPlansForProperty,
+    logsForProperty: logsForProperty,
     duePlansForProperty: duePlansForProperty,
     sortPlans: sortPlans,
     summarize: summarize,
