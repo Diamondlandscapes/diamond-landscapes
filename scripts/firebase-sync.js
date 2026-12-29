@@ -53,6 +53,7 @@ function _renderActiveTab() {
     jobcost:    renderJobCost,
     bills:      renderBills,
     projects:   window.renderProjects,
+    sprays:     window.renderSprays,
   };
   try { if (renders[tab]) renders[tab](); } catch(e) { console.warn('render error:', e); }
   if (tab !== 'dashboard') try { renderDashboard(); } catch(e) {}

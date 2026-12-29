@@ -1,0 +1,426 @@
+// Fertilizing & Chemical Spraying — pure helpers. No Firebase, no DOM.
+// A mix kit is the 3-photo recipe (product, measuring cup, spray jug) plus
+// the exact amount. A plan assigns a kit to a property on a day/week
+// interval. Completing a plan writes a log with a required photo and
+// advances nextDueDate so the next visit stays on schedule.
+//
+// Loaded by index.html as a classic script (window.Sprays) and by tests
+// via require.
+(function (root) {
+  var KIT_PREFIX = 'sk_';
+  var PLAN_PREFIX = 'sp_';
+  var LOG_PREFIX = 'sl_';
+  var PHOTO_SLOTS = ['product', 'measure', 'jug'];
+  var MAX_TEXT = 400;
+  var MAX_NAME = 120;
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function todayISO(now) {
+    var d = now ? new Date(now) : new Date();
+    if (isNaN(d.getTime())) d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function validDate(iso) {
+    return typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(iso);
+  }
+
+  function addDays(iso, n) {
+    if (!validDate(iso)) return '';
+    var p = iso.split('-');
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    d.setDate(d.getDate() + (Number(n) || 0));
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function daysBetween(a, b) {
+    if (!validDate(a) || !validDate(b)) return 0;
+    var pa = a.split('-'), pb = b.split('-');
+    var da = Date.UTC(+pa[0], +pa[1] - 1, +pa[2]);
+    var db = Date.UTC(+pb[0], +pb[1] - 1, +pb[2]);
+    return Math.round((db - da) / 86400000);
+  }
+
+  function cleanText(s, max) {
+    s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+    if (max && s.length > max) s = s.slice(0, max);
+    return s;
+  }
+
+  function hasMoney(s) {
+    s = String(s || '');
+    return /[$€£]/.test(s) || /\d+\.\d{2}/.test(s);
+  }
+
+  function newId(prefix) {
+    var rand = Math.random().toString(36).slice(2, 10);
+    return prefix + Date.now().toString(36) + rand;
+  }
+
+  function photoUrl(p) {
+    if (!p) return '';
+    if (typeof p === 'string') return p;
+    return p.url || '';
+  }
+
+  function photoOk(p) {
+    if (!p) return false;
+    if (typeof p === 'string') return p.length > 8;
+    return !!(p.url && String(p.url).length > 8);
+  }
+
+  function kitPhotosReady(kit) {
+    return !!(kit && photoOk(kit.photoProduct) && photoOk(kit.photoMeasure) && photoOk(kit.photoJug));
+  }
+
+  function intervalDaysOf(raw) {
+    if (!raw) return 0;
+    if (raw.intervalDays != null && raw.intervalDays !== '') {
+      var d = Math.floor(Number(raw.intervalDays));
+      if (isFinite(d) && d >= 0) return Math.min(d, 730);
+    }
+    if (raw.intervalWeeks != null && raw.intervalWeeks !== '') {
+      var w = Math.floor(Number(raw.intervalWeeks));
+      if (isFinite(w) && w >= 0) return Math.min(w * 7, 730);
+    }
+    return 0;
+  }
+
+  function normalizeKit(raw) {
+    raw = raw || {};
+    return {
+      id: cleanText(raw.id, 40),
+      name: cleanText(raw.name, MAX_NAME),
+      nameEs: cleanText(raw.nameEs, MAX_NAME),
+      chemicalName: cleanText(raw.chemicalName, MAX_NAME),
+      chemicalNameEs: cleanText(raw.chemicalNameEs, MAX_NAME),
+      amountText: cleanText(raw.amountText, 80),
+      amountTextEs: cleanText(raw.amountTextEs, 80),
+      jugName: cleanText(raw.jugName, MAX_NAME),
+      jugNameEs: cleanText(raw.jugNameEs, MAX_NAME),
+      mixNotes: cleanText(raw.mixNotes, MAX_TEXT),
+      mixNotesEs: cleanText(raw.mixNotesEs, MAX_TEXT),
+      photoProduct: raw.photoProduct || '',
+      photoMeasure: raw.photoMeasure || '',
+      photoJug: raw.photoJug || '',
+      createdAt: cleanText(raw.createdAt, 40),
+      createdBy: cleanText(raw.createdBy, 80),
+      updatedAt: cleanText(raw.updatedAt, 40)
+    };
+  }
+
+  function kitErrors(kit) {
+    kit = normalizeKit(kit);
+    var errors = [];
+    if (!kit.name) errors.push('name');
+    if (!kit.chemicalName) errors.push('chemicalName');
+    if (!kit.amountText) errors.push('amountText');
+    if (!kit.jugName) errors.push('jugName');
+    ['name', 'nameEs', 'chemicalName', 'chemicalNameEs', 'amountText', 'amountTextEs',
+      'jugName', 'jugNameEs', 'mixNotes', 'mixNotesEs'].forEach(function (k) {
+      if (hasMoney(kit[k])) errors.push(k + '-money');
+    });
+    return errors;
+  }
+
+  function normalizePlan(raw) {
+    raw = raw || {};
+    var intervalDays = intervalDaysOf(raw);
+    return {
+      id: cleanText(raw.id, 40),
+      propId: cleanText(raw.propId, 80),
+      propName: cleanText(raw.propName, 200),
+      kitId: cleanText(raw.kitId, 40),
+      intervalDays: intervalDays,
+      nextDueDate: validDate(raw.nextDueDate) ? raw.nextDueDate : '',
+      targetArea: cleanText(raw.targetArea, MAX_TEXT),
+      targetAreaEs: cleanText(raw.targetAreaEs, MAX_TEXT),
+      notes: cleanText(raw.notes, MAX_TEXT),
+      notesEs: cleanText(raw.notesEs, MAX_TEXT),
+      postSprayRule: cleanText(raw.postSprayRule, MAX_TEXT),
+      postSprayRuleEs: cleanText(raw.postSprayRuleEs, MAX_TEXT),
+      active: raw.active === false ? false : true,
+      lastCompletedAt: cleanText(raw.lastCompletedAt, 40),
+      lastCompletedBy: cleanText(raw.lastCompletedBy, 80),
+      createdAt: cleanText(raw.createdAt, 40),
+      createdBy: cleanText(raw.createdBy, 80),
+      updatedAt: cleanText(raw.updatedAt, 40)
+    };
+  }
+
+  function planErrors(plan) {
+    plan = normalizePlan(plan);
+    var errors = [];
+    if (!plan.propId) errors.push('propId');
+    if (!plan.kitId) errors.push('kitId');
+    if (!plan.nextDueDate) errors.push('nextDueDate');
+    ['propName', 'targetArea', 'targetAreaEs', 'notes', 'notesEs', 'postSprayRule', 'postSprayRuleEs'].forEach(function (k) {
+      if (hasMoney(plan[k])) errors.push(k + '-money');
+    });
+    return errors;
+  }
+
+  function statusOf(plan, today) {
+    plan = normalizePlan(plan);
+    today = validDate(today) ? today : todayISO();
+    if (!plan.active) return 'inactive';
+    if (!plan.nextDueDate) return 'upcoming';
+    if (plan.nextDueDate < today) return 'overdue';
+    if (plan.nextDueDate === today) return 'due';
+    return 'upcoming';
+  }
+
+  function dueOrOverdue(plan, today) {
+    var s = statusOf(plan, today);
+    return s === 'due' || s === 'overdue';
+  }
+
+  function nextDueAfterComplete(plan, completedDate) {
+    plan = normalizePlan(plan);
+    completedDate = validDate(completedDate) ? completedDate : todayISO();
+    if (!plan.intervalDays) return '';
+    return addDays(completedDate, plan.intervalDays);
+  }
+
+  function bilingual(en, es, lang) {
+    en = cleanText(en, MAX_TEXT);
+    es = cleanText(es, MAX_TEXT);
+    if (lang === 'es' && es) return es;
+    return en || es;
+  }
+
+  function kitLabel(kit, lang) {
+    kit = normalizeKit(kit);
+    return bilingual(kit.name, kit.nameEs, lang) || bilingual(kit.chemicalName, kit.chemicalNameEs, lang);
+  }
+
+  function normalizeLog(raw) {
+    raw = raw || {};
+    return {
+      id: cleanText(raw.id, 40),
+      planId: cleanText(raw.planId, 40),
+      propId: cleanText(raw.propId, 80),
+      propName: cleanText(raw.propName, 200),
+      kitId: cleanText(raw.kitId, 40),
+      kitName: cleanText(raw.kitName, MAX_NAME),
+      completedAt: cleanText(raw.completedAt, 40),
+      completedBy: cleanText(raw.completedBy, 80),
+      completedDate: validDate(raw.completedDate) ? raw.completedDate : '',
+      dueDateAtCompletion: validDate(raw.dueDateAtCompletion) ? raw.dueDateAtCompletion : '',
+      photo: raw.photo || '',
+      notes: cleanText(raw.notes, MAX_TEXT),
+      notesEs: cleanText(raw.notesEs, MAX_TEXT)
+    };
+  }
+
+  function completePlan(plan, opts) {
+    opts = opts || {};
+    plan = normalizePlan(plan);
+    var errors = [];
+    if (!plan.id) errors.push('plan');
+    if (!plan.active) errors.push('inactive');
+    if (!photoOk(opts.photo)) errors.push('photo');
+    if (hasMoney(opts.notes) || hasMoney(opts.notesEs)) errors.push('notes-money');
+    if (errors.length) return { ok: false, errors: errors };
+    var at = opts.at || new Date().toISOString();
+    var date = validDate(opts.completedDate) ? opts.completedDate : todayISO(at);
+    var by = cleanText(opts.by, 80) || 'Crew';
+    var nextDue = nextDueAfterComplete(plan, date);
+    var nextPlan = Object.assign({}, plan, {
+      lastCompletedAt: at,
+      lastCompletedBy: by,
+      nextDueDate: nextDue || plan.nextDueDate,
+      active: plan.intervalDays ? true : false,
+      updatedAt: at
+    });
+    var log = normalizeLog({
+      id: opts.logId || newId(LOG_PREFIX),
+      planId: plan.id,
+      propId: plan.propId,
+      propName: plan.propName,
+      kitId: plan.kitId,
+      kitName: cleanText(opts.kitName, MAX_NAME),
+      completedAt: at,
+      completedBy: by,
+      completedDate: date,
+      dueDateAtCompletion: plan.nextDueDate,
+      photo: opts.photo,
+      notes: opts.notes,
+      notesEs: opts.notesEs
+    });
+    return { ok: true, plan: nextPlan, log: log };
+  }
+
+  function plansForProperty(plans, propId) {
+    return (plans || []).filter(function (p) { return p && p.propId === propId && p.active !== false; });
+  }
+
+  function duePlansForProperty(plans, propId, today) {
+    return plansForProperty(plans, propId).filter(function (p) { return dueOrOverdue(p, today); });
+  }
+
+  function sortPlans(plans, today) {
+    today = validDate(today) ? today : todayISO();
+    var rank = { overdue: 0, due: 1, upcoming: 2, inactive: 3 };
+    return (plans || []).slice().sort(function (a, b) {
+      var sa = statusOf(a, today), sb = statusOf(b, today);
+      if (rank[sa] !== rank[sb]) return rank[sa] - rank[sb];
+      var da = a.nextDueDate || '9999-99-99', db = b.nextDueDate || '9999-99-99';
+      if (da !== db) return da < db ? -1 : 1;
+      return String(a.propName || '').localeCompare(String(b.propName || ''));
+    });
+  }
+
+  function summarize(plans, today) {
+    today = validDate(today) ? today : todayISO();
+    var out = { overdue: 0, due: 0, upcoming: 0, active: 0 };
+    (plans || []).forEach(function (p) {
+      var s = statusOf(p, today);
+      if (s === 'inactive') return;
+      out.active += 1;
+      if (out[s] != null) out[s] += 1;
+    });
+    return out;
+  }
+
+  function kitPhotoPath(kitId, slot, rand) {
+    slot = PHOTO_SLOTS.indexOf(slot) >= 0 ? slot : 'product';
+    rand = String(rand || 'xxxxxxxx').replace(/[^a-z0-9]/g, '').slice(0, 16) || 'xxxxxxxx';
+    return 'sprays/kits/' + kitId + '/' + slot + '_' + rand + '.jpg';
+  }
+
+  function logPhotoPath(logId, rand) {
+    rand = String(rand || 'xxxxxxxx').replace(/[^a-z0-9]/g, '').slice(0, 16) || 'xxxxxxxx';
+    return 'sprays/logs/' + logId + '/done_' + rand + '.jpg';
+  }
+
+  function dataUrlBytes(dataUrl) {
+    var s = String(dataUrl || '');
+    var i = s.indexOf(',');
+    var b64 = i >= 0 ? s.slice(i + 1) : s;
+    return Math.floor(b64.length * 3 / 4);
+  }
+
+  var GUIDE = {
+    en: {
+      title: 'How to spray properly',
+      sections: [
+        {
+          heading: 'Before mixing',
+          items: [
+            'Read the product label. Use only the chemical and amount shown on this card.',
+            'Wear gloves, eye protection, long sleeves, long pants, and boots.',
+            'Check wind and rain. Do not spray in high wind or right before heavy rain.'
+          ]
+        },
+        {
+          heading: 'Mixing',
+          items: [
+            'Fill the spray jug halfway with water first.',
+            'Measure the exact chemical with the measuring cup shown. Fill only to the line.',
+            'Add the chemical, then top off with water. Cap the jug and gently shake.',
+            'Never mix stronger than the amount shown on this card.'
+          ]
+        },
+        {
+          heading: 'Spraying',
+          items: [
+            'Walk at a steady pace. Spray an even fan with a little overlap.',
+            'Do not leave missed strips, and do not double-spray a spot (that can burn the turf).',
+            'Keep the wand low so spray does not drift onto pools, patios, driveways, cars, or flowers.'
+          ]
+        },
+        {
+          heading: 'After spraying',
+          items: [
+            'Follow the property post-spray rule (irrigation hold, and keep people and pets off until dry).',
+            'Triple-rinse empty containers and the measuring cup back into the tank when the label allows.',
+            'Rinse the sprayer before switching to a different chemical.',
+            'Wash your hands, gloves, and any skin that touched the mix.'
+          ]
+        }
+      ]
+    },
+    es: {
+      title: 'Cómo rociar correctamente',
+      sections: [
+        {
+          heading: 'Antes de mezclar',
+          items: [
+            'Lee la etiqueta del producto. Usa solo el químico y la cantidad que muestra esta tarjeta.',
+            'Usa guantes, protección para los ojos, mangas largas, pantalones largos y botas.',
+            'Revisa el viento y la lluvia. No rocíes con mucho viento ni justo antes de lluvia fuerte.'
+          ]
+        },
+        {
+          heading: 'Mezcla',
+          items: [
+            'Primero llena el galón hasta la mitad con agua.',
+            'Mide el químico exacto con el vaso medidor que se muestra. Llena solo hasta la línea.',
+            'Agrega el químico y luego termina de llenar con agua. Tapa el galón y agítalo con cuidado.',
+            'Nunca mezcles más fuerte que la cantidad de esta tarjeta.'
+          ]
+        },
+        {
+          heading: 'Al rociar',
+          items: [
+            'Camina a un paso constante. Rocía un abanico parejo con un poco de traslape.',
+            'No dejes franjas sin rociar, y no pases dos veces por el mismo lugar (puede quemar el césped).',
+            'Mantén la varilla baja para que el rocío no llegue a piscinas, patios, entradas, carros o flores.'
+          ]
+        },
+        {
+          heading: 'Después de rociar',
+          items: [
+            'Sigue la regla de la propiedad (riego apagado, y personas y mascotas fuera hasta que se seque).',
+            'Enjuaga tres veces los envases vacíos y el vaso medidor hacia el tanque cuando la etiqueta lo permita.',
+            'Enjuaga la bomba antes de cambiar a otro químico.',
+            'Lávate las manos, los guantes y cualquier piel que tocó la mezcla.'
+          ]
+        }
+      ]
+    }
+  };
+
+  var api = {
+    KIT_PREFIX: KIT_PREFIX,
+    PLAN_PREFIX: PLAN_PREFIX,
+    LOG_PREFIX: LOG_PREFIX,
+    PHOTO_SLOTS: PHOTO_SLOTS,
+    MAX_PHOTO_BYTES: 1500 * 1024,
+    todayISO: todayISO,
+    validDate: validDate,
+    addDays: addDays,
+    daysBetween: daysBetween,
+    cleanText: cleanText,
+    hasMoney: hasMoney,
+    newId: newId,
+    photoUrl: photoUrl,
+    photoOk: photoOk,
+    kitPhotosReady: kitPhotosReady,
+    intervalDaysOf: intervalDaysOf,
+    normalizeKit: normalizeKit,
+    kitErrors: kitErrors,
+    normalizePlan: normalizePlan,
+    planErrors: planErrors,
+    statusOf: statusOf,
+    dueOrOverdue: dueOrOverdue,
+    nextDueAfterComplete: nextDueAfterComplete,
+    bilingual: bilingual,
+    kitLabel: kitLabel,
+    normalizeLog: normalizeLog,
+    completePlan: completePlan,
+    plansForProperty: plansForProperty,
+    duePlansForProperty: duePlansForProperty,
+    sortPlans: sortPlans,
+    summarize: summarize,
+    kitPhotoPath: kitPhotoPath,
+    logPhotoPath: logPhotoPath,
+    dataUrlBytes: dataUrlBytes,
+    GUIDE: GUIDE
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.Sprays = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

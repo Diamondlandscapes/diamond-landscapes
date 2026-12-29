@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const S = require('./sprays-model.js');
+
+const kit = {
+  id: 'sk_strobe50wdg01',
+  name: 'Strobe 50WDG',
+  nameEs: 'Strobe 50WDG',
+  chemicalName: 'Strobe 50WDG fungicide',
+  chemicalNameEs: 'Fungicida Strobe 50WDG',
+  amountText: '2 oz',
+  amountTextEs: '2 onzas',
+  jugName: '2-gallon pump sprayer',
+  jugNameEs: 'Bomba de 2 galones',
+  photoProduct: { url: 'https://example.com/product.jpg', path: 'sprays/kits/sk_strobe50wdg01/product_abcd1234.jpg' },
+  photoMeasure: { url: 'https://example.com/measure.jpg', path: 'sprays/kits/sk_strobe50wdg01/measure_abcd1234.jpg' },
+  photoJug: { url: 'https://example.com/jug.jpg', path: 'sprays/kits/sk_strobe50wdg01/jug_abcd1234.jpg' }
+};
+
+const plan = {
+  id: 'sp_philswift0001',
+  propId: 'phil-swift',
+  propName: 'Phil Swift',
+  kitId: kit.id,
+  intervalDays: 28,
+  nextDueDate: '2026-12-29',
+  targetArea: 'Front and side turf',
+  targetAreaEs: 'Césped del frente y los lados',
+  postSprayRule: 'Keep irrigation off for 48 hours after spraying',
+  postSprayRuleEs: 'Mantener el riego apagado 48 horas después de rociar',
+  active: true
+};
+
+test('status is due, overdue, or upcoming from nextDueDate', () => {
+  assert.equal(S.statusOf(plan, '2026-12-29'), 'due');
+  assert.equal(S.statusOf(plan, '2026-12-30'), 'overdue');
+  assert.equal(S.statusOf(plan, '2026-12-28'), 'upcoming');
+  assert.equal(S.statusOf(Object.assign({}, plan, { active: false }), '2026-12-29'), 'inactive');
+});
+
+test('completing a recurring spray requires a photo and advances nextDueDate by the interval', () => {
+  const noPhoto = S.completePlan(plan, { by: 'Crew', completedDate: '2026-12-29' });
+  assert.equal(noPhoto.ok, false);
+  assert.ok(noPhoto.errors.includes('photo'));
+
+  const done = S.completePlan(plan, {
+    photo: { url: 'https://example.com/done.jpg', path: 'sprays/logs/sl_done0001/done_abcd1234.jpg' },
+    by: 'Alex',
+    at: '2026-12-29T15:00:00.000Z',
+    completedDate: '2026-12-29',
+    notes: 'Front lawn done',
+    kitName: 'Strobe 50WDG',
+    logId: 'sl_done0001'
+  });
+  assert.equal(done.ok, true);
+  assert.equal(done.log.completedBy, 'Alex');
+  assert.equal(done.log.dueDateAtCompletion, '2026-12-29');
+  assert.equal(done.plan.nextDueDate, '2027-01-26');
+  assert.equal(done.plan.active, true);
+  assert.equal(done.plan.lastCompletedBy, 'Alex');
+});
+
+test('a one-time spray closes after completion', () => {
+  const once = Object.assign({}, plan, { intervalDays: 0 });
+  const done = S.completePlan(once, {
+    photo: 'data:image/jpeg;base64,abc123456',
+    by: 'Crew',
+    completedDate: '2026-12-29'
+  });
+  assert.equal(done.ok, true);
+  assert.equal(done.plan.active, false);
+});
+
+test('late completion advances from the day it was actually sprayed', () => {
+  assert.equal(S.nextDueAfterComplete(plan, '2026-12-31'), '2027-01-28');
+});
+
+test('interval weeks convert to days, and kit validation catches missing mix fields', () => {
+  assert.equal(S.intervalDaysOf({ intervalWeeks: 4 }), 28);
+  assert.deepEqual(S.kitErrors({ name: 'X' }), ['chemicalName', 'amountText', 'jugName']);
+  assert.equal(S.kitPhotosReady(kit), true);
+  assert.equal(S.kitPhotosReady(Object.assign({}, kit, { photoJug: '' })), false);
+});
+
+test('due plans for a property ignore upcoming and inactive rows', () => {
+  const rows = [
+    plan,
+    Object.assign({}, plan, { id: 'sp_later', nextDueDate: '2027-02-01' }),
+    Object.assign({}, plan, { id: 'sp_off', active: false, nextDueDate: '2026-12-01' }),
+    Object.assign({}, plan, { id: 'sp_other', propId: 'other' })
+  ];
+  const due = S.duePlansForProperty(rows, 'phil-swift', '2026-12-29');
+  assert.deepEqual(due.map(p => p.id), ['sp_philswift0001']);
+  const sum = S.summarize(rows, '2026-12-29');
+  assert.equal(sum.due, 2);
+  assert.equal(sum.upcoming, 1);
+});
+
+test('bilingual helper prefers Spanish when asked, and storage paths stay under sprays/', () => {
+  assert.equal(S.bilingual('Keep irrigation off', 'Mantener el riego apagado', 'es'), 'Mantener el riego apagado');
+  assert.equal(S.bilingual('Keep irrigation off', '', 'es'), 'Keep irrigation off');
+  assert.equal(S.kitPhotoPath(kit.id, 'measure', 'zz99yy88'), 'sprays/kits/sk_strobe50wdg01/measure_zz99yy88.jpg');
+  assert.equal(S.logPhotoPath('sl_done0001', 'aa11bb22'), 'sprays/logs/sl_done0001/done_aa11bb22.jpg');
+});
+
+test('guide is present in English and Spanish with the four field steps', () => {
+  assert.equal(S.GUIDE.en.sections.length, 4);
+  assert.equal(S.GUIDE.es.sections.length, 4);
+  assert.match(S.GUIDE.en.sections[1].items[0], /halfway/i);
+  assert.match(S.GUIDE.es.sections[0].heading, /Antes/);
+});
+
+test('prices are rejected in notes', () => {
+  assert.equal(S.hasMoney('Charge $40'), true);
+  const bad = S.completePlan(plan, {
+    photo: { url: 'https://example.com/done.jpg' },
+    notes: 'Bill 40.00 extra',
+    completedDate: '2026-12-29'
+  });
+  assert.equal(bad.ok, false);
+});
