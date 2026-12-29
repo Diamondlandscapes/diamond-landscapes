@@ -26,7 +26,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes' || window._dlFixtureName === 'sprays');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'healthreport' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes' || window._dlFixtureName === 'sprays');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -68,6 +68,7 @@ let state = {
   sprayKits: [], // mix recipes with 3 photos. Collection: sprayKits.
   sprayPlans: [], // property spray schedules. Collection: sprayPlans.
   sprayLogs: [], // spray completion history. Collection: sprayLogs.
+  healthReports: [], // monthly Fert/Pest yard reports. Collection: healthReports.
   routeWeeks: {},
   eqCategory: 'All',
   routeDay: 'Monday',
@@ -154,6 +155,7 @@ async function load() {
   if(!Array.isArray(state.sprayKits)) state.sprayKits=[];
   if(!Array.isArray(state.sprayPlans)) state.sprayPlans=[];
   if(!Array.isArray(state.sprayLogs)) state.sprayLogs=[];
+  if(!Array.isArray(state.healthReports)) state.healthReports=[];
   // Calls are manager-only and must not come back from a shared-phone cache.
   state.receptionistCalls = [];
   // PAY SPLIT: a previous cache must never revive crew pay. Rates live only

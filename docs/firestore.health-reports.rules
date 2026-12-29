@@ -1,0 +1,69 @@
+    // ---- MONTHLY HEALTH REPORTS RULES (fragment, 2026-12-29) ----
+    // FRAGMENT: paste inside match /databases/{database}/documents { ... },
+    // just before the final catch-all match /{document=**}. Do not deploy
+    // this file alone. It uses the golden's existing isManager(),
+    // isCrewAnon(), and isBot() helpers. If the live golden still names
+    // the crew helper isCrewAuth() or isCrewLogin(), use that same helper.
+    //
+    // healthReports/{propId}_{yyyyMm}  one report per property per month.
+    //   Crew create after 6 close-up photos. Manager full read/write/delete.
+    //   Bot read + create/update, no deletes. No unauthenticated access.
+    //   No prices. A crew "Spot an issue" submit also creates a normal
+    //   /flags row (already allowed) with a photo attached.
+
+    function hrText(s, lo, hi) {
+      return s is string && s.size() >= lo && s.size() <= hi
+        && !s.matches('.*[$€£].*') && !s.matches('.*[0-9]+\\.[0-9]{2}.*');
+    }
+    function hrStamp(s) {
+      return s is string && s.size() <= 40 && !s.matches('.*[$€£].*');
+    }
+    function hrMonth(s) {
+      return s is string && s.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+    function hrReportIdOk(id) {
+      return id is string && id.matches('^[A-Za-z0-9_-]{1,80}_[0-9]{4}-[0-9]{2}$');
+    }
+    function hrPhotoOk(p) {
+      return p.keys().hasOnly(['slot', 'section', 'url', 'path', 'at'])
+        && p.slot in ['front_turf', 'front_palms_shrubs', 'front_beds_weakest',
+          'back_turf', 'back_palms_shrubs', 'back_beds_weakest', 'problem_spot']
+        && p.section in ['front', 'back', 'issue']
+        && p.url is string && p.url.size() <= 2500
+        && p.path is string && p.path.size() <= 300
+        && p.path.matches('^healthReports/.+')
+        && hrStamp(p.at);
+    }
+    function hrPhotosOk(list) {
+      return list is list && list.size() >= 6 && list.size() <= 7
+        && hrPhotoOk(list[0]) && hrPhotoOk(list[1]) && hrPhotoOk(list[2])
+        && hrPhotoOk(list[3]) && hrPhotoOk(list[4]) && hrPhotoOk(list[5])
+        && (list.size() == 6 || hrPhotoOk(list[6]));
+    }
+    function hrReportOk(id) {
+      let d = request.resource.data;
+      return hrReportIdOk(id)
+        && d.keys().hasOnly(['id', 'propId', 'propName', 'monthKey', 'submittedAt',
+          'submittedBy', 'routeId', 'verdict', 'issueNote', 'flagId', 'photos'])
+        && (!('id' in d) || d.id == id)
+        && hrText(d.propId, 1, 80)
+        && hrText(d.propName, 0, 200)
+        && hrMonth(d.monthKey)
+        && id == d.propId + '_' + d.monthKey
+        && hrStamp(d.submittedAt)
+        && hrText(d.submittedBy, 1, 80)
+        && hrText(d.routeId, 0, 80)
+        && d.verdict in ['healthy', 'issue']
+        && hrText(d.issueNote, 0, 400)
+        && hrText(d.flagId, 0, 80)
+        && hrPhotosOk(d.photos)
+        && (d.verdict == 'healthy' || d.flagId.size() > 0);
+    }
+
+    match /healthReports/{reportId} {
+      allow read: if isManager() || isCrewAnon() || isBot();
+      allow create: if (isManager() || isCrewAnon() || isBot()) && hrReportOk(reportId);
+      allow update: if (isManager() || isBot()) && hrReportOk(reportId);
+      allow delete: if isManager();
+    }
+    // ---- MONTHLY HEALTH REPORTS RULES END ----

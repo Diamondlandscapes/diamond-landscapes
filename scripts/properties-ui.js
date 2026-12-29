@@ -1313,6 +1313,7 @@ function openPropDetail(id) {
     ${renderWetCheckCard(id)}
     ${renderTreatmentCard(id)}
     ${typeof renderPropSprayCard === 'function' ? renderPropSprayCard(id) : ''}
+    ${typeof healthReportPropCardHtml === 'function' ? healthReportPropCardHtml(id) : ''}
 
     <div class="card" style="margin-bottom:12px;">
       <div class="sec-title">Service History</div>

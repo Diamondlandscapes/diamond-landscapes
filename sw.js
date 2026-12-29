@@ -31,7 +31,7 @@ const STATIC_HOSTS = [
 
 // Same-origin files that are never stored (network only), as in the Plant
 // Health Checks branch: their deploys must show at once.
-const NEVER_CACHE = ['healthchecks-model.js', 'healthchecks-ui.js', 'sprays-model.js', 'sprays-ui.js', 'sprays-property-ui.js', 'sprays-route-ui.js', 'route-stop-notes.js'];
+const NEVER_CACHE = ['healthchecks-model.js', 'healthchecks-ui.js', 'health-report-model.js', 'health-report-ui.js', 'sprays-model.js', 'sprays-ui.js', 'sprays-property-ui.js', 'sprays-route-ui.js', 'route-stop-notes.js'];
 
 const SHELL_STATIC = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 const FIREBASE_MODULES = ['firebase-app.js', 'firebase-firestore.js', 'firebase-storage.js', 'firebase-auth.js'];
