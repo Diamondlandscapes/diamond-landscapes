@@ -1074,13 +1074,12 @@
     var kit = findKit(o.kitId) || {};
     var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
       + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button></div>'
-      + '<div class="sp-title">' + esc(tr('View Mix & 3 Photos')) + '</div>'
-      + '<div class="sp-muted" style="margin-bottom:8px;">Ver mezcla y 3 fotos</div>'
+      + '<div class="sp-title">View Mix & 3 Photos / Ver mezcla y 3 fotos</div>'
       + mixPhotosHtml(kit)
       + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Grab this chemical')) + ': ' + esc(bi(kit.chemicalName, kit.chemicalNameEs)) + '</div>'
       + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Measure this amount')) + ': ' + esc(bi(kit.amountText, kit.amountTextEs)) + '</div>'
       + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Use this jug')) + ': ' + esc(bi(kit.jugName, kit.jugNameEs)) + '</div>'
-      + (S().kitNeedsTankClean(kit) ? '<div class="sp-rule">⚠ ' + esc(tr('Tank Clean')) + ' / Limpia el tanque</div>' : '')
+      + (S().kitNeedsTankClean(kit) ? '<div class="sp-rule">⚠ Tank Clean / Limpia el tanque</div>' : '')
       + (bi(kit.mixNotes, kit.mixNotesEs) ? '<div class="sp-muted" style="margin-top:8px;">' + esc(bi(kit.mixNotes, kit.mixNotesEs)) + '</div>' : '')
       + '<button class="sp-tab" style="margin-top:12px;" onclick="sprayOpenGuide()">' + esc(tr('How to spray')) + '</button>';
     overlayRoot().innerHTML = html;

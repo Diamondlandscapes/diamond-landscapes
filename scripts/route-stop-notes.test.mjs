@@ -107,6 +107,16 @@ t('orange stop banner is clickable when a spray is due and stays free of inline 
   assert.match(html, /routeStopBannerTap/);
   assert.match(html, /Tap to log spray/);
   assert.match(html, /Toca para registrar/);
+  const esHtml = N.extrasHtml(
+    { propId: 'oak', notes: 'Spray the front turf today' },
+    {
+      plans, today, kits: [{ id: 'sk_a', name: 'Strobe' }],
+      t: (s) => s === 'Tap to log spray' ? 'Toca para registrar' : s,
+      tf: (s) => s, route: { id: 'rt1' }
+    }
+  );
+  assert.equal((esHtml.match(/Toca para registrar/g) || []).length, 1);
+  assert.match(esHtml, /Tap to log spray \/ Toca para registrar/);
   assert.equal(html.includes('route-stop-spray'), false);
   assert.equal(html.includes('sprayStartComplete'), false);
 });
