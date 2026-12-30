@@ -22,11 +22,12 @@ t('existing work orders without photos stay empty', () => {
   assert.equal(R.photosHtml({ id: 'wo_abc12345' }, { manager: false }), '');
 });
 
-t('path is workOrders/{id}/ref_*.jpg', () => {
+t('path is workOrderRefs/{id}/ref_*.jpg', () => {
   const path = R.referencePath('wo_1730000000_ab12c', 'abc123');
-  assert.equal(path, 'workOrders/wo_1730000000_ab12c/ref_abc123.jpg');
+  assert.equal(path, 'workOrderRefs/wo_1730000000_ab12c/ref_abc123.jpg');
   assert.equal(R.refPathOk(path, 'wo_1730000000_ab12c'), true);
   assert.equal(R.refPathOk('photos/workOrders/wo_1.jpg', 'wo_1'), false);
+  assert.equal(R.refPathOk('workOrders/wo_1730000000_ab12c/ref_abc123.jpg', 'wo_1730000000_ab12c'), false);
   assert.equal(R.refPathOk(path, 'other_id_xx'), false);
 });
 
@@ -44,16 +45,16 @@ t('manager can add and remove reference photos', () => {
 
 t('data URLs are stripped before save', () => {
   const clean = R.sanitizeForSave([
-    { url: 'data:image/jpeg;base64,aaaa', path: 'workOrders/wo_1730000000_ab12c/ref_abc123.jpg' }
+    { url: 'data:image/jpeg;base64,aaaa', path: 'workOrderRefs/wo_1730000000_ab12c/ref_abc123.jpg' }
   ]);
   assert.equal(clean[0].url, '');
-  assert.equal(clean[0].path, 'workOrders/wo_1730000000_ab12c/ref_abc123.jpg');
+  assert.equal(clean[0].path, 'workOrderRefs/wo_1730000000_ab12c/ref_abc123.jpg');
 });
 
 t('crew html has enlarge, no remove or add', () => {
   const wo = {
     id: 'wo_1730000000_ab12c',
-    referencePhotos: [{ url: 'https://example.com/ref.jpg', path: 'workOrders/wo_1730000000_ab12c/ref_abc123.jpg' }]
+    referencePhotos: [{ url: 'https://example.com/ref.jpg', path: 'workOrderRefs/wo_1730000000_ab12c/ref_abc123.jpg' }]
   };
   const html = R.photosHtml(wo, { manager: false });
   assert.match(html, /Reference photos/);
@@ -69,11 +70,31 @@ t('spanish crew labels', () => {
   assert.equal(L.tap, 'Toca para ampliar');
   const wo = {
     id: 'wo_1730000000_ab12c',
-    referencePhotos: [{ url: 'https://example.com/ref.jpg', path: 'workOrders/wo_1730000000_ab12c/ref_abc123.jpg' }]
+    referencePhotos: [{ url: 'https://example.com/ref.jpg', path: 'workOrderRefs/wo_1730000000_ab12c/ref_abc123.jpg' }]
   };
   const html = R.photosHtml(wo, { manager: false, spanish: true });
   assert.match(html, /FOTOS DE REFERENCIA/);
   assert.match(html, /Toca para ampliar/);
+});
+
+t('UI and model cap reference photos at 6', () => {
+  assert.equal(R.MAX_REF_PHOTOS, 6);
+  const wo = { id: 'wo_1730000000_ab12c' };
+  for (let i = 0; i < 6; i++) {
+    const added = R.addPhoto(wo, {
+      url: 'https://example.com/ref' + i + '.jpg',
+      path: R.referencePath(wo.id, 'abc12' + i)
+    });
+    assert.equal(added.ok, true);
+  }
+  const seventh = R.addPhoto(wo, {
+    url: 'https://example.com/ref6.jpg',
+    path: R.referencePath(wo.id, 'abc126')
+  });
+  assert.equal(seventh.ok, false);
+  assert.equal(wo.referencePhotos.length, 6);
+  const managerHtml = R.photosHtml(wo, { manager: true });
+  assert.doesNotMatch(managerHtml, /Add reference photo/);
 });
 
 t('stop matching uses propertyId or address', () => {

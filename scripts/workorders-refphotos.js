@@ -8,7 +8,7 @@
   'use strict';
 
   var MAX_REF_PHOTOS = 6;
-  var PATH_RE = /^workOrders\/([A-Za-z0-9_-]{4,80})\/ref_[a-z0-9]{6,20}\.jpg$/;
+  var PATH_RE = /^workOrderRefs\/([A-Za-z0-9_-]{4,80})\/ref_[a-z0-9]{6,20}\.jpg$/;
 
   function woIdOk(id) {
     return typeof id === 'string' && /^[A-Za-z0-9_-]{4,80}$/.test(id);
@@ -29,7 +29,7 @@
     var t = String(token || newRefToken()).toLowerCase().replace(/[^a-z0-9]/g, '');
     if (t.length < 6) t = (t + 'abcdef').slice(0, 6);
     if (t.length > 20) t = t.slice(0, 20);
-    return 'workOrders/' + woId + '/ref_' + t + '.jpg';
+    return 'workOrderRefs/' + woId + '/ref_' + t + '.jpg';
   }
 
   function listOf(wo) {
@@ -199,7 +199,7 @@
   function createDraftHtml() {
     return '<div id="woc-ref-box" style="margin-bottom:12px;">'
       + '<div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px;">REFERENCE PHOTOS (optional)</div>'
-      + '<div style="font-size:12px;color:var(--text4);margin-bottom:8px;">Show the crew what needs fixing. These stay separate from the completion photo.</div>'
+      + '<div style="font-size:12px;color:var(--text4);margin-bottom:8px;">Show the crew what needs fixing. Up to 6 photos. These stay separate from the completion photo.</div>'
       + '<div id="woc-ref-previews"></div>'
       + '<label id="woc-ref-zone" style="display:flex;align-items:center;gap:10px;background:var(--bg3);border:1px dashed var(--border2);border-radius:10px;padding:10px 14px;cursor:pointer;margin-bottom:8px;">'
       + '<span style="font-size:18px;">📷</span><span id="woc-ref-label" style="font-size:13px;color:var(--text3);">Tap to add reference photos</span>'
@@ -406,6 +406,10 @@
         }
         readAndCompress(file, function (compressed) {
           if (!compressed) { if (typeof toast === 'function') toast('Could not read photo'); return; }
+          if (draft.photos.length >= MAX_REF_PHOTOS) {
+            if (typeof toast === 'function') toast('6 reference photos is the limit.');
+            return;
+          }
           draft.photos.push(compressed);
           var box = document.getElementById('woc-ref-previews');
           var label = document.getElementById('woc-ref-label');
