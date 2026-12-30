@@ -191,6 +191,7 @@ function loadFieldView() {
           ${typeof healthStopTaskHtml === 'function' ? healthStopTaskHtml(s.propId) : ''}
           ${typeof healthReportStopHtml === 'function' ? healthReportStopHtml(s.propId, route) : ''}
           ${typeof routeStopExtrasHtml === 'function' ? routeStopExtrasHtml(s, route) : ''}
+          ${typeof woStopWorkOrdersHtml === 'function' ? woStopWorkOrdersHtml(s.propId) : ''}
 
           ${prop?.notes?`<div style="background:rgba(250,204,21,.06);border:1px solid rgba(250,204,21,.15);border-radius:8px;padding:10px;font-size:13px;color:var(--yellow);margin-bottom:10px;line-height:1.4;">📝 ${tf(prop.notes)}</div>`:''}
 

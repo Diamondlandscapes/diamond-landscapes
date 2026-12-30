@@ -901,6 +901,8 @@ function openWODetail(woId) {
         '</div>'
       : '') +
 
+      (typeof woRefPhotosHtml === 'function' ? woRefPhotosHtml(wo, { manager: true, boxId: 'wo-ref-photos-manager' }) : '') +
+
       woDetailPhotoBox(wo) +
 
       '<div style="display:flex;gap:8px;">' +
@@ -1695,6 +1697,7 @@ function openCrewWODetail(woId) {
         '</div>' +
       '</div>' +
       (window.residentRequestPhotoHtml ? window.residentRequestPhotoHtml(wo) : '') +
+      (typeof woRefPhotosHtml === 'function' ? woRefPhotosHtml(wo, { manager: false, spanish: isSpanish, boxId: 'wo-ref-photos-crew' }) : '') +
 
       // Status badge
       (isCompleted ?
@@ -1767,6 +1770,9 @@ function crewWOSaveEdit(woId) {
   save();
   var slim = Object.assign({}, wo);
   if (slim.completedPhoto && slim.completedPhoto.startsWith('data:')) slim.completedPhoto = '[photo]';
+  if (Array.isArray(slim.referencePhotos) && typeof WORefPhotos !== 'undefined' && WORefPhotos.sanitizeForSave) {
+    slim.referencePhotos = WORefPhotos.sanitizeForSave(slim.referencePhotos);
+  }
   gsSave('workOrders', slim);
   crewWODetailClose();
   renderCrewWorkOrders();
@@ -1875,6 +1881,7 @@ function openCrewWOComplete(woId) {
         '<div style="font-weight:700;font-size:14px;">#' + (wo.woNumber||'') + ' · ' + (wo.ownerName||'') + '</div>' +
         '<div style="font-size:12px;color:var(--text3);">' + (wo.requestType||'') + '</div>' +
       '</div>' +
+      (typeof woRefPhotosHtml === 'function' ? woRefPhotosHtml(wo, { manager: false, boxId: 'wo-ref-photos-complete' }) : '') +
       '<div style="font-size:12px;color:' + (state.role==='manager'?'var(--text3)':'var(--red)') + ';font-weight:700;letter-spacing:1px;margin-bottom:6px;">📷 PHOTO' + (state.role==='manager'?' (optional for managers)':' REQUIRED TO COMPLETE') + '</div>' +
       '<label class="photo-zone" for="wo-photo-input" id="wo-photo-zone" style="margin-bottom:8px;padding:12px;">' +
         '<div style="font-size:22px;margin-bottom:4px;">📷</div>' +

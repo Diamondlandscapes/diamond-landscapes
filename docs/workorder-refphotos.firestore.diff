@@ -1,0 +1,57 @@
+--- /tmp/live-firestore.rules	2026-12-30 16:42:36.216372160 +0000
++++ /tmp/proposed-firestore.rules	2026-12-30 16:42:36.240372118 +0000
+@@ -199,19 +199,50 @@
+         && (!('completedPhoto' in d) || d.completedPhoto == '')
+         && (!('assignedTo' in d) || d.assignedTo == '__team__');
+     }
++    function woRefPhotoOk(p, docId) {
++      return p.keys().hasOnly(['url', 'path'])
++        && p.url is string && p.url.size() < 2000
++        && (p.url == '' || p.url.matches('^https://.*'))
++        && p.path is string
++        && p.path.matches('^workOrders/' + docId + '/ref_[a-z0-9]{6,20}\\.jpg$');
++    }
++    function woRefPhotosOk(list, docId) {
++      return list is list && list.size() <= 6 && (
++        list.size() == 0
++        || (list.size() == 1 && woRefPhotoOk(list[0], docId))
++        || (list.size() == 2 && woRefPhotoOk(list[0], docId) && woRefPhotoOk(list[1], docId))
++        || (list.size() == 3 && woRefPhotoOk(list[0], docId) && woRefPhotoOk(list[1], docId) && woRefPhotoOk(list[2], docId))
++        || (list.size() == 4 && woRefPhotoOk(list[0], docId) && woRefPhotoOk(list[1], docId) && woRefPhotoOk(list[2], docId) && woRefPhotoOk(list[3], docId))
++        || (list.size() == 5 && woRefPhotoOk(list[0], docId) && woRefPhotoOk(list[1], docId) && woRefPhotoOk(list[2], docId) && woRefPhotoOk(list[3], docId) && woRefPhotoOk(list[4], docId))
++        || (list.size() == 6 && woRefPhotoOk(list[0], docId) && woRefPhotoOk(list[1], docId) && woRefPhotoOk(list[2], docId) && woRefPhotoOk(list[3], docId) && woRefPhotoOk(list[4], docId) && woRefPhotoOk(list[5], docId))
++      );
++    }
++    function woRefPhotosFieldOk(d, docId) {
++      return !('referencePhotos' in d) || woRefPhotosOk(d.referencePhotos, docId);
++    }
+     match /workOrders/{docId} {
+       allow get, list: if isManager() || isBot() || isCrewAnon();
+       allow delete: if isManager();
+-      allow create: if isManager() || isBot()
++      allow create: if (isManager() || isBot()
+         // read-bot: create open Lexington Club work orders from Castle Group emails, 2026-10-24
+         || (isBot() && request.resource.data.community == 'The Lexington Club'
+             && request.resource.data.status == 'open')
+         // read-bot: backfill already-completed Lexington Club WOs from Castle Group emails, 2026-10-28.
+         // Create only (a create can never overwrite an existing doc); bot still has no update/delete.
+-        || (isBot() && woBackfillOk(request.resource.data, docId));
+-      allow update: if isManager() || isBot() || (isCrewAnon() && changedOnly(
++        || (isBot() && woBackfillOk(request.resource.data, docId)))
++        && woRefPhotosFieldOk(request.resource.data, docId);
++      allow update: if (isManager() || isBot() || (isCrewAnon() && changedOnly(
+         ['status','completedOn','dateCompleted','completedBy','completedNotes',
+-         'completedNotesOriginal','completedPhoto','partsUsed']));
++         'completedNotesOriginal','completedPhoto','partsUsed'])))
++        && woRefPhotosFieldOk(request.resource.data, docId)
++        && (
++          isManager() || isBot()
++          || !('referencePhotos' in request.resource.data)
++          || (('referencePhotos' in resource.data)
++            && request.resource.data.referencePhotos == resource.data.referencePhotos)
++          || (!('referencePhotos' in resource.data)
++            && request.resource.data.referencePhotos.size() == 0)
++        );
+     }
+ 
+     // ── Flags: crew read + create (core ask) + resolve/photo updates only.

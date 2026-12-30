@@ -80,7 +80,8 @@ function openCreateWO(community) {
     +'<select id="woc-crew" class="inp">'+crewOpts+'</select>'
     +'<div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px;">STATUS</div>'
     +'<select id="woc-status" class="inp"><option value="open">Open</option><option value="in_progress">In Progress</option><option value="completed">Completed</option></select>'
-    +'<div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px;">PHOTO (optional)</div>'
+    +(typeof woRefCreateDraftHtml==='function'?woRefCreateDraftHtml():'')
+    +'<div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px;">COMPLETION PHOTO (optional)</div>'
     +'<label id="woc-photo-zone" style="display:flex;align-items:center;gap:10px;background:var(--bg3);border:1px dashed var(--border2);border-radius:10px;padding:10px 14px;cursor:pointer;margin-bottom:12px;">'
     +'<span style="font-size:18px;">📷</span><span id="woc-photo-label" style="font-size:13px;color:var(--text3);">Tap to add a photo</span>'
     +'<input type="file" id="woc-photo" accept="image/*" style="display:none;"/>'
@@ -91,6 +92,7 @@ function openCreateWO(community) {
     +'<button id="woc-cancel" class="btn btn-outline">Cancel</button></div>';
   sheet.appendChild(inner);document.body.appendChild(sheet);
   var createPhoto = '';
+  var createRefDraft = (typeof bindCreateWORefPhotos==='function') ? bindCreateWORefPhotos({photos:[]}) : {photos:[]};
   document.getElementById('woc-close').onclick=function(){sheet.remove();};
   document.getElementById('woc-cancel').onclick=function(){sheet.remove();};
   var wocPhoto = document.getElementById('woc-photo');
@@ -126,10 +128,12 @@ function openCreateWO(community) {
       assignedTo:document.getElementById('woc-crew').value,
       status:document.getElementById('woc-status').value,
       dueDate:document.getElementById('woc-due').value,
-      completedOn:'',completedPhoto:'',completedBy:'',createdAt:new Date().toLocaleDateString('en-US')};
+      completedOn:'',completedPhoto:'',completedBy:'',createdAt:new Date().toLocaleDateString('en-US'),
+      referencePhotos:[]};
     state.workOrders=state.workOrders||[];state.workOrders.push(wo);
     if (createPhoto) commitWOPhoto(wo, createPhoto);
     else saveAndSync('workOrders', wo);
+    if (typeof attachCreateWORefPhotos==='function') attachCreateWORefPhotos(wo, createRefDraft.photos);
     sheet.remove();renderWorkOrders();
     var panel=document.getElementById('wo-community-panel');if(panel){panel.remove();openCommunityWO(finalCommunity);}
     toast('Work order created \u2713');
