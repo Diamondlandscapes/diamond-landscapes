@@ -30,6 +30,51 @@ Crew marks a spray complete with a **required photo** and optional notes. The lo
 
 Customers see treatments in two places, both reading only `treatmentShares/{token}`: the logged-in portal **Treatments** section, and the one-tap page `/portal/treatment/#<token>`. Optional `customerDisplayName` on the property keeps internal crew suffixes off those pages.
 
+The manager property **Fertilizing & Spraying** card lists the same treatments from `sprayLogs` plus any share-only rows already on `treatmentShares/{token}`, newest first, without duplicates. That covers bot entries written before the bot could create logs, including properties with no spray plan.
+
+### How the bot records a completed treatment
+
+Crew still complete a scheduled spray with a required photo. The bot (and a manager manual entry) does not need a photo, a plan, or a kit.
+
+1. Create `sprayLogs/{sl_…}` as `isBot()` with `homeownerEmailStatus: "skipped"` so end-of-day review does not send a homeowner email. Include `photo`, `planId`, and `kitId` as empty strings when there is no photo or schedule.
+2. If the property has a `treatmentShareToken`, **get** `treatmentShares/{token}` first. If that read fails, stop and do not write the share.
+3. Merge the new customer-safe row into `latest` / `history` (keep existing rows; do not duplicate the same date + chemical). Write the share back. Never put prices or internal notes on the share.
+4. If a spray plan exists, the bot may also update that plan's completion fields. The bot cannot delete logs or shares.
+
+Existing share-only rows (keys like `<propId>|2026-12-29|sk_safari1gal`) stay on the customer page and now also show on the manager property card. No backfill is required. Republishing **Share with customer** reads the current share and merges; it does not rebuild from logs alone.
+
+Example bot log (no photo, no plan):
+
+```json
+{
+  "planId": "",
+  "propId": "eileen",
+  "propName": "Eileen",
+  "kitId": "",
+  "kitName": "15-0-15 granular fertilizer",
+  "completedAt": "2026-12-29T16:00:00.000Z",
+  "completedBy": "Assistant",
+  "completedDate": "2026-12-29",
+  "dueDateAtCompletion": "",
+  "photo": "",
+  "notes": "",
+  "notesEs": "",
+  "entryKind": "spray",
+  "outcome": "",
+  "chemicalName": "15-0-15 granular fertilizer",
+  "chemicalNameEs": "",
+  "activeIngredient": "",
+  "treatmentType": "fertilization",
+  "treatedArea": "Front lawn",
+  "treatedAreaEs": "",
+  "careNote": "Water in after application",
+  "careNoteEs": "",
+  "nextCheckDate": "",
+  "homeownerEmailStatus": "skipped",
+  "homeownerEmailSentAt": ""
+}
+```
+
 **Log Follow-Up Check / Registrar revisión** needs a photo and one outcome: Cleared, Improving, or Still Active — Needs Respray. The history row uses `entryKind: "check"` so the property timeline reads Applied → Follow-up Check → Next Application.
 
 ## How to spray
@@ -49,6 +94,7 @@ Photos: `sprays/kits/{kitId}/{product|measure|jug}_xxxxxxxx.jpg` and `sprays/log
 
 - `firestore.sprays.rules` — paste before the golden catch-all. Manager and `isBot()` read and create/update kits and plans (bot cannot delete). Crew reads all three collections, creates logs, and may update only completion / follow-up fields on a plan. `isBot()` may read logs. New plan/log fields are optional so older docs still save.
 - `firestore.treatment-portal.rules` — customer `treatmentShares/{token}` (`get` by unguessable token, no list) plus the updated `sprayLogs` snapshot / email-status fields. If sprays rules are already live, replace that `sprayLogs` match, then add `treatmentShares`. Not deployed from this repo.
+- `firestore.spray-manual.rules` — after PR #61 is live, add the `tpPlanIdOrBlank` / `tpManualLogOk` helpers and replace that `sprayLogs` match so `isBot()` and the manager can create a manual log with no photo. Crew create is unchanged. Bot still cannot delete. Not deployed from this repo.
 - `storage.sprays.rules` — manager writes kit photos; crew + manager write completion photos; JPEG &lt; 1500 KB.
 
 ## Local preview (no Firebase)

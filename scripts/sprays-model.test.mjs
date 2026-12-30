@@ -420,3 +420,138 @@ test('treatment shares stay duplicate-safe and never copy internal notes', () =>
   assert.equal(S.tokenOk(S.newShareToken()), true);
   assert.equal(S.tokenOk('short'), false);
 });
+
+test('manual bot records need no photo, plan, or kit and skip homeowner email', () => {
+  const crew = S.completePlan(plan, { by: 'Crew', completedDate: '2026-12-29' });
+  assert.equal(crew.ok, false);
+  assert.ok(crew.errors.includes('photo'));
+  const manual = S.recordManualTreatment({
+    propId: 'eileen',
+    propName: 'Eileen',
+    chemicalName: '15-0-15 granular fertilizer',
+    treatmentType: 'fertilization',
+    treatedArea: 'Front lawn',
+    completedDate: '2026-12-29',
+    by: 'Assistant',
+    logId: 'sl_manual0001'
+  });
+  assert.equal(manual.ok, true);
+  assert.equal(manual.log.photo, '');
+  assert.equal(manual.log.planId, '');
+  assert.equal(manual.log.kitId, '');
+  assert.equal(manual.log.homeownerEmailStatus, 'skipped');
+  assert.equal(manual.log.completedBy, 'Assistant');
+});
+
+test('property history merges share-only bot rows with crew logs, newest first, no duplicates', () => {
+  const crewLog = S.normalizeLog({
+    id: 'sl_crewstrobe1',
+    propId: 'phil-swift',
+    kitId: 'sk_strobe50wdg01',
+    kitName: 'Strobe 50WDG',
+    chemicalName: 'Strobe 50WDG fungicide',
+    treatedArea: 'Front and side turf',
+    completedDate: '2026-12-29',
+    completedAt: '2026-12-29T15:00:00.000Z',
+    completedBy: 'Crew',
+    entryKind: 'spray'
+  });
+  const share = {
+    latest: {
+      key: '2026-12-29|Strobe 50WDG — 1 Gal Lawn Fungicide|',
+      completedDate: '2026-12-29',
+      chemicalName: 'Strobe 50WDG — 1 Gal Lawn Fungicide',
+      treatedArea: '',
+      treatmentType: 'fungicide'
+    },
+    history: [
+      {
+        key: '2026-12-29|Strobe 50WDG — 1 Gal Lawn Fungicide|',
+        completedDate: '2026-12-29',
+        chemicalName: 'Strobe 50WDG — 1 Gal Lawn Fungicide',
+        treatmentType: 'fungicide'
+      },
+      {
+        key: 'phil-swift|2026-12-22|granular-15-0-15',
+        completedDate: '2026-12-22',
+        chemicalName: '15-0-15 granular fertilizer',
+        treatmentType: 'fertilization',
+        treatedArea: 'Lawn'
+      },
+      {
+        key: 'phil-swift|2026-12-03|headway-g',
+        completedDate: '2026-12-03',
+        chemicalName: 'Headway G',
+        treatmentType: 'fungicide'
+      }
+    ]
+  };
+  const rows = S.historyForProperty([crewLog], share, 'phil-swift');
+  assert.deepEqual(rows.map(r => r.completedDate), ['2026-12-29', '2026-12-22', '2026-12-03']);
+  assert.equal(rows[0].id, 'sl_crewstrobe1');
+  assert.equal(rows.filter(r => r.completedDate === '2026-12-29').length, 1);
+  assert.equal(rows[1].manual, true);
+  const noPlan = S.historyForProperty([], {
+    latest: {
+      key: 'eileen|2026-12-29|sk_safari1gal',
+      completedDate: '2026-12-29',
+      chemicalName: 'Safari 1 gal',
+      treatmentType: 'pest'
+    },
+    history: []
+  }, 'eileen');
+  assert.equal(noPlan.length, 1);
+  assert.equal(noPlan[0].chemicalName, 'Safari 1 gal');
+});
+
+test('republish keeps existing share rows, drops nothing, and refuses an unreadable share', () => {
+  const prop = { id: 'eileen', name: 'Eileen', address: '300 Example Lane' };
+  const existing = {
+    latest: {
+      key: 'eileen|2026-12-29|granular-15-0-15',
+      completedDate: '2026-12-29',
+      chemicalName: '15-0-15 granular fertilizer',
+      treatedArea: 'Front lawn',
+      treatmentType: 'fertilization',
+      careNote: 'Water in after application'
+    },
+    history: [
+      {
+        key: 'eileen|2026-12-29|granular-15-0-15',
+        completedDate: '2026-12-29',
+        chemicalName: '15-0-15 granular fertilizer',
+        treatedArea: 'Front lawn',
+        treatmentType: 'fertilization'
+      },
+      {
+        key: 'eileen|2026-12-03|headway-g',
+        completedDate: '2026-12-03',
+        chemicalName: 'Headway G',
+        treatmentType: 'fungicide'
+      }
+    ]
+  };
+  const manual = S.recordManualTreatment({
+    propId: 'eileen',
+    chemicalName: 'Safari 1 gal',
+    treatmentType: 'pest',
+    completedDate: '2026-12-30',
+    by: 'Assistant',
+    logId: 'sl_manual0002'
+  }).log;
+  const wiped = S.buildTreatmentShare(prop, [manual]);
+  assert.equal(wiped.doc.history.length, 0);
+  const kept = S.planSharePublish(prop, [manual], { ok: true, exists: true, doc: existing }, { updatedAt: '2026-12-30T12:00:00.000Z' });
+  assert.equal(kept.ok, true);
+  assert.equal(kept.doc.latest.chemicalName, 'Safari 1 gal');
+  const chemicals = [kept.doc.latest].concat(kept.doc.history).map(r => r.chemicalName);
+  assert.deepEqual(chemicals, ['Safari 1 gal', '15-0-15 granular fertilizer', 'Headway G']);
+  assert.equal(kept.doc.history.filter(r => r.chemicalName === '15-0-15 granular fertilizer').length, 1);
+  const again = S.planSharePublish(prop, [manual], { ok: true, exists: true, doc: kept.doc }, { updatedAt: '2026-12-30T13:00:00.000Z' });
+  assert.equal([again.doc.latest].concat(again.doc.history).length, 3);
+  const blocked = S.planSharePublish(prop, [manual], { ok: false }, { updatedAt: '2026-12-30T12:00:00.000Z' });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.skip, true);
+  assert.equal(JSON.stringify(kept.doc).indexOf('internal'), -1);
+  assert.equal(JSON.stringify(kept.doc).indexOf('$'), -1);
+});
