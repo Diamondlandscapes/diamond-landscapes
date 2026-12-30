@@ -14,16 +14,21 @@
 
   function historyHtml(propId) {
     var U = ui();
-    var rows = S().logsForProperty(state.sprayLogs || [], propId, 5);
+    if (typeof U.ensureShareLoaded === 'function') U.ensureShareLoaded(propId);
+    var share = typeof U.cachedShare === 'function' ? U.cachedShare(propId) : null;
+    var rows = S().historyForProperty(state.sprayLogs || [], share, propId, 5);
     var html = '<div class="sp-label" style="margin:12px 0 8px;">' + U.esc(U.tr('Spray History')) + '</div>';
     if (!rows.length) {
       return html + '<div class="sp-muted">' + U.esc(U.tr('No applications logged yet.')) + '</div>';
     }
     return html + rows.map(function (log) {
       var src = U.photoSrc(log.photo);
+      var who = log.manual
+        ? U.tr('Manual entry')
+        : (U.tr(log.entryKind === 'check' ? 'Checked by' : 'Completed by') + ' ' + (log.completedBy || ''));
       return '<div class="card-flat" style="margin-bottom:8px;">'
-        + '<div style="font-weight:800;">' + U.esc(log.kitName || '') + '</div>'
-        + '<div class="sp-muted">' + U.esc(log.entryKind === 'check' ? U.tr('Follow-up Check') : (log.kitName || '')) + ' · ' + U.esc(log.completedDate || '') + ' · ' + U.esc(U.tr(log.entryKind === 'check' ? 'Checked by' : 'Completed by')) + ' ' + U.esc(log.completedBy || '') + '</div>'
+        + '<div style="font-weight:800;">' + U.esc(log.kitName || log.chemicalName || '') + '</div>'
+        + '<div class="sp-muted">' + U.esc(log.entryKind === 'check' ? U.tr('Follow-up Check') : (log.kitName || log.chemicalName || '')) + ' · ' + U.esc(log.completedDate || '') + ' · ' + U.esc(who) + '</div>'
         + (log.outcome ? '<div class="sp-rule">' + U.esc(U.tr('Outcome')) + ': ' + U.esc(log.outcome === 'cleared' ? U.tr('Cleared') : log.outcome === 'improving' ? U.tr('Improving') : log.outcome === 'needs_respray' ? U.tr('Still Active — Needs Respray') : log.outcome) + '</div>' : '')
         + (src ? '<img class="sp-thumb" style="margin-top:8px;max-width:120px;" src="' + U.esc(src) + '" alt="" referrerpolicy="no-referrer" onclick="openPhoto(\'' + String(src).replace(/'/g, '') + '\',\'\')"/>' : '')
         + (log.chemicalName || log.treatedArea ? '<div class="sp-muted" style="margin-top:4px;">' + U.esc(log.chemicalName || '') + (log.treatedArea ? ' · ' + U.esc(U.bi(log.treatedArea, log.treatedAreaEs)) : '') + '</div>' : '')

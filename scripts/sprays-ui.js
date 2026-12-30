@@ -136,7 +136,9 @@
     'Beds': 'Jardineras',
     'Share with customer': 'Compartir con el cliente',
     'Customer link copied': 'Enlace copiado',
-    'Treatments shared with the customer portal.': 'Tratamientos compartidos con el portal del cliente.'
+    'Treatments shared with the customer portal.': 'Tratamientos compartidos con el portal del cliente.',
+    'Manual entry': 'Registro manual',
+    'Customer share was not updated because the existing share could not be read.': 'No se actualizó el enlace del cliente porque no se pudo leer el registro existente.'
   };
 
   function isManager() { return state.role === 'manager'; }
@@ -291,9 +293,75 @@
     return base + 'portal/treatment/#' + token;
   }
 
+  function shareCache() {
+    if (!state.treatmentShareByToken || typeof state.treatmentShareByToken !== 'object') {
+      state.treatmentShareByToken = {};
+    }
+    return state.treatmentShareByToken;
+  }
+
+  function cachedShare(propId) {
+    var prop = findProp(propId);
+    if (!prop || !S().tokenOk(prop.treatmentShareToken)) return null;
+    var token = prop.treatmentShareToken;
+    if (shareCache()[token]) return shareCache()[token];
+    if (state.treatmentShares && state.treatmentShares[token]) return state.treatmentShares[token];
+    return null;
+  }
+
+  function readShareDoc(token) {
+    if (!S().tokenOk(token)) return Promise.resolve({ ok: true, exists: false, doc: null });
+    if (window._dlFixture) {
+      var local = shareCache()[token] || (state.treatmentShares && state.treatmentShares[token]) || null;
+      return Promise.resolve({ ok: true, exists: !!local, doc: local });
+    }
+    if (!window._db || !window._fbSDK || !window._fbSDK.getDoc) {
+      return Promise.resolve({ ok: false });
+    }
+    return window._fbSDK.getDoc(window._fbSDK.doc(window._db, 'treatmentShares', token)).then(function (snap) {
+      var exists = !!(snap && (typeof snap.exists === 'function' ? snap.exists() : snap.exists));
+      var doc = exists ? (snap.data() || {}) : null;
+      if (doc) shareCache()[token] = doc;
+      return { ok: true, exists: exists, doc: doc };
+    }).catch(function () {
+      return { ok: false };
+    });
+  }
+
+  function ensureShareLoaded(propId) {
+    var prop = findProp(propId);
+    if (!prop || !S().tokenOk(prop.treatmentShareToken)) return;
+    var token = prop.treatmentShareToken;
+    if (shareCache()[token] || shareCache()['_loading_' + token]) return;
+    shareCache()['_loading_' + token] = true;
+    readShareDoc(token).then(function (read) {
+      delete shareCache()['_loading_' + token];
+      if (read && read.ok) {
+        shareCache()[token] = read.doc || { latest: null, history: [] };
+        refreshPropertyIfOpen();
+        try {
+          if (state.currentTab === 'sprays' && typeof window.renderSprays === 'function') window.renderSprays();
+        } catch (e) {}
+      }
+    });
+  }
+
+  function prefetchManagerShares() {
+    if (!isManager()) return;
+    (state.properties || []).forEach(function (p) {
+      if (p && p.id) ensureShareLoaded(p.id);
+    });
+  }
+
   function saveShareDoc(token, doc) {
     if (!S().tokenOk(token) || !doc) return Promise.resolve();
-    if (window._dlFixture || !window._db || !window._fbSDK) return Promise.resolve();
+    shareCache()[token] = doc;
+    if (window._dlFixture) {
+      if (!state.treatmentShares) state.treatmentShares = {};
+      state.treatmentShares[token] = doc;
+      return Promise.resolve();
+    }
+    if (!window._db || !window._fbSDK) return Promise.resolve();
     var body = JSON.parse(JSON.stringify(doc));
     return window._fbSDK.setDoc(window._fbSDK.doc(window._db, 'treatmentShares', token), body)
       .catch(function (err) {
@@ -307,14 +375,21 @@
     if (!isManager() || !propId) return Promise.resolve('');
     var prop = findProp(propId);
     if (!prop) return Promise.resolve('');
-    var token = S().tokenOk(prop.treatmentShareToken) ? prop.treatmentShareToken : S().newShareToken();
-    var built = S().buildTreatmentShare(prop, logs(), { updatedAt: new Date().toISOString() });
-    if (!built.ok) return Promise.resolve('');
-    if (prop.treatmentShareToken !== token) {
-      prop.treatmentShareToken = token;
-      try { if (typeof saveAndSync === 'function') saveAndSync('properties', prop); } catch (e) {}
-    }
-    return saveShareDoc(token, built.doc).then(function () { return token; });
+    var hadToken = S().tokenOk(prop.treatmentShareToken);
+    var token = hadToken ? prop.treatmentShareToken : S().newShareToken();
+    var readP = hadToken ? readShareDoc(token) : Promise.resolve({ ok: true, exists: false, doc: null });
+    return readP.then(function (read) {
+      var built = S().planSharePublish(prop, logs(), read, { updatedAt: new Date().toISOString() });
+      if (!built.ok) {
+        if (built.skip) toast(tr('Customer share was not updated because the existing share could not be read.'));
+        return '';
+      }
+      if (prop.treatmentShareToken !== token) {
+        prop.treatmentShareToken = token;
+        try { if (typeof saveAndSync === 'function') saveAndSync('properties', prop); } catch (e) {}
+      }
+      return saveShareDoc(token, built.doc).then(function () { return token; });
+    });
   }
 
   function publishPendingShares() {
@@ -567,24 +642,39 @@
   }
 
   function historyHtml() {
-    var rows = logs().slice().sort(function (a, b) { return String(b.completedAt || '').localeCompare(String(a.completedAt || '')); });
+    prefetchManagerShares();
+    var rows = [];
+    var seenProp = {};
+    (state.properties || []).forEach(function (p) {
+      if (!p || !p.id || seenProp[p.id]) return;
+      seenProp[p.id] = true;
+      S().historyForProperty(logs(), cachedShare(p.id), p.id).forEach(function (row) {
+        rows.push(row);
+      });
+    });
+    logs().forEach(function (log) {
+      if (!log || (log.propId && seenProp[log.propId])) return;
+      rows.push(log);
+    });
+    rows.sort(function (a, b) { return String(b.completedAt || b.completedDate || '').localeCompare(String(a.completedAt || a.completedDate || '')); });
     if (!rows.length) return '<div class="sp-card"><div class="sp-muted">' + esc(tr('No applications logged yet.')) + '</div></div>';
     return rows.map(function (log) {
       var src = photoSrc(log.photo);
       var isCheck = log.entryKind === 'check';
+      var whoLabel = log.manual ? tr('Manual entry') : (esc(isCheck ? tr('Checked by') : tr('Completed by')) + ' ' + esc(log.completedBy || ''));
       var outcomeLabel = log.outcome === 'cleared' ? tr('Cleared')
         : log.outcome === 'improving' ? tr('Improving')
         : log.outcome === 'needs_respray' ? tr('Still Active — Needs Respray') : '';
       return '<div class="sp-card">'
         + '<div style="font-weight:800;">' + esc(log.propName || log.propId) + '</div>'
-        + '<div class="sp-muted">' + esc(isCheck ? tr('Follow-up Check') : (log.kitName || '')) + (isCheck && log.kitName ? ' · ' + esc(log.kitName) : '')
-        + ' · ' + esc(isCheck ? tr('Checked by') : tr('Completed by')) + ' ' + esc(log.completedBy || '') + ' · ' + esc(log.completedDate || '') + '</div>'
+        + '<div class="sp-muted">' + esc(isCheck ? tr('Follow-up Check') : (log.kitName || log.chemicalName || '')) + (isCheck && log.kitName ? ' · ' + esc(log.kitName) : '')
+        + ' · ' + whoLabel + ' · ' + esc(log.completedDate || '') + '</div>'
         + (outcomeLabel ? '<div class="sp-rule">' + esc(tr('Outcome')) + ': ' + esc(outcomeLabel) + '</div>' : '')
         + (src ? '<img class="sp-shot" style="margin-top:8px;" src="' + esc(src) + '" alt="" referrerpolicy="no-referrer" onclick="openPhoto(\'' + String(src).replace(/'/g, '') + '\',\'\')"/>' : '')
         + (log.chemicalName ? '<div class="sp-muted">' + esc(log.chemicalName) + (log.treatedArea ? ' · ' + esc(log.treatedArea) : '') + '</div>' : '')
         + (log.homeownerEmailStatus === 'pending' ? '<div class="sp-muted">' + esc(tr('Completion email is queued for the manager at end of day. Crew never sends it.')) + '</div>' : '')
         + (bi(log.notes, log.notesEs) ? '<div style="margin-top:6px;">' + esc(bi(log.notes, log.notesEs)) + '</div>' : '')
-        + (isManager() && !isCheck ? '<button class="sp-tab" style="margin-top:8px;" onclick="sprayShareProperty(\'' + esc(log.propId) + '\')">' + esc(tr('Share with customer')) + '</button>' : '')
+        + (isManager() && !isCheck && log.propId ? '<button class="sp-tab" style="margin-top:8px;" onclick="sprayShareProperty(\'' + esc(log.propId) + '\')">' + esc(tr('Share with customer')) + '</button>' : '')
         + '</div>';
     }).join('');
   }
@@ -595,6 +685,7 @@
     window.sprayEnsureListeners();
     if (isManager() && !window._spSharesPublished) {
       window._spSharesPublished = true;
+      prefetchManagerShares();
       publishPendingShares();
     }
     var root = document.getElementById('sprays-root');
@@ -1433,7 +1524,7 @@
     state.properties = [
       { id: 'phil-swift', name: 'TEST Phil Swift (JOINT JOB — 5 people)', customerDisplayName: 'Phil Swift', address: '100 Example Lane', email: 'phil.swift@example.com', services: ['Fertilize'], serviceDays: [], notes: 'Property-wide: lock the side gate after service.', treatmentShareToken: 'philSwiftFixtureToken00000000001' },
       { id: 'oak-court', name: 'TEST Oak Court', address: '200 Example Lane', services: [], serviceDays: [], notes: 'Property-wide: park on the street.' },
-      { id: 'eileen', name: 'TEST Eileen', address: '300 Example Lane', services: [], serviceDays: [], notes: '' }
+      { id: 'eileen', name: 'TEST Eileen', address: '300 Example Lane', services: [], serviceDays: [], notes: '', treatmentShareToken: 'eileenManualFixtureToken000000001' }
     ];
     state.crew = [
       { id: 'test-crew', name: 'TEST Crew', role: 'Crew' },
@@ -1556,6 +1647,40 @@
         homeownerEmailSentAt: ''
       })
     ];
+    state.treatmentShares = {
+      eileenManualFixtureToken000000001: {
+        displayName: 'TEST Eileen',
+        address: '300 Example Lane',
+        latest: {
+          key: 'eileen|2026-12-29|granular-15-0-15',
+          completedDate: '2026-12-29',
+          treatmentType: 'fertilization',
+          treatedArea: 'Front lawn',
+          treatedAreaEs: '',
+          chemicalName: '15-0-15 granular fertilizer',
+          chemicalNameEs: '',
+          activeIngredient: '',
+          careNote: 'Water in after application',
+          careNoteEs: '',
+          nextCheckDate: ''
+        },
+        history: [
+          {
+            key: 'eileen|2026-12-29|granular-15-0-15',
+            completedDate: '2026-12-29',
+            treatmentType: 'fertilization',
+            treatedArea: 'Front lawn',
+            chemicalName: '15-0-15 granular fertilizer',
+            careNote: 'Water in after application'
+          }
+        ],
+        updatedAt: when,
+        revoked: false
+      }
+    };
+    state.treatmentShareByToken = {
+      eileenManualFixtureToken000000001: state.treatmentShares.eileenManualFixtureToken000000001
+    };
     state.projects = [{
       id: 'prj_eileenrock01',
       name: 'TEST Eileen front entry rock',
@@ -1614,6 +1739,8 @@
     findProp: findProp,
     photoSrc: photoSrc,
     publishTreatmentShare: publishTreatmentShare,
+    ensureShareLoaded: ensureShareLoaded,
+    cachedShare: cachedShare,
     shareUrl: shareUrl,
     statusChip: statusChip,
     mixPhotosHtml: mixPhotosHtml,

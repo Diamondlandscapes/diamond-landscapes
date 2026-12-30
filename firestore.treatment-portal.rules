@@ -89,6 +89,41 @@
         && (!tpHas(d, 'homeownerEmailStatus') || d.homeownerEmailStatus in ['pending', 'skipped']);
     }
 
+    function tpPlanIdOrBlank(id) { return id is string && (id == '' || tpPlanIdOk(id)); }
+    function tpKitIdOrBlank(id) { return id is string && (id == '' || tpKitIdOk(id)); }
+    function tpPhotoOrBlank(p, pathPrefix) {
+      return p == '' || p == null || tpPhotoOk(p, pathPrefix);
+    }
+
+    // Bot / manager manual entries: photo, plan, and kit are optional.
+    // Email stays skipped so a later review does not send a duplicate.
+    function tpManualLogOk(id) {
+      let d = request.resource.data;
+      return tpLogIdOk(id)
+        && d.keys().hasOnly(['planId', 'propId', 'propName', 'kitId', 'kitName',
+          'completedAt', 'completedBy', 'completedDate', 'dueDateAtCompletion',
+          'photo', 'notes', 'notesEs', 'entryKind', 'outcome',
+          'chemicalName', 'chemicalNameEs', 'activeIngredient', 'treatmentType',
+          'treatedArea', 'treatedAreaEs', 'careNote', 'careNoteEs', 'nextCheckDate',
+          'homeownerEmailStatus', 'homeownerEmailSentAt'])
+        && tpPlanIdOrBlank(d.planId) && tpText(d.propId, 1, 80) && tpText(d.propName, 0, 200)
+        && tpKitIdOrBlank(d.kitId) && tpText(d.kitName, 0, 120)
+        && tpStamp(d.completedAt) && tpText(d.completedBy, 1, 80)
+        && tpDateOrBlank(d.completedDate) && tpDateOrBlank(d.dueDateAtCompletion)
+        && tpPhotoOrBlank(d.photo, 'sprays/logs/' + id + '/done_[a-z0-9]{6,20}\\.jpg')
+        && tpText(d.notes, 0, 400) && tpText(d.notesEs, 0, 400)
+        && (!tpHas(d, 'entryKind') || d.entryKind in ['', 'spray'])
+        && (!tpHas(d, 'outcome') || d.outcome in ['', 'cleared', 'improving', 'needs_respray'])
+        && tpOptText(d, 'chemicalName', 0, 120) && tpOptText(d, 'chemicalNameEs', 0, 120)
+        && tpOptText(d, 'activeIngredient', 0, 400)
+        && (!tpHas(d, 'treatmentType') || d.treatmentType in ['', 'fertilization', 'fungicide', 'pest', 'herbicide', 'other'])
+        && tpOptText(d, 'treatedArea', 0, 400) && tpOptText(d, 'treatedAreaEs', 0, 400)
+        && tpOptText(d, 'careNote', 0, 400) && tpOptText(d, 'careNoteEs', 0, 400)
+        && tpOptDate(d, 'nextCheckDate')
+        && d.homeownerEmailStatus == 'skipped'
+        && tpOptStamp(d, 'homeownerEmailSentAt');
+    }
+
     function tpLogEmailUpdate() {
       let d = request.resource.data;
       let r = resource.data;
@@ -125,7 +160,9 @@
 
     match /sprayLogs/{logId} {
       allow read: if isManager() || isCrewAnon() || isBot();
-      allow create: if (isManager() || isCrewAnon()) && tpLogCreateOk(logId);
+      allow create: if (isCrewAnon() && tpLogCreateOk(logId))
+        || (isManager() && (tpLogCreateOk(logId) || tpManualLogOk(logId)))
+        || (isBot() && tpManualLogOk(logId));
       allow update: if tpLogEmailUpdate();
       allow delete: if isManager();
     }

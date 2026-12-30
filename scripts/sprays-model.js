@@ -2,7 +2,8 @@
 // A mix kit is the 3-photo recipe (product, measuring cup, spray jug) plus
 // the exact amount. A plan assigns a kit to a property on a day/week
 // interval. Completing a plan writes a log with a required photo and
-// advances nextDueDate so the next visit stays on schedule.
+// advances nextDueDate so the next visit stays on schedule. Bot and
+// manager manual records may omit the photo.
 //
 // Loaded by index.html as a classic script (window.Sprays) and by tests
 // via require.
@@ -503,6 +504,58 @@
     return [item.completedDate || '', item.chemicalName || '', item.treatedArea || ''].join('|');
   }
 
+  function foldName(s) {
+    return cleanText(s, MAX_NAME).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  function distinctiveTokens(folded) {
+    return String(folded || '').split(' ').filter(function (t) {
+      return t.length >= 5 && !/^(fungicide|fertilizer|fertilization|granular|treatment|lawn|spray|gallon|herbicide)$/.test(t);
+    });
+  }
+
+  function namesOverlap(a, b) {
+    a = foldName(a);
+    b = foldName(b);
+    if (!a || !b) return false;
+    if (a === b) return true;
+    var da = distinctiveTokens(a);
+    var db = distinctiveTokens(b);
+    if (da.some(function (t) { return b.indexOf(t) >= 0; })) return true;
+    if (db.some(function (t) { return a.indexOf(t) >= 0; })) return true;
+    var codes = a.split(' ').filter(function (t) { return /\d/.test(t) && t.length >= 2; });
+    return codes.some(function (t) { return b.indexOf(t) >= 0; });
+  }
+
+  function keyHasToken(key, token) {
+    token = cleanText(token, 80).toLowerCase();
+    if (!token || token.length < 4) return false;
+    return String(key || '').toLowerCase().indexOf(token) >= 0;
+  }
+
+  // Same calendar day plus a shared chemical, kit id, or product slug.
+  // Bot share keys look like "<propId>|2026-12-29|sk_safari1gal" or
+  // "2026-12-29|Strobe 50WDG — 1 Gal Lawn Fungicide|".
+  function sameTreatment(a, b) {
+    a = a || {};
+    b = b || {};
+    var da = validDate(a.completedDate) ? a.completedDate : '';
+    var db = validDate(b.completedDate) ? b.completedDate : '';
+    if (!da || da !== db) return false;
+    var ka = shareItemKey(a);
+    var kb = shareItemKey(b);
+    if (ka === kb && (a.chemicalName || a.treatedArea || b.chemicalName || b.treatedArea)) return true;
+    if (a.kitId && (keyHasToken(b.key, a.kitId) || keyHasToken(b.chemicalName, a.kitId))) return true;
+    if (b.kitId && (keyHasToken(a.key, b.kitId) || keyHasToken(a.chemicalName, b.kitId))) return true;
+    if (namesOverlap(a.chemicalName || a.kitName, b.chemicalName || b.kitName)) return true;
+    var slugA = String(a.key || '').split('|').pop();
+    var slugB = String(b.key || '').split('|').pop();
+    if (slugA && namesOverlap(slugA.replace(/[-_]/g, ' '), b.chemicalName || b.kitName || '')) return true;
+    if (slugB && namesOverlap(slugB.replace(/[-_]/g, ' '), a.chemicalName || a.kitName || '')) return true;
+    if (slugA && slugB && foldName(slugA) && foldName(slugA) === foldName(slugB)) return true;
+    return false;
+  }
+
   function normalizeShareItem(raw) {
     raw = raw || {};
     var item = {
@@ -517,7 +570,8 @@
       careNoteEs: cleanText(raw.careNoteEs, MAX_TEXT),
       nextCheckDate: validDate(raw.nextCheckDate) ? raw.nextCheckDate : ''
     };
-    item.key = shareItemKey(item);
+    var given = cleanText(raw.key, 400);
+    item.key = given || shareItemKey(item);
     return item;
   }
 
@@ -541,19 +595,31 @@
   }
 
   function mergeShareItems(existing, incoming) {
-    var map = {};
-    var order = [];
-    function add(raw) {
+    var rows = [];
+    function add(raw, keepExisting) {
       var item = normalizeShareItem(raw);
       if (!item.completedDate) return;
-      if (!map[item.key]) order.push(item.key);
-      map[item.key] = item;
+      for (var i = 0; i < rows.length; i++) {
+        if (sameTreatment(rows[i], item) || (rows[i].key && item.key && rows[i].key === item.key)) {
+          if (!keepExisting) rows[i] = item;
+          return;
+        }
+      }
+      rows.push(item);
     }
-    (existing || []).forEach(add);
-    (incoming || []).forEach(add);
-    return order.map(function (k) { return map[k]; }).sort(function (a, b) {
+    (existing || []).forEach(function (row) { add(row, true); });
+    (incoming || []).forEach(function (row) { add(row, true); });
+    return rows.sort(function (a, b) {
       return String(b.completedDate || '').localeCompare(String(a.completedDate || ''));
     });
+  }
+
+  function shareItemsFromDoc(doc) {
+    doc = doc || {};
+    return mergeShareItems(
+      [].concat(doc.latest ? [doc.latest] : [], Array.isArray(doc.history) ? doc.history : []),
+      []
+    );
   }
 
   function shareHasMoney(doc) {
@@ -593,10 +659,7 @@
       if (item) incoming.push(item);
     });
     var existing = opts.existing || {};
-    var items = mergeShareItems(
-      [].concat(existing.latest ? [existing.latest] : [], existing.history || []),
-      incoming
-    );
+    var items = mergeShareItems(shareItemsFromDoc(existing), incoming);
     var doc = {
       displayName: customerDisplayName(prop) || cleanText(opts.displayName, 200),
       address: cleanText(prop.address || opts.address, 300),
@@ -607,6 +670,61 @@
     };
     if (shareHasMoney(doc)) return { ok: false, errors: ['money'] };
     return { ok: true, doc: doc };
+  }
+
+  // Read must succeed before a republish. A missing doc is fine; a failed
+  // read is not, or a share-only history would be wiped.
+  function planSharePublish(prop, logs, read, opts) {
+    if (!read || read.ok !== true) return { ok: false, skip: true, errors: ['unreadable'] };
+    opts = Object.assign({}, opts || {}, { existing: read.exists ? (read.doc || {}) : {} });
+    return buildTreatmentShare(prop, logs, opts);
+  }
+
+  // Bot / manager manual record. Photo, plan, and kit are optional so a
+  // property with no spray schedule can still keep a completed treatment.
+  // homeownerEmailStatus stays skipped so a later review does not email again.
+  function recordManualTreatment(opts) {
+    opts = opts || {};
+    var errors = [];
+    var propId = cleanText(opts.propId, 80);
+    if (!propId) errors.push('propId');
+    var date = validDate(opts.completedDate) ? opts.completedDate : todayISO(opts.at);
+    if (!date) errors.push('date');
+    var chemical = cleanText(opts.chemicalName || opts.kitName, MAX_NAME);
+    if (!chemical) errors.push('chemicalName');
+    if (hasMoney(opts.notes) || hasMoney(opts.notesEs) || hasMoney(chemical)
+      || hasMoney(opts.treatedArea) || hasMoney(opts.careNote)) errors.push('money');
+    if (errors.length) return { ok: false, errors: errors };
+    var at = opts.at || new Date().toISOString();
+    var log = normalizeLog({
+      id: opts.logId || newId(LOG_PREFIX),
+      planId: cleanText(opts.planId, 40),
+      propId: propId,
+      propName: cleanText(opts.propName, 200),
+      kitId: cleanText(opts.kitId, 40),
+      kitName: cleanText(opts.kitName || chemical, MAX_NAME),
+      completedAt: at,
+      completedBy: cleanText(opts.by, 80) || 'Manager',
+      completedDate: date,
+      dueDateAtCompletion: validDate(opts.dueDateAtCompletion) ? opts.dueDateAtCompletion : '',
+      photo: opts.photo || '',
+      notes: opts.notes,
+      notesEs: opts.notesEs,
+      entryKind: 'spray',
+      outcome: '',
+      chemicalName: chemical,
+      chemicalNameEs: opts.chemicalNameEs,
+      activeIngredient: opts.activeIngredient,
+      treatmentType: treatmentTypeOf(opts.treatmentType) || 'other',
+      treatedArea: opts.treatedArea,
+      treatedAreaEs: opts.treatedAreaEs,
+      careNote: opts.careNote,
+      careNoteEs: opts.careNoteEs,
+      nextCheckDate: opts.nextCheckDate,
+      homeownerEmailStatus: 'skipped',
+      homeownerEmailSentAt: ''
+    });
+    return { ok: true, log: log };
   }
 
   function crewKeys(route, crewList) {
@@ -724,6 +842,59 @@
     var rows = (logs || []).filter(function (l) { return l && l.propId === propId; })
       .slice()
       .sort(function (a, b) { return String(b.completedAt || b.completedDate || '').localeCompare(String(a.completedAt || a.completedDate || '')); });
+    var n = Math.floor(Number(limit));
+    if (isFinite(n) && n > 0) rows = rows.slice(0, n);
+    return rows;
+  }
+
+  function shareItemAsHistoryRow(item, propId) {
+    item = normalizeShareItem(item);
+    return {
+      id: 'share:' + (item.key || shareItemKey(item)),
+      propId: propId || '',
+      planId: '',
+      kitId: item.kitId || '',
+      kitName: item.chemicalName || item.kitName || '',
+      chemicalName: item.chemicalName || '',
+      chemicalNameEs: item.chemicalNameEs || '',
+      treatedArea: item.treatedArea || '',
+      treatedAreaEs: item.treatedAreaEs || '',
+      careNote: item.careNote || '',
+      completedDate: item.completedDate,
+      completedAt: item.completedDate,
+      completedBy: '',
+      photo: '',
+      notes: '',
+      notesEs: '',
+      entryKind: 'spray',
+      treatmentType: item.treatmentType,
+      manual: true,
+      source: 'share'
+    };
+  }
+
+  // Manager property history: crew / manual sprayLogs plus share-only rows
+  // the bot already wrote. Newest first. A share item that matches a log
+  // is omitted so the same treatment is not listed twice.
+  function historyForProperty(logs, share, propId, limit) {
+    var rows = logsForProperty(logs, propId);
+    shareItemsFromDoc(share).forEach(function (item) {
+      var matched = rows.some(function (log) {
+        if (log.entryKind === 'check') return false;
+        return sameTreatment({
+          completedDate: log.completedDate,
+          chemicalName: log.chemicalName || log.kitName,
+          kitName: log.kitName,
+          treatedArea: log.treatedArea,
+          kitId: log.kitId,
+          key: ''
+        }, item);
+      });
+      if (!matched) rows.push(shareItemAsHistoryRow(item, propId));
+    });
+    rows.sort(function (a, b) {
+      return String(b.completedAt || b.completedDate || '').localeCompare(String(a.completedAt || a.completedDate || ''));
+    });
     var n = Math.floor(Number(limit));
     if (isFinite(n) && n > 0) rows = rows.slice(0, n);
     return rows;
@@ -929,8 +1100,12 @@
     customerSnapshot: customerSnapshot,
     shareItemFromLog: shareItemFromLog,
     mergeShareItems: mergeShareItems,
+    shareItemsFromDoc: shareItemsFromDoc,
+    sameTreatment: sameTreatment,
     normalizeShare: normalizeShare,
     buildTreatmentShare: buildTreatmentShare,
+    planSharePublish: planSharePublish,
+    recordManualTreatment: recordManualTreatment,
     shareHasMoney: shareHasMoney,
     assignedCrewMatches: assignedCrewMatches,
     planVisibleOnStop: planVisibleOnStop,
@@ -940,6 +1115,7 @@
     plansForProperty: plansForProperty,
     allPlansForProperty: allPlansForProperty,
     logsForProperty: logsForProperty,
+    historyForProperty: historyForProperty,
     duePlansForProperty: duePlansForProperty,
     sortPlans: sortPlans,
     summarize: summarize,

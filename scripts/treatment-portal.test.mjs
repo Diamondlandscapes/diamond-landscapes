@@ -62,3 +62,18 @@ test('rules fragment keeps shares unlisted and customer-safe', () => {
   assert.match(sprays, /homeownerEmailStatus/);
   assert.match(sprays, /allow update: if spLogEmailUpdate\(\);/);
 });
+
+test('manual log rules let the bot create a skipped no-photo log and keep crew photo logs', () => {
+  const manual = fs.readFileSync(path.join(here, '..', 'firestore.spray-manual.rules'), 'utf8');
+  assert.match(manual, /REPLACE the live sprayLogs match/);
+  assert.match(manual, /isBot\(\) && tpManualLogOk\(logId\)/);
+  assert.match(manual, /isCrewAnon\(\) && tpLogCreateOk\(logId\)/);
+  assert.match(manual, /d.homeownerEmailStatus == 'skipped'/);
+  assert.match(manual, /tpPhotoOrBlank/);
+  assert.match(manual, /allow delete: if isManager\(\);/);
+  assert.doesNotMatch(manual, /allow delete: if isBot/);
+  assert.doesNotMatch(manual, /allow list: if true/);
+  assert.match(rules, /tpManualLogOk/);
+  assert.match(rules, /allow get: if tpTokenOk\(token\);/);
+  assert.match(rules, /allow list: if false;/);
+});
