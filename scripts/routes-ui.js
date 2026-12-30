@@ -404,6 +404,7 @@ function openRouteDetail(id) {
               </div>`).join('')}
             ${typeof healthReportStopHtml === 'function' ? healthReportStopHtml(s.propId, r) : ''}
             ${typeof routeStopExtrasHtml === 'function' ? routeStopExtrasHtml(s, r) : ''}
+            ${typeof woStopWorkOrdersHtml === 'function' ? woStopWorkOrdersHtml(s.propId) : ''}
             ${prop?.notes?`<div style="background:rgba(250,204,21,.08);border:1px solid rgba(250,204,21,.2);border-radius:8px;padding:10px;margin-top:8px;font-size:12px;color:var(--yellow);">📝 ${prop.notes}</div>`:''}
             ${communityFieldButtons(s.propId)}
             ${s.completed
@@ -4890,6 +4891,8 @@ var UI_ES = {
   'Recently Completed':           'Completadas Recientemente',
   'Due:':                         'Vence:',
   'Complete with Photo':          'Completar con Foto',
+  'Reference photos':             'Fotos de referencia',
+  'Tap to enlarge':               'Toca para ampliar',
   'Select a community to see its work orders': 'Selecciona una comunidad para ver sus órdenes de trabajo',
   'All Communities':              'Todas las Comunidades',
   'Name and address only':        'Solo nombre y dirección',

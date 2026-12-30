@@ -1079,6 +1079,9 @@ function gsSave(table, record, _attempt) {
   }
   if (table === 'projectPrivate') delete toSave.id;
   if (toSave.completedPhoto && toSave.completedPhoto.startsWith('data:')) toSave.completedPhoto = '';
+  if (table === 'workOrders' && Array.isArray(toSave.referencePhotos) && typeof WORefPhotos !== 'undefined' && WORefPhotos.sanitizeForSave) {
+    toSave.referencePhotos = WORefPhotos.sanitizeForSave(toSave.referencePhotos);
+  }
   if (toSave.photo          && toSave.photo.startsWith('data:'))          toSave.photo          = '';
   if (toSave.resolvePhoto   && toSave.resolvePhoto.startsWith('data:'))   toSave.resolvePhoto   = '';
   if (Array.isArray(toSave.resolvePhotos)) {
@@ -1211,6 +1214,9 @@ function queuePendingPhoto(entry) {
     if (entry.kind === 'wo' && entry.recordId) {
       list = list.filter(function(e) { return !(e.kind === 'wo' && e.recordId === entry.recordId); });
     }
+    if (entry.kind === 'woRef' && entry.path) {
+      list = list.filter(function(e) { return !(e.kind === 'woRef' && e.path === entry.path); });
+    }
     list.push(entry);
     return _ppSave(list);
   }).then(function() {
@@ -1259,6 +1265,8 @@ function _ppApply(e, url) {
     } catch (err) {}
     saveAndSync('workOrders', wo);
     if (document.getElementById('wo-detail-sheet')) refreshWODetailPhoto(wo.id);
+  } else if (e.kind === 'woRef' && typeof applyUploadedWORefPhoto === 'function') {
+    applyUploadedWORefPhoto(e.recordId, e.path, url);
   } else if (e.kind === 'projectPhoto' && window.projectsAttachUploadedPhoto) {
     window.projectsAttachUploadedPhoto(e, url);
   }

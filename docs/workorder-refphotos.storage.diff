@@ -1,0 +1,35 @@
+--- /tmp/live-storage.rules	2026-12-30 16:48:59.439342468 +0000
++++ /tmp/proposed-storage.rules	2026-12-30 16:49:03.331324898 +0000
+@@ -244,6 +244,32 @@
+     }
+     // ---- MONTHLY HEALTH REPORTS STORAGE RULES END ----
+ 
++    // ---- WORK ORDER REFERENCE PHOTOS (2026-12-30) ----
++    // workOrderRefs/{woId}/ref_xxxxxxxx.jpg
++    // Separate prefix so the existing workOrders/{allPaths=**} rule stays
++    // unchanged. Manager or read-bot may create a JPEG under 1500 KB.
++    // Bot cannot update or delete. Crew and manager can read. Manager may delete.
++    function woRefJpegOk() {
++      return request.resource.size < 1500 * 1024
++        && request.resource.contentType == 'image/jpeg';
++    }
++
++    match /workOrderRefs/{woId}/{fileName} {
++      allow read: if isCrewAuth() || isManager()
++        || (isBot() && fileName.matches('^ref_[a-z0-9]{6,20}\\.jpg$'));
++      allow create: if (isManager() || isBot())
++        && woRefJpegOk()
++        && woId.matches('^[A-Za-z0-9_-]{4,80}$')
++        && fileName.matches('^ref_[a-z0-9]{6,20}\\.jpg$');
++      allow update: if isManager()
++        && woRefJpegOk()
++        && woId.matches('^[A-Za-z0-9_-]{4,80}$')
++        && fileName.matches('^ref_[a-z0-9]{6,20}\\.jpg$');
++      allow delete: if isManager()
++        && fileName.matches('^ref_[a-z0-9]{6,20}\\.jpg$');
++    }
++    // ---- WORK ORDER REFERENCE PHOTOS END ----
++
+     // No top-level catch-all: any other path is denied by default.
+   }
+ }
