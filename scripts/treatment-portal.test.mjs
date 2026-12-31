@@ -130,6 +130,41 @@ test('irrigation entries show Irrigation heading, schedule labels, and hide empt
   assert.doesNotMatch(compact, /Riego|Horario de riego|Mantenga/);
 });
 
+test('irrigation weekdays are parsed from the saved schedule text', () => {
+  const item = V.fixtureIrrigationShare().latest;
+  assert.deepEqual(V.irrigationDays(item), ['Monday', 'Thursday']);
+  assert.equal(V.irrigationDays({ treatedArea: 'Front lawn' }).length, 0);
+  const strip = V.weekStripHtml(['Monday', 'Thursday'], new Date(2026, 11, 31));
+  assert.match(strip, /class="day on">Mon/);
+  assert.match(strip, /class="day on">Thu/);
+  assert.match(strip, /class="day">Tue/);
+});
+
+test('redesigned portal stays English-only and has the new sections', () => {
+  assert.match(portal, /Request service/);
+  assert.match(portal, /Message us/);
+  assert.match(portal, /Pay invoice/);
+  assert.match(portal, /data-nav="treatments"/);
+  assert.match(portal, /data-nav="irrigation"/);
+  assert.match(portal, /data-nav="history"/);
+  assert.match(portal, /data-nav="photos"/);
+  assert.match(portal, /data-nav="invoices"/);
+  assert.match(portal, /data-nav="requests"/);
+  assert.match(portal, /data-nav="contact"/);
+  assert.match(portal, /Invoice payment is not available in the portal yet/);
+  assert.doesNotMatch(portal, /Your property is on track/);
+  assert.doesNotMatch(portal, /On track/);
+  assert.doesNotMatch(portal, /Riego|Español|Spanish/);
+  const oneTap = V.renderOneTap(V.fixturePortalShare());
+  assert.match(oneTap, /Phil Swift/);
+  assert.match(oneTap, /Strobe 50WDG/);
+  assert.match(oneTap, /Irrigation/);
+  assert.match(oneTap, /Monday/);
+  assert.match(oneTap, /Thursday/);
+  assert.doesNotMatch(oneTap, /Your property is on track/);
+  assert.doesNotMatch(oneTap, /Riego|Español/);
+});
+
 test('rules fragment keeps shares unlisted and customer-safe', () => {
   assert.match(rules, /allow get: if tpTokenOk\(token\);/);
   assert.match(rules, /allow list: if false;/);
