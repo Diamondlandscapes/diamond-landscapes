@@ -52,16 +52,6 @@
     return 'Lawn Treatment';
   }
 
-  function irrigLabel(en, es) {
-    return en + ' / ' + es;
-  }
-
-  function fieldText(item, enKey, esKey) {
-    var en = item && item[enKey];
-    var es = item && item[esKey];
-    return en || es || '';
-  }
-
   function contactHtml() {
     return '<div class="tp-contact">'
       + '<div class="tp-kicker">Questions about your treatment?</div>'
@@ -99,20 +89,14 @@
   function latestHtml(item) {
     if (!item) return emptyHtml();
     if (isIrrigation(item)) {
-      var area = fieldText(item, 'treatedArea', 'treatedAreaEs');
-      var areaEs = item.treatedAreaEs && item.treatedArea && item.treatedAreaEs !== item.treatedArea ? item.treatedAreaEs : '';
-      var care = fieldText(item, 'careNote', 'careNoteEs');
-      var careEs = item.careNoteEs && item.careNote && item.careNoteEs !== item.careNote ? item.careNoteEs : '';
-      var chem = fieldText(item, 'chemicalName', 'chemicalNameEs');
       return '<div class="tp-card">'
-        + '<div class="tp-latest-head"><div class="tp-kicker">' + esc(irrigLabel('Latest update', 'Última actualización')) + '</div><span class="tp-pill">' + esc(irrigLabel('Set', 'Programado')) + '</span></div>'
-        + '<div class="tp-title">' + esc(irrigLabel('Irrigation', 'Riego')) + '</div>'
-        + row(irrigLabel('Date Set', 'Fecha'), fmtDate(item.completedDate, true))
-        + row(irrigLabel('Irrigation Schedule', 'Horario de riego'), area, areaEs)
-        + row(irrigLabel('Chemical Used', 'Químico usado'), chem, item.activeIngredient)
-        + (care ? '<div class="tp-care"><div class="tp-label">' + esc(irrigLabel('Care Note', 'Nota de cuidado')) + '</div><div>' + esc(care) + '</div>'
-          + (careEs ? '<div class="tp-sub">' + esc(careEs) + '</div>' : '') + '</div>' : '')
-        + (item.nextCheckDate ? '<div class="tp-next"><div class="tp-label">' + esc(irrigLabel('Next Check-Up', 'Próxima revisión')) + '</div><div class="tp-value">' + esc(fmtDate(item.nextCheckDate, true)) + '</div></div>' : '')
+        + '<div class="tp-latest-head"><div class="tp-kicker">Latest update</div><span class="tp-pill">Set</span></div>'
+        + '<div class="tp-title">Irrigation</div>'
+        + row('Date Set', fmtDate(item.completedDate, true))
+        + row('Irrigation Schedule', item.treatedArea)
+        + row('Chemical Used', item.chemicalName, item.activeIngredient)
+        + (item.careNote ? '<div class="tp-care"><div class="tp-label">Care Note</div><div>' + esc(item.careNote) + '</div></div>' : '')
+        + (item.nextCheckDate ? '<div class="tp-next"><div class="tp-label">Next Check-Up</div><div class="tp-value">' + esc(fmtDate(item.nextCheckDate, true)) + '</div></div>' : '')
         + '</div>';
     }
     return '<div class="tp-card">'
@@ -130,19 +114,16 @@
     rows = Array.isArray(rows) ? rows : [];
     if (!rows.length) return '';
     return '<div class="tp-section-title">' + (rows.every(isIrrigation)
-      ? esc(irrigLabel('Recent History', 'Historial reciente'))
+      ? 'Recent History'
       : 'Recent Treatment History') + '</div>'
       + rows.map(function (item) {
         if (isIrrigation(item)) {
-          var area = fieldText(item, 'treatedArea', 'treatedAreaEs');
-          var chem = fieldText(item, 'chemicalName', 'chemicalNameEs');
           return '<div class="tp-hist">'
             + '<div class="tp-sub">' + esc(fmtDate(item.completedDate)) + '</div>'
-            + '<div class="tp-value">' + esc(chem || irrigLabel('Irrigation', 'Riego')) + '</div>'
-            + (item.activeIngredient || chem ? '<div class="tp-sub">' + esc(irrigLabel('Chemical', 'Químico')) + ': ' + esc(item.activeIngredient || chem) + '</div>' : '')
-            + (area ? '<div class="tp-sub">' + esc(irrigLabel('Schedule', 'Horario')) + ': ' + esc(area) + '</div>' : '')
-            + (item.treatedAreaEs && item.treatedArea && item.treatedAreaEs !== item.treatedArea ? '<div class="tp-sub">' + esc(item.treatedAreaEs) + '</div>' : '')
-            + (item.nextCheckDate ? '<div class="tp-sub">' + esc(irrigLabel('Follow-up check', 'Próxima revisión')) + ': ' + esc(fmtDate(item.nextCheckDate)) + '</div>' : '')
+            + '<div class="tp-value">' + esc(item.chemicalName || 'Irrigation') + '</div>'
+            + (item.activeIngredient || item.chemicalName ? '<div class="tp-sub">Chemical: ' + esc(item.activeIngredient || item.chemicalName) + '</div>' : '')
+            + (item.treatedArea ? '<div class="tp-sub">Schedule: ' + esc(item.treatedArea) + '</div>' : '')
+            + (item.nextCheckDate ? '<div class="tp-sub">Follow-up check: ' + esc(fmtDate(item.nextCheckDate)) + '</div>' : '')
             + '</div>';
         }
         return '<div class="tp-hist">'

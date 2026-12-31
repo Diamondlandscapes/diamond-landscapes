@@ -203,7 +203,7 @@
 // on the current version instead of a stale one. Uses its own version key,
 // separate from the main app's — same origin, but a different page with an
 // independent release cycle.
-var PORTAL_VERSION = '2026-12-31-irrigation';
+var PORTAL_VERSION = '2026-12-31-irrigation-en';
 (function(){
   try{
     var v=localStorage.getItem('portal_version');
@@ -218,7 +218,7 @@ var PORTAL_VERSION = '2026-12-31-irrigation';
   }catch(e){}
 })();
 </script>
-<script src="treatment-view.js?v=20261231a"></script>
+<script src="treatment-view.js?v=20261231b"></script>
 <script type="module">
 import { initializeApp, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, query, where, getDocs, addDoc, doc, setDoc, getDoc }
