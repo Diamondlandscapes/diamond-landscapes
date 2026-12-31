@@ -30,7 +30,20 @@
       : { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  function isIrrigation(item) {
+    if (!item) return false;
+    if (item.treatmentType === 'irrigation') return true;
+    var key = String(item.key || '');
+    if (/\|irrigation$/i.test(key)) return true;
+    var area = String(item.treatedArea || '');
+    var areaEs = String(item.treatedAreaEs || '');
+    if (/^irrigation\b/i.test(area)) return true;
+    if (/^(riego|horario de riego)\b/i.test(areaEs)) return true;
+    return false;
+  }
+
   function typeTitle(item) {
+    if (isIrrigation(item)) return 'Irrigation';
     var t = item && item.treatmentType;
     if (t === 'fertilization') return 'Fertilization';
     if (t === 'fungicide') return 'Lawn Treatment';
@@ -75,6 +88,17 @@
 
   function latestHtml(item) {
     if (!item) return emptyHtml();
+    if (isIrrigation(item)) {
+      return '<div class="tp-card">'
+        + '<div class="tp-latest-head"><div class="tp-kicker">Latest update</div><span class="tp-pill">Set</span></div>'
+        + '<div class="tp-title">Irrigation</div>'
+        + row('Date Set', fmtDate(item.completedDate, true))
+        + row('Irrigation Schedule', item.treatedArea)
+        + row('Chemical Used', item.chemicalName, item.activeIngredient)
+        + (item.careNote ? '<div class="tp-care"><div class="tp-label">Care Note</div><div>' + esc(item.careNote) + '</div></div>' : '')
+        + (item.nextCheckDate ? '<div class="tp-next"><div class="tp-label">Next Check-Up</div><div class="tp-value">' + esc(fmtDate(item.nextCheckDate, true)) + '</div></div>' : '')
+        + '</div>';
+    }
     return '<div class="tp-card">'
       + '<div class="tp-latest-head"><div class="tp-kicker">Latest treatment</div><span class="tp-pill">Completed</span></div>'
       + '<div class="tp-title">' + esc(typeTitle(item)) + '</div>'
@@ -89,8 +113,19 @@
   function historyHtml(rows) {
     rows = Array.isArray(rows) ? rows : [];
     if (!rows.length) return '';
-    return '<div class="tp-section-title">Recent Treatment History</div>'
+    return '<div class="tp-section-title">' + (rows.every(isIrrigation)
+      ? 'Recent History'
+      : 'Recent Treatment History') + '</div>'
       + rows.map(function (item) {
+        if (isIrrigation(item)) {
+          return '<div class="tp-hist">'
+            + '<div class="tp-sub">' + esc(fmtDate(item.completedDate)) + '</div>'
+            + '<div class="tp-value">' + esc(item.chemicalName || 'Irrigation') + '</div>'
+            + (item.activeIngredient || item.chemicalName ? '<div class="tp-sub">Chemical: ' + esc(item.activeIngredient || item.chemicalName) + '</div>' : '')
+            + (item.treatedArea ? '<div class="tp-sub">Schedule: ' + esc(item.treatedArea) + '</div>' : '')
+            + (item.nextCheckDate ? '<div class="tp-sub">Follow-up check: ' + esc(fmtDate(item.nextCheckDate)) + '</div>' : '')
+            + '</div>';
+        }
         return '<div class="tp-hist">'
           + '<div class="tp-sub">' + esc(fmtDate(item.completedDate)) + '</div>'
           + '<div class="tp-value">' + esc(item.chemicalName || typeTitle(item)) + '</div>'
@@ -156,16 +191,55 @@
     };
   }
 
+  function fixtureIrrigationShare() {
+    return {
+      displayName: 'TEST Phil Swift',
+      address: '100 Example Lane',
+      latest: {
+        key: 'sample|2026-12-31|irrigation',
+        completedDate: '2026-12-31',
+        treatmentType: 'other',
+        treatedArea: 'Irrigation schedule: 2 times per week, Monday and Thursday',
+        treatedAreaEs: 'Horario de riego: 2 veces por semana, lunes y jueves',
+        chemicalName: '',
+        chemicalNameEs: '',
+        activeIngredient: '',
+        careNote: 'Keep the new irrigation days unless rain is already in the forecast.',
+        careNoteEs: 'Mantenga los nuevos días de riego a menos que ya se espere lluvia.',
+        nextCheckDate: '2027-01-14'
+      },
+      history: [
+        {
+          key: 'sample|2026-12-31|irrigation',
+          completedDate: '2026-12-31',
+          treatmentType: 'other',
+          treatedArea: 'Irrigation schedule: 2 times per week, Monday and Thursday',
+          treatedAreaEs: 'Horario de riego: 2 veces por semana, lunes y jueves',
+          chemicalName: '',
+          chemicalNameEs: '',
+          activeIngredient: '',
+          careNote: 'Keep the new irrigation days unless rain is already in the forecast.',
+          careNoteEs: 'Mantenga los nuevos días de riego a menos que ya se espere lluvia.',
+          nextCheckDate: '2027-01-14'
+        }
+      ],
+      revoked: false
+    };
+  }
+
   var api = {
     PHONE: PHONE,
     EMAIL: EMAIL,
     tokenOk: tokenOk,
     tokenFromHash: tokenFromHash,
     fmtDate: fmtDate,
+    isIrrigation: isIrrigation,
+    typeTitle: typeTitle,
     renderShare: renderShare,
     errorHtml: errorHtml,
     emptyHtml: emptyHtml,
     fixtureShare: fixtureShare,
+    fixtureIrrigationShare: fixtureIrrigationShare,
     esc: esc
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

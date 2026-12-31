@@ -50,6 +50,86 @@ test('rendered share shows customer-safe fields and hides prices or notes', () =
   assert.match(err, /contact@yourdiamondlawn.com/);
 });
 
+test('lawn treatment entries keep the original heading and labels', () => {
+  const html = V.renderShare(V.fixtureShare());
+  assert.match(html, /Latest treatment/);
+  assert.match(html, /Lawn Treatment/);
+  assert.match(html, /Date Applied/);
+  assert.match(html, /What Was Treated/);
+  assert.match(html, /Chemical Used/);
+  assert.match(html, /Care Note/);
+  assert.match(html, /Next Check-Up/);
+  assert.match(html, /Recent Treatment History/);
+  assert.doesNotMatch(html, /Irrigation \/ Riego/);
+  assert.doesNotMatch(html, /Date Set/);
+  assert.doesNotMatch(html, /Irrigation Schedule/);
+  assert.doesNotMatch(html, /Riego|Fecha|Horario|Nota de cuidado|Próxima|Césped/);
+  const lawnWithEs = V.renderShare({
+    displayName: 'TEST Phil Swift',
+    latest: {
+      completedDate: '2026-12-29',
+      treatmentType: 'fungicide',
+      treatedArea: 'Zoysia lawn (brown patches + buffer zone)',
+      treatedAreaEs: 'Césped zoysia',
+      chemicalName: 'Strobe 50WDG',
+      chemicalNameEs: 'Strobe 50WDG',
+      careNote: 'Keep irrigation off for 48 hours so treatment absorbs properly.',
+      careNoteEs: 'Mantenga el riego apagado durante 48 horas.',
+      nextCheckDate: '2027-01-08'
+    },
+    history: []
+  });
+  assert.match(lawnWithEs, /Lawn Treatment/);
+  assert.match(lawnWithEs, /Date Applied/);
+  assert.match(lawnWithEs, /What Was Treated/);
+  assert.match(lawnWithEs, /Zoysia lawn/);
+  assert.doesNotMatch(lawnWithEs, /Césped zoysia/);
+  assert.doesNotMatch(lawnWithEs, /Mantenga el riego apagado/);
+  assert.equal(V.typeTitle({ treatmentType: 'other' }), 'Lawn Treatment');
+  assert.equal(V.typeTitle({ treatmentType: 'fungicide' }), 'Lawn Treatment');
+  assert.equal(V.isIrrigation({ treatmentType: 'fungicide', treatedArea: 'Zoysia lawn', careNote: 'Keep irrigation off for 48 hours' }), false);
+});
+
+test('irrigation entries show Irrigation heading, schedule labels, and hide empty chemical rows', () => {
+  const share = V.fixtureIrrigationShare();
+  const html = V.renderShare(share);
+  assert.equal(V.isIrrigation(share.latest), true);
+  assert.equal(V.typeTitle(share.latest), 'Irrigation');
+  assert.match(html, />Irrigation</);
+  assert.match(html, /Date Set/);
+  assert.match(html, /Irrigation Schedule/);
+  assert.match(html, /Irrigation schedule: 2 times per week, Monday and Thursday/);
+  assert.match(html, /Care Note/);
+  assert.match(html, /Keep the new irrigation days unless rain is already in the forecast/);
+  assert.match(html, /Next Check-Up/);
+  assert.doesNotMatch(html, /Lawn Treatment/);
+  assert.doesNotMatch(html, /Date Applied/);
+  assert.doesNotMatch(html, /What Was Treated/);
+  assert.doesNotMatch(html, /Chemical Used/);
+  assert.doesNotMatch(html, /Chemical:/);
+  assert.doesNotMatch(html, /Riego|Fecha|Horario de riego|Nota de cuidado|Próxima|Mantenga|Historial|Programado|Última/);
+  const typed = V.renderShare({
+    displayName: 'TEST Phil Swift',
+    latest: {
+      completedDate: '2026-12-31',
+      treatmentType: 'irrigation',
+      treatedArea: '2 times per week, Monday and Thursday',
+      chemicalName: '',
+      activeIngredient: '',
+      nextCheckDate: '2027-01-14'
+    },
+    history: []
+  });
+  assert.match(typed, />Irrigation</);
+  assert.match(typed, /Date Set/);
+  assert.doesNotMatch(typed, /Chemical Used/);
+  assert.doesNotMatch(typed, /Riego|Fecha/);
+  const compact = V.renderShare(share, { compact: true });
+  assert.match(compact, />Irrigation</);
+  assert.doesNotMatch(compact, /Treatment Record/);
+  assert.doesNotMatch(compact, /Riego|Horario de riego|Mantenga/);
+});
+
 test('rules fragment keeps shares unlisted and customer-safe', () => {
   assert.match(rules, /allow get: if tpTokenOk\(token\);/);
   assert.match(rules, /allow list: if false;/);

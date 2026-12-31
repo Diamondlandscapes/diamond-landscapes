@@ -203,7 +203,7 @@
 // on the current version instead of a stale one. Uses its own version key,
 // separate from the main app's — same origin, but a different page with an
 // independent release cycle.
-var PORTAL_VERSION = '2026-12-29-treatments-b';
+var PORTAL_VERSION = '2026-12-31-irrigation-en';
 (function(){
   try{
     var v=localStorage.getItem('portal_version');
@@ -218,7 +218,7 @@ var PORTAL_VERSION = '2026-12-29-treatments-b';
   }catch(e){}
 })();
 </script>
-<script src="treatment-view.js?v=20261229u"></script>
+<script src="treatment-view.js?v=20261231b"></script>
 <script type="module">
 import { initializeApp, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, query, where, getDocs, addDoc, doc, setDoc, getDoc }
@@ -264,7 +264,7 @@ let selectedRating = 0;
 // error here previously meant the entire script stopped executing right
 // here, silently, and every button in the app would do nothing at all.
 try {
-  if (!/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '')) {
+  if (!/(?:\?|&)fixture=(?:treatments|irrigation)(?:&|$)/.test(location.search || '')) {
     signInAnonymously(getAuth(fbApp)).catch(function(e){ console.warn('Auth failed:', e.message); });
   }
 } catch(e) {
@@ -445,7 +445,7 @@ function showMainScreen() {
   document.getElementById('info-phone').textContent = currentProp.phone || 'No phone on file';
   document.getElementById('info-address').textContent = currentProp.address || '';
 
-  if (/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '')) {
+  if (/(?:\?|&)fixture=(?:treatments|irrigation)(?:&|$)/.test(location.search || '')) {
     loadTreatments();
     renderRatingStars();
     var req = document.getElementById('request-history');
@@ -466,6 +466,10 @@ async function loadTreatments() {
   body.innerHTML = '<div style="font-size:13px;color:var(--text3);">Loading treatments…</div>';
   if (/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '') && V) {
     body.innerHTML = V.renderShare(V.fixtureShare(), { compact: true });
+    return;
+  }
+  if (/(?:\?|&)fixture=irrigation(?:&|$)/.test(location.search || '') && V) {
+    body.innerHTML = V.renderShare(V.fixtureIrrigationShare(), { compact: true });
     return;
   }
   var token = currentProp && currentProp.treatmentShareToken;
@@ -877,7 +881,7 @@ function compressPhoto(dataUrl, maxSize, quality, callback) {
   img.src = dataUrl;
 }
 
-if (/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '')) {
+if (/(?:\?|&)fixture=(?:treatments|irrigation)(?:&|$)/.test(location.search || '')) {
   currentProp = {
     id: 'phil-swift',
     name: 'Phil Swift (JOINT JOB — 5 people)',
