@@ -50,6 +50,63 @@ test('rendered share shows customer-safe fields and hides prices or notes', () =
   assert.match(err, /contact@yourdiamondlawn.com/);
 });
 
+test('lawn treatment entries keep the original heading and labels', () => {
+  const html = V.renderShare(V.fixtureShare());
+  assert.match(html, /Latest treatment/);
+  assert.match(html, /Lawn Treatment/);
+  assert.match(html, /Date Applied/);
+  assert.match(html, /What Was Treated/);
+  assert.match(html, /Chemical Used/);
+  assert.match(html, /Care Note/);
+  assert.match(html, /Next Check-Up/);
+  assert.match(html, /Recent Treatment History/);
+  assert.doesNotMatch(html, /Irrigation \/ Riego/);
+  assert.doesNotMatch(html, /Date Set/);
+  assert.doesNotMatch(html, /Irrigation Schedule/);
+  assert.equal(V.typeTitle({ treatmentType: 'other' }), 'Lawn Treatment');
+  assert.equal(V.typeTitle({ treatmentType: 'fungicide' }), 'Lawn Treatment');
+  assert.equal(V.isIrrigation({ treatmentType: 'fungicide', treatedArea: 'Zoysia lawn', careNote: 'Keep irrigation off for 48 hours' }), false);
+});
+
+test('irrigation entries show Irrigation heading, schedule labels, and hide empty chemical rows', () => {
+  const share = V.fixtureIrrigationShare();
+  const html = V.renderShare(share);
+  assert.equal(V.isIrrigation(share.latest), true);
+  assert.equal(V.typeTitle(share.latest), 'Irrigation');
+  assert.match(html, /Irrigation \/ Riego/);
+  assert.match(html, /Date Set \/ Fecha/);
+  assert.match(html, /Irrigation Schedule \/ Horario de riego/);
+  assert.match(html, /Irrigation schedule: 2 times per week, Monday and Thursday/);
+  assert.match(html, /Horario de riego: 2 veces por semana, lunes y jueves/);
+  assert.match(html, /Care Note \/ Nota de cuidado/);
+  assert.match(html, /Mantenga los nuevos días de riego/);
+  assert.match(html, /Next Check-Up \/ Próxima revisión/);
+  assert.doesNotMatch(html, /Lawn Treatment/);
+  assert.doesNotMatch(html, /Date Applied/);
+  assert.doesNotMatch(html, /What Was Treated/);
+  assert.doesNotMatch(html, /Chemical Used/);
+  assert.doesNotMatch(html, /Chemical:/);
+  assert.doesNotMatch(html, /Químico usado/);
+  const typed = V.renderShare({
+    displayName: 'TEST Phil Swift',
+    latest: {
+      completedDate: '2026-12-31',
+      treatmentType: 'irrigation',
+      treatedArea: '2 times per week, Monday and Thursday',
+      chemicalName: '',
+      activeIngredient: '',
+      nextCheckDate: '2027-01-14'
+    },
+    history: []
+  });
+  assert.match(typed, /Irrigation \/ Riego/);
+  assert.match(typed, /Date Set \/ Fecha/);
+  assert.doesNotMatch(typed, /Chemical Used/);
+  const compact = V.renderShare(share, { compact: true });
+  assert.match(compact, /Irrigation \/ Riego/);
+  assert.doesNotMatch(compact, /Treatment Record/);
+});
+
 test('rules fragment keeps shares unlisted and customer-safe', () => {
   assert.match(rules, /allow get: if tpTokenOk\(token\);/);
   assert.match(rules, /allow list: if false;/);

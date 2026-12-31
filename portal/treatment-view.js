@@ -30,13 +30,36 @@
       : { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
+  function isIrrigation(item) {
+    if (!item) return false;
+    if (item.treatmentType === 'irrigation') return true;
+    var key = String(item.key || '');
+    if (/\|irrigation$/i.test(key)) return true;
+    var area = String(item.treatedArea || '');
+    var areaEs = String(item.treatedAreaEs || '');
+    if (/^irrigation\b/i.test(area)) return true;
+    if (/^(riego|horario de riego)\b/i.test(areaEs)) return true;
+    return false;
+  }
+
   function typeTitle(item) {
+    if (isIrrigation(item)) return 'Irrigation';
     var t = item && item.treatmentType;
     if (t === 'fertilization') return 'Fertilization';
     if (t === 'fungicide') return 'Lawn Treatment';
     if (t === 'pest') return 'Pest Treatment';
     if (t === 'herbicide') return 'Weed Treatment';
     return 'Lawn Treatment';
+  }
+
+  function irrigLabel(en, es) {
+    return en + ' / ' + es;
+  }
+
+  function fieldText(item, enKey, esKey) {
+    var en = item && item[enKey];
+    var es = item && item[esKey];
+    return en || es || '';
   }
 
   function contactHtml() {
@@ -75,6 +98,23 @@
 
   function latestHtml(item) {
     if (!item) return emptyHtml();
+    if (isIrrigation(item)) {
+      var area = fieldText(item, 'treatedArea', 'treatedAreaEs');
+      var areaEs = item.treatedAreaEs && item.treatedArea && item.treatedAreaEs !== item.treatedArea ? item.treatedAreaEs : '';
+      var care = fieldText(item, 'careNote', 'careNoteEs');
+      var careEs = item.careNoteEs && item.careNote && item.careNoteEs !== item.careNote ? item.careNoteEs : '';
+      var chem = fieldText(item, 'chemicalName', 'chemicalNameEs');
+      return '<div class="tp-card">'
+        + '<div class="tp-latest-head"><div class="tp-kicker">' + esc(irrigLabel('Latest update', 'Última actualización')) + '</div><span class="tp-pill">' + esc(irrigLabel('Set', 'Programado')) + '</span></div>'
+        + '<div class="tp-title">' + esc(irrigLabel('Irrigation', 'Riego')) + '</div>'
+        + row(irrigLabel('Date Set', 'Fecha'), fmtDate(item.completedDate, true))
+        + row(irrigLabel('Irrigation Schedule', 'Horario de riego'), area, areaEs)
+        + row(irrigLabel('Chemical Used', 'Químico usado'), chem, item.activeIngredient)
+        + (care ? '<div class="tp-care"><div class="tp-label">' + esc(irrigLabel('Care Note', 'Nota de cuidado')) + '</div><div>' + esc(care) + '</div>'
+          + (careEs ? '<div class="tp-sub">' + esc(careEs) + '</div>' : '') + '</div>' : '')
+        + (item.nextCheckDate ? '<div class="tp-next"><div class="tp-label">' + esc(irrigLabel('Next Check-Up', 'Próxima revisión')) + '</div><div class="tp-value">' + esc(fmtDate(item.nextCheckDate, true)) + '</div></div>' : '')
+        + '</div>';
+    }
     return '<div class="tp-card">'
       + '<div class="tp-latest-head"><div class="tp-kicker">Latest treatment</div><span class="tp-pill">Completed</span></div>'
       + '<div class="tp-title">' + esc(typeTitle(item)) + '</div>'
@@ -89,8 +129,22 @@
   function historyHtml(rows) {
     rows = Array.isArray(rows) ? rows : [];
     if (!rows.length) return '';
-    return '<div class="tp-section-title">Recent Treatment History</div>'
+    return '<div class="tp-section-title">' + (rows.every(isIrrigation)
+      ? esc(irrigLabel('Recent History', 'Historial reciente'))
+      : 'Recent Treatment History') + '</div>'
       + rows.map(function (item) {
+        if (isIrrigation(item)) {
+          var area = fieldText(item, 'treatedArea', 'treatedAreaEs');
+          var chem = fieldText(item, 'chemicalName', 'chemicalNameEs');
+          return '<div class="tp-hist">'
+            + '<div class="tp-sub">' + esc(fmtDate(item.completedDate)) + '</div>'
+            + '<div class="tp-value">' + esc(chem || irrigLabel('Irrigation', 'Riego')) + '</div>'
+            + (item.activeIngredient || chem ? '<div class="tp-sub">' + esc(irrigLabel('Chemical', 'Químico')) + ': ' + esc(item.activeIngredient || chem) + '</div>' : '')
+            + (area ? '<div class="tp-sub">' + esc(irrigLabel('Schedule', 'Horario')) + ': ' + esc(area) + '</div>' : '')
+            + (item.treatedAreaEs && item.treatedArea && item.treatedAreaEs !== item.treatedArea ? '<div class="tp-sub">' + esc(item.treatedAreaEs) + '</div>' : '')
+            + (item.nextCheckDate ? '<div class="tp-sub">' + esc(irrigLabel('Follow-up check', 'Próxima revisión')) + ': ' + esc(fmtDate(item.nextCheckDate)) + '</div>' : '')
+            + '</div>';
+        }
         return '<div class="tp-hist">'
           + '<div class="tp-sub">' + esc(fmtDate(item.completedDate)) + '</div>'
           + '<div class="tp-value">' + esc(item.chemicalName || typeTitle(item)) + '</div>'
@@ -156,16 +210,55 @@
     };
   }
 
+  function fixtureIrrigationShare() {
+    return {
+      displayName: 'TEST Phil Swift',
+      address: '100 Example Lane',
+      latest: {
+        key: 'sample|2026-12-31|irrigation',
+        completedDate: '2026-12-31',
+        treatmentType: 'other',
+        treatedArea: 'Irrigation schedule: 2 times per week, Monday and Thursday',
+        treatedAreaEs: 'Horario de riego: 2 veces por semana, lunes y jueves',
+        chemicalName: '',
+        chemicalNameEs: '',
+        activeIngredient: '',
+        careNote: 'Keep the new irrigation days unless rain is already in the forecast.',
+        careNoteEs: 'Mantenga los nuevos días de riego a menos que ya se espere lluvia.',
+        nextCheckDate: '2027-01-14'
+      },
+      history: [
+        {
+          key: 'sample|2026-12-31|irrigation',
+          completedDate: '2026-12-31',
+          treatmentType: 'other',
+          treatedArea: 'Irrigation schedule: 2 times per week, Monday and Thursday',
+          treatedAreaEs: 'Horario de riego: 2 veces por semana, lunes y jueves',
+          chemicalName: '',
+          chemicalNameEs: '',
+          activeIngredient: '',
+          careNote: 'Keep the new irrigation days unless rain is already in the forecast.',
+          careNoteEs: 'Mantenga los nuevos días de riego a menos que ya se espere lluvia.',
+          nextCheckDate: '2027-01-14'
+        }
+      ],
+      revoked: false
+    };
+  }
+
   var api = {
     PHONE: PHONE,
     EMAIL: EMAIL,
     tokenOk: tokenOk,
     tokenFromHash: tokenFromHash,
     fmtDate: fmtDate,
+    isIrrigation: isIrrigation,
+    typeTitle: typeTitle,
     renderShare: renderShare,
     errorHtml: errorHtml,
     emptyHtml: emptyHtml,
     fixtureShare: fixtureShare,
+    fixtureIrrigationShare: fixtureIrrigationShare,
     esc: esc
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

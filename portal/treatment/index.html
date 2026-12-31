@@ -39,7 +39,7 @@
 </head>
 <body>
 <div class="wrap" id="root"><div class="tp-muted">Loading treatment details…</div></div>
-<script src="../treatment-view.js?v=20261229u"></script>
+<script src="../treatment-view.js?v=20261231a"></script>
 <script type="module">
 import { initializeApp, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -56,10 +56,13 @@ const firebaseConfig = {
 const root = document.getElementById('root');
 const V = window.TreatmentView;
 const fixture = /(?:\?|&)fixture=1(?:&|$)/.test(location.search || '');
+const irrigationFixture = /(?:\?|&)fixture=irrigation(?:&|$)/.test(location.search || '');
 
 function show(html) { root.innerHTML = html; }
 
-if (fixture) {
+if (irrigationFixture) {
+  show(V.renderShare(V.fixtureIrrigationShare()));
+} else if (fixture) {
   show(V.renderShare(V.fixtureShare()));
 } else {
   const token = V.tokenFromHash(location.hash);
