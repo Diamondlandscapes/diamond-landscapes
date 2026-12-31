@@ -6,40 +6,11 @@
 <meta name="referrer" content="no-referrer"/>
 <meta name="robots" content="noindex, nofollow"/>
 <title>Diamond Landscapes — Treatment Record</title>
-<style>
-  :root {
-    --bg: #f4f7f4; --card: #ffffff; --text: #122016; --muted: #5b6b60;
-    --line: #d7e3d8; --green: #1f7a3a; --green2: #166534; --care: #fff7e6; --next: #e8f6ec;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0d1117; --card: #161b22; --text: #e6edf3; --muted: #8b9a90;
-      --line: #2d333b; --green: #3fb950; --green2: #238636; --care: #2a2416; --next: #13261a;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
-  .wrap { max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; }
-  .tp-brand { font-size: 12px; font-weight: 800; letter-spacing: .5px; color: var(--green); text-transform: uppercase; }
-  .tp-title { font-size: 24px; font-weight: 800; margin: 6px 0; }
-  .tp-sub, .tp-muted, .tp-foot { color: var(--muted); font-size: 13px; line-height: 1.45; }
-  .tp-card, .tp-hist, .tp-contact { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 12px 0; }
-  .tp-latest-head, .tp-contact-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
-  .tp-kicker, .tp-label { font-size: 11px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; color: var(--green); }
-  .tp-pill { background: var(--next); color: var(--green2); border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 800; }
-  .tp-row { margin-top: 12px; }
-  .tp-value { font-size: 16px; font-weight: 800; margin-top: 2px; }
-  .tp-care { background: var(--care); border-radius: 12px; padding: 12px; margin-top: 12px; }
-  .tp-next { background: var(--next); border-radius: 12px; padding: 12px; margin-top: 12px; }
-  .tp-section-title { font-size: 18px; font-weight: 800; margin: 18px 0 8px; }
-  .tp-btn-outline { flex: 1; text-align: center; text-decoration: none; border: 1px solid var(--line); border-radius: 12px; padding: 12px 8px; color: var(--text); font-weight: 700; font-size: 13px; white-space: nowrap; }
-  .tp-error p { line-height: 1.5; }
-  .tp-foot { text-align: center; margin-top: 12px; }
-</style>
+<link rel="stylesheet" href="../portal.css?v=20261231c"/>
 </head>
 <body>
-<div class="wrap" id="root"><div class="tp-muted">Loading treatment details…</div></div>
-<script src="../treatment-view.js?v=20261231b"></script>
+<div class="one-tap" id="root"><div class="wrap"><div class="muted">Loading treatment details…</div></div></div>
+<script src="../treatment-view.js?v=20261231c"></script>
 <script type="module">
 import { initializeApp, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -57,27 +28,30 @@ const root = document.getElementById('root');
 const V = window.TreatmentView;
 const fixture = /(?:\?|&)fixture=1(?:&|$)/.test(location.search || '');
 const irrigationFixture = /(?:\?|&)fixture=irrigation(?:&|$)/.test(location.search || '');
+const portalFixture = /(?:\?|&)fixture=portal(?:&|$)/.test(location.search || '');
 
 function show(html) { root.innerHTML = html; }
 
-if (irrigationFixture) {
-  show(V.renderShare(V.fixtureIrrigationShare()));
+if (portalFixture) {
+  show(V.renderOneTap(V.fixturePortalShare()));
+} else if (irrigationFixture) {
+  show(V.renderOneTap(V.fixtureIrrigationShare()));
 } else if (fixture) {
-  show(V.renderShare(V.fixtureShare()));
+  show(V.renderOneTap(V.fixtureShare()));
 } else {
   const token = V.tokenFromHash(location.hash);
   if (!token) {
-    show(V.errorHtml(location.hash ? 'invalid' : 'missing'));
+    show('<div class="wrap">' + V.errorHtml(location.hash ? 'invalid' : 'missing') + '</div>');
   } else {
     try {
       let app;
       try { app = getApp(); } catch (e) { app = initializeApp(firebaseConfig); }
       const db = getFirestore(app);
       const snap = await getDoc(doc(db, 'treatmentShares', token));
-      if (!snap.exists()) show(V.errorHtml('invalid'));
-      else show(V.renderShare(snap.data() || {}));
+      if (!snap.exists()) show('<div class="wrap">' + V.errorHtml('invalid') + '</div>');
+      else show(V.renderOneTap(snap.data() || {}));
     } catch (e) {
-      show(V.errorHtml('invalid'));
+      show('<div class="wrap">' + V.errorHtml('invalid') + '</div>');
     }
   }
 }

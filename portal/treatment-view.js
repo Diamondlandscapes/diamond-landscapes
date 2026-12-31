@@ -4,6 +4,8 @@
   var PHONE = '561-341-9315';
   var EMAIL = 'contact@yourdiamondlawn.com';
   var TOKEN_RE = /^[a-zA-Z0-9_-]{32,96}$/;
+  var WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var WEEK_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -52,6 +54,70 @@
     return 'Lawn Treatment';
   }
 
+  function itemKey(item) {
+    item = item || {};
+    return item.key || [item.completedDate || '', item.chemicalName || '', item.treatedArea || ''].join('|');
+  }
+
+  function shareItems(share) {
+    share = share || {};
+    var rows = [];
+    var seen = {};
+    function add(item) {
+      if (!item || !item.completedDate) return;
+      var key = itemKey(item);
+      if (seen[key]) return;
+      seen[key] = true;
+      rows.push(item);
+    }
+    add(share.latest);
+    (Array.isArray(share.history) ? share.history : []).forEach(add);
+    rows.sort(function (a, b) {
+      return String(b.completedDate || '').localeCompare(String(a.completedDate || ''));
+    });
+    return rows;
+  }
+
+  function irrigationDays(item) {
+    if (!item) return [];
+    var blob = [item.treatedArea, item.careNote, item.chemicalName, item.IrrigationSchedule]
+      .map(function (s) { return String(s || ''); }).join(' ');
+    return WEEKDAYS.filter(function (name) {
+      return new RegExp('\\b' + name + '\\b', 'i').test(blob);
+    });
+  }
+
+  function latestIrrigation(share) {
+    var items = shareItems(share).filter(isIrrigation);
+    return items[0] || null;
+  }
+
+  function treatmentItems(share) {
+    return shareItems(share).filter(function (item) { return !isIrrigation(item); });
+  }
+
+  function nextCheckDate(share) {
+    var dates = shareItems(share).map(function (item) { return item.nextCheckDate; })
+      .filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || ''); })
+      .sort();
+    return dates.length ? dates[dates.length - 1] : '';
+  }
+
+  function weekStripHtml(onDays, refDate) {
+    onDays = Array.isArray(onDays) ? onDays : [];
+    var now = refDate instanceof Date ? refDate : new Date();
+    var start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+    var html = '<div class="days">';
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      var name = WEEKDAYS[d.getDay()];
+      var on = onDays.indexOf(name) >= 0;
+      html += '<div class="day' + (on ? ' on' : '') + '">' + WEEK_SHORT[d.getDay()]
+        + '<b>' + d.getDate() + '</b></div>';
+    }
+    return html + '</div>';
+  }
+
   function contactHtml() {
     return '<div class="tp-contact">'
       + '<div class="tp-kicker">Questions about your treatment?</div>'
@@ -89,12 +155,15 @@
   function latestHtml(item) {
     if (!item) return emptyHtml();
     if (isIrrigation(item)) {
+      var days = irrigationDays(item);
       return '<div class="tp-card">'
         + '<div class="tp-latest-head"><div class="tp-kicker">Latest update</div><span class="tp-pill">Set</span></div>'
         + '<div class="tp-title">Irrigation</div>'
         + row('Date Set', fmtDate(item.completedDate, true))
         + row('Irrigation Schedule', item.treatedArea)
         + row('Chemical Used', item.chemicalName, item.activeIngredient)
+        + (days.length ? '<div class="week" style="margin-top:12px;"><h3>Watering days</h3><p>'
+          + esc(days.join(' and ')) + '.</p>' + weekStripHtml(days) + '</div>' : '')
         + (item.careNote ? '<div class="tp-care"><div class="tp-label">Care Note</div><div>' + esc(item.careNote) + '</div></div>' : '')
         + (item.nextCheckDate ? '<div class="tp-next"><div class="tp-label">Next Check-Up</div><div class="tp-value">' + esc(fmtDate(item.nextCheckDate, true)) + '</div></div>' : '')
         + '</div>';
@@ -120,8 +189,7 @@
         if (isIrrigation(item)) {
           return '<div class="tp-hist">'
             + '<div class="tp-sub">' + esc(fmtDate(item.completedDate)) + '</div>'
-            + '<div class="tp-value">' + esc(item.chemicalName || 'Irrigation') + '</div>'
-            + (item.activeIngredient || item.chemicalName ? '<div class="tp-sub">Chemical: ' + esc(item.activeIngredient || item.chemicalName) + '</div>' : '')
+            + '<div class="tp-value">Irrigation</div>'
             + (item.treatedArea ? '<div class="tp-sub">Schedule: ' + esc(item.treatedArea) + '</div>' : '')
             + (item.nextCheckDate ? '<div class="tp-sub">Follow-up check: ' + esc(fmtDate(item.nextCheckDate)) + '</div>' : '')
             + '</div>';
@@ -154,6 +222,71 @@
       + latestHtml(latest)
       + historyHtml(history)
       + (opts.compact ? '' : contactHtml());
+  }
+
+  function detailHtml(item) {
+    if (!item) return emptyHtml();
+    if (isIrrigation(item)) {
+      var days = irrigationDays(item);
+      return '<div class="detail-grid">'
+        + '<section class="detail-hero"><span class="pill">Set</span><h1>Irrigation</h1>'
+        + '<div class="svc-sum">' + esc(fmtDate(item.completedDate, true)) + '</div></section>'
+        + (item.nextCheckDate ? '<div class="next"><div class="lbl">Next Check-Up</div><div class="val">' + esc(fmtDate(item.nextCheckDate, true)) + '</div></div>' : '<div></div>')
+        + '<div class="row"><div class="lbl">Date Set</div><div class="val">' + esc(fmtDate(item.completedDate, true)) + '</div></div>'
+        + (item.treatedArea ? '<div class="row"><div class="lbl">Irrigation Schedule</div><div class="val">' + esc(item.treatedArea) + '</div></div>' : '')
+        + (days.length ? '<section class="week"><h3>This week’s watering</h3><p>' + esc(days.join(' and ')) + '.</p>' + weekStripHtml(days) + '</section>' : '')
+        + (item.careNote ? '<div class="care"><div class="lbl">Care Note</div><div style="margin-top:6px;font-weight:700;">' + esc(item.careNote) + '</div></div>' : '')
+        + '</div>';
+    }
+    return '<div class="detail-grid">'
+      + '<section class="detail-hero"><span class="pill">Completed</span><h1>' + esc(item.chemicalName || typeTitle(item)) + '</h1>'
+      + '<div class="svc-sum">' + esc(typeTitle(item)) + ' · ' + esc(fmtDate(item.completedDate, true)) + '</div></section>'
+      + (item.nextCheckDate ? '<div class="next"><div class="lbl">Next Check-Up</div><div class="val">' + esc(fmtDate(item.nextCheckDate, true)) + '</div></div>' : '<div></div>')
+      + '<div class="row"><div class="lbl">Date Applied</div><div class="val">' + esc(fmtDate(item.completedDate, true)) + '</div></div>'
+      + (item.treatedArea ? '<div class="row"><div class="lbl">What Was Treated</div><div class="val">' + esc(item.treatedArea) + '</div></div>' : '')
+      + (item.chemicalName ? '<div class="row"><div class="lbl">Chemical Used</div><div class="val">' + esc(item.chemicalName) + '</div>'
+        + (item.activeIngredient ? '<div class="sub">' + esc(item.activeIngredient) + '</div>' : '') + '</div>' : '')
+      + (item.careNote ? '<div class="care"><div class="lbl">Care Note</div><div style="margin-top:6px;font-weight:700;">' + esc(item.careNote) + '</div></div>' : '')
+      + '</div>';
+  }
+
+  function cardHtml(item, idx) {
+    var irrig = isIrrigation(item);
+    return '<button type="button" class="svc ' + (irrig ? 'water' : 'lawn') + '" data-share-idx="' + idx + '">'
+      + '<div class="svc-head"><div class="svc-ico">' + (irrig ? '💧' : '🌿') + '</div><div>'
+      + '<div class="svc-type">' + esc(typeTitle(item)) + '</div>'
+      + '<h2>' + esc(irrig ? (item.treatedArea || 'Irrigation schedule') : (item.chemicalName || typeTitle(item))) + '</h2>'
+      + '</div></div>'
+      + '<p class="svc-sum">' + esc(fmtDate(item.completedDate, true) || '') + '</p>'
+      + '<div class="svc-more">View details →</div></button>';
+  }
+
+  function renderOneTap(share) {
+    share = share || {};
+    if (share.revoked) return errorHtml('revoked');
+    var items = shareItems(share);
+    var check = nextCheckDate(share);
+    var latestTreat = treatmentItems(share)[0] || null;
+    var irrig = latestIrrigation(share);
+    var head = '<div class="one-tap-head">'
+      + '<div class="brand">Diamond Landscapes</div>'
+      + '<h1>' + esc(share.displayName || 'Your property') + '</h1>'
+      + (share.address ? '<div class="addr-dark">' + esc(share.address) + '</div>' : '')
+      + '</div>';
+    if (!items.length) return head + '<div class="wrap">' + emptyHtml() + contactHtml() + '</div>';
+    var dates = '<div class="dates" style="margin:12px 0 16px;">'
+      + '<div class="date-box"><div class="lbl">Last update</div><div class="val">'
+      + esc(fmtDate((share.latest && share.latest.completedDate) || items[0].completedDate) || '—') + '</div></div>'
+      + '<div class="date-box"><div class="lbl">Next check-up</div><div class="val">'
+      + esc(check ? fmtDate(check) : 'Not scheduled yet') + '</div></div></div>';
+    var body = '';
+    if (latestTreat) body += detailHtml(latestTreat);
+    if (irrig) body += '<div class="section-title">Irrigation</div>' + detailHtml(irrig);
+    var older = items.filter(function (item) {
+      return item !== latestTreat && item !== irrig;
+    });
+    if (older.length) body += historyHtml(older);
+    return head + '<div class="wrap">' + dates + body + contactHtml() + '</div>';
   }
 
   function fixtureShare() {
@@ -227,6 +360,18 @@
     };
   }
 
+  function fixturePortalShare() {
+    var irrig = fixtureIrrigationShare();
+    var lawn = fixtureShare();
+    return {
+      displayName: 'Phil Swift',
+      address: '1275 N Ocean Blvd, Gulf Stream FL',
+      latest: irrig.latest,
+      history: [irrig.latest, lawn.latest].concat(lawn.history),
+      revoked: false
+    };
+  }
+
   var api = {
     PHONE: PHONE,
     EMAIL: EMAIL,
@@ -235,11 +380,21 @@
     fmtDate: fmtDate,
     isIrrigation: isIrrigation,
     typeTitle: typeTitle,
+    shareItems: shareItems,
+    irrigationDays: irrigationDays,
+    latestIrrigation: latestIrrigation,
+    treatmentItems: treatmentItems,
+    nextCheckDate: nextCheckDate,
+    weekStripHtml: weekStripHtml,
     renderShare: renderShare,
+    renderOneTap: renderOneTap,
+    detailHtml: detailHtml,
+    cardHtml: cardHtml,
     errorHtml: errorHtml,
     emptyHtml: emptyHtml,
     fixtureShare: fixtureShare,
     fixtureIrrigationShare: fixtureIrrigationShare,
+    fixturePortalShare: fixturePortalShare,
     esc: esc
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

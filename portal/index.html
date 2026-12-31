@@ -2,208 +2,188 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <title>Diamond Landscapes — Customer Portal</title>
-<meta name="theme-color" content="#0d1117"/>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css"/>
-<style>
-  :root{
-    --bg:#0d1117; --bg2:#161b22; --bg3:#1c2128; --bg4:#22272e;
-    --border:#2d333b; --border2:#373e47;
-    --text:#e6edf3; --text2:#adbac7; --text3:#768390; --text4:#545d68;
-    --green:#3fb950; --green2:#238636; --green3:#2ea043;
-    --blue:#58a6ff; --red:#f85149; --yellow:#d29922;
-    --safe-bottom: env(safe-area-inset-bottom, 0px);
-  }
-  *{box-sizing:border-box;}
-  body{
-    margin:0; background:var(--bg); color:var(--text);
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
-    min-height:100vh; -webkit-font-smoothing:antialiased;
-  }
-  .wrap{ max-width:480px; margin:0 auto; padding:20px 16px calc(24px + var(--safe-bottom)); min-height:100vh; }
-  .center-wrap{ max-width:400px; margin:0 auto; padding:20px; min-height:100vh; display:flex; flex-direction:column; justify-content:center; }
-  .logo{ text-align:center; margin-bottom:28px; }
-  .logo-icon{ font-size:40px; margin-bottom:8px; }
-  .logo-title{ font-size:20px; font-weight:800; letter-spacing:.5px; }
-  .logo-sub{ font-size:13px; color:var(--text3); margin-top:4px; }
-  .card{ background:var(--bg2); border:1px solid var(--border); border-radius:16px; padding:18px; margin-bottom:14px; }
-  .inp{
-    width:100%; background:var(--bg3); border:1px solid var(--border2); border-radius:10px;
-    color:var(--text); font-size:15px; padding:13px 14px; font-family:inherit; outline:none;
-  }
-  .inp:focus{ border-color:var(--blue); }
-  .inp:disabled{ opacity:.55; }
-  textarea.inp{ resize:vertical; min-height:80px; }
-  .btn{
-    display:flex; align-items:center; justify-content:center; gap:8px;
-    width:100%; padding:14px; border-radius:11px; border:none; cursor:pointer;
-    font-size:15px; font-weight:700; font-family:inherit;
-  }
-  .btn-green{ background:var(--green2); color:#fff; }
-  .btn-green:disabled{ opacity:.5; cursor:not-allowed; }
-  .btn-outline{ background:var(--bg3); color:var(--text2); border:1px solid var(--border2); }
-  .err{ color:var(--red); font-size:13px; margin-top:10px; text-align:center; min-height:16px; }
-  .stat{ flex:1; background:var(--bg3); border-radius:10px; padding:12px 14px; }
-  .stat-label{ font-size:10px; font-weight:700; letter-spacing:.6px; text-transform:uppercase; color:var(--text3); }
-  .stat-value{ font-size:15px; font-weight:700; color:var(--text); margin-top:4px; }
-  .req-card{ background:var(--bg3); border:1px solid var(--border2); border-radius:12px; padding:14px; margin-bottom:10px; }
-  .badge{ font-size:10px; font-weight:700; padding:3px 9px; border-radius:20px; letter-spacing:.4px; text-transform:uppercase; }
-  .badge-new{ background:rgba(88,166,255,.15); color:var(--blue); }
-  .badge-reviewed{ background:rgba(210,153,34,.15); color:var(--yellow); }
-  .badge-resolved{ background:rgba(63,185,80,.15); color:var(--green); }
-  .photo-zone{
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
-    background:var(--bg3); border:2px dashed var(--border2); border-radius:14px;
-    padding:28px 16px; cursor:pointer; text-align:center; margin-bottom:14px;
-  }
-  .overlay{ position:fixed; inset:0; z-index:2000; background:rgba(0,0,0,.7); display:flex; align-items:flex-end; justify-content:center; }
-  .sheet{ width:100%; max-width:480px; background:var(--bg2); border-radius:20px 20px 0 0; padding:20px 16px calc(20px + var(--safe-bottom)); max-height:88vh; overflow-y:auto; }
-  .type-pill{ flex:1; padding:12px 8px; border-radius:10px; text-align:center; font-size:13px; font-weight:700; cursor:pointer; border:2px solid var(--border2); background:var(--bg3); color:var(--text2); }
-  .type-pill.active{ border-color:var(--blue); background:rgba(88,166,255,.12); color:var(--blue); }
-  .toast{ position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--bg4); border:1px solid var(--border2); color:var(--text); padding:12px 20px; border-radius:10px; font-size:13px; font-weight:600; z-index:3000; opacity:0; transition:opacity .3s; pointer-events:none; }
-  .toast.show{ opacity:1; }
-  .star{ font-size:34px; cursor:pointer; color:var(--border2); transition:color .1s; }
-  .star.on{ color:var(--yellow); }
-  .tp-brand{ font-size:11px; font-weight:800; letter-spacing:.5px; color:var(--green); text-transform:uppercase; }
-  .tp-title{ font-size:18px; font-weight:800; margin:6px 0; }
-  .tp-sub,.tp-muted,.tp-foot{ color:var(--text3); font-size:12px; line-height:1.45; }
-  .tp-card,.tp-hist,.tp-contact{ background:var(--bg3); border:1px solid var(--border2); border-radius:12px; padding:12px; margin:10px 0; }
-  .tp-latest-head,.tp-contact-row{ display:flex; justify-content:space-between; gap:8px; align-items:center; flex-wrap:wrap; }
-  .tp-kicker,.tp-label{ font-size:10px; font-weight:800; letter-spacing:.4px; text-transform:uppercase; color:var(--green); }
-  .tp-pill{ background:rgba(63,185,80,.15); color:var(--green); border-radius:999px; padding:3px 8px; font-size:11px; font-weight:800; }
-  .tp-row{ margin-top:10px; }
-  .tp-value{ font-size:14px; font-weight:800; margin-top:2px; }
-  .tp-care{ background:rgba(210,153,34,.12); border-radius:10px; padding:10px; margin-top:10px; }
-  .tp-next{ background:rgba(63,185,80,.1); border-radius:10px; padding:10px; margin-top:10px; }
-  .tp-section-title{ font-size:14px; font-weight:800; margin:12px 0 6px; }
-  .tp-btn-outline{ flex:1; text-align:center; text-decoration:none; border:1px solid var(--border2); border-radius:10px; padding:10px 8px; color:var(--text); font-weight:700; font-size:12px; }
-  .tp-foot{ text-align:center; margin-top:8px; }
-  @media (min-width:768px){
-    .wrap{ padding-top:32px; }
-    .overlay{ align-items:center; }
-    .sheet{ width:480px; border-radius:20px; max-height:85vh; }
-  }
-  @media (min-width:900px){
-    .wrap{ max-width:960px; }
-    .portal-grid{ display:grid; grid-template-columns:1fr 320px; gap:20px; align-items:start; }
-  }
-</style>
+<meta name="theme-color" content="#0f3d22"/>
+<link rel="stylesheet" href="portal.css?v=20261231c"/>
 </head>
 <body>
 
 <div id="login-screen" class="center-wrap">
-  <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:40px;">
-    <div style="width:64px;height:64px;background:rgba(63,185,80,.12);border-radius:18px;display:flex;align-items:center;justify-content:center;margin-bottom:16px;border:1px solid rgba(63,185,80,.2);">
-      <i class="ti ti-leaf" style="font-size:32px;color:#3fb950;"></i>
-    </div>
-    <div style="font-size:22px;font-weight:700;color:#e6edf3;letter-spacing:-.3px;">Diamond Landscapes</div>
-    <div style="font-size:12px;color:#545d68;margin-top:4px;letter-spacing:.5px;text-transform:uppercase;">Customer Portal</div>
+  <div class="login-brand">
+    <div class="login-mark">🌿</div>
+    <div class="login-title">Diamond Landscapes</div>
+    <div class="login-sub">Customer Portal</div>
   </div>
   <div style="width:100%;">
-    <div style="font-size:12px;color:var(--text3);margin-bottom:14px;text-align:center;">Enter the email on file for your property to sign in.</div>
+    <div class="login-help">Enter the email on file for your property to sign in.</div>
     <input class="inp" id="login-email" type="email" placeholder="you@email.com" style="margin-bottom:10px;" autocomplete="email"/>
     <button class="btn btn-green" id="login-btn" onclick="portalLogin()">Continue</button>
     <div class="err" id="login-err"></div>
   </div>
-  <div style="text-align:center;font-size:12px;color:var(--text4);margin-top:16px;">
-    Don't have portal access yet? Contact us to get set up.
-  </div>
+  <div class="login-foot">Don't have portal access yet? Contact us to get set up.</div>
 </div>
 
-<div id="main-screen" class="wrap" style="display:none;">
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px;">
-    <div style="min-width:0;">
-      <div style="font-size:12px;color:var(--text3);font-weight:700;letter-spacing:.5px;">DIAMOND LANDSCAPES</div>
-      <div style="font-size:19px;font-weight:800;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="main-greeting"></div>
+<div id="main-screen" class="app" style="display:none;">
+  <aside class="sidebar">
+    <div class="brand-row">
+      <img src="../styles/brand/logo-white.png" alt="Diamond Landscapes"/>
+      <div class="brand-name">Diamond Landscapes</div>
     </div>
-    <button onclick="portalLogout()" style="flex-shrink:0;background:var(--bg3);border:1px solid var(--border2);border-radius:8px;padding:8px 12px;color:var(--text3);font-size:12px;font-weight:700;cursor:pointer;">Sign Out</button>
-  </div>
+    <div class="who" id="side-name">Your property</div>
+    <div class="sub" id="side-addr"></div>
+    <button type="button" class="item on" data-nav="home"><span class="n-ico">⌂</span>Home</button>
+    <button type="button" class="item" data-nav="treatments"><span class="n-ico">🌿</span>Treatments</button>
+    <button type="button" class="item" data-nav="irrigation"><span class="n-ico">💧</span>Irrigation</button>
+    <button type="button" class="item" data-nav="history"><span class="n-ico">🕒</span>Visit history</button>
+    <button type="button" class="item" data-nav="photos"><span class="n-ico">🖼</span>Photos</button>
+    <button type="button" class="item" data-nav="invoices"><span class="n-ico">$</span>Invoices</button>
+    <button type="button" class="item" data-nav="requests"><span class="n-ico">＋</span>Requests</button>
+    <button type="button" class="item" data-nav="contact"><span class="n-ico">☎</span>Contact</button>
+    <button type="button" class="item" onclick="portalLogout()" style="margin-top:auto;">Sign out</button>
+  </aside>
 
-  <button id="property-switcher-btn" onclick="openPropertySwitcher()" style="display:none;width:100%;align-items:center;justify-content:space-between;gap:10px;background:var(--bg3);border:1px solid var(--border2);border-radius:10px;padding:10px 12px;margin-bottom:14px;color:var(--text);font-size:13px;font-weight:700;cursor:pointer;">
-    <span style="display:flex;align-items:center;min-width:0;overflow:hidden;">
-      <i class="ti ti-home" style="margin-right:6px;color:var(--text3);flex-shrink:0;"></i>
-      <span id="switcher-addr" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-    </span>
-    <span style="color:var(--blue);font-size:11px;flex-shrink:0;white-space:nowrap;" id="switcher-count"></span>
-  </button>
-
-  <div class="portal-grid">
-    <div class="col-main">
-      <div class="card" style="background:linear-gradient(135deg,var(--bg3),var(--bg2));border-color:var(--green3);">
-        <div style="font-size:10px;font-weight:700;letter-spacing:.6px;color:var(--green);text-transform:uppercase;margin-bottom:6px;">Next Service</div>
-        <div style="font-size:20px;font-weight:800;" id="hero-next-date">Not scheduled</div>
-        <div style="font-size:12px;color:var(--text2);margin-top:8px;" id="hero-frequency"></div>
-      </div>
-
-      <div id="upcoming-events-section" class="card" style="display:none;">
-        <div style="font-size:10px;font-weight:700;letter-spacing:.6px;color:var(--blue);text-transform:uppercase;margin-bottom:8px;">Upcoming Services</div>
-        <div id="upcoming-events-list"></div>
-      </div>
-
-      <div class="card" id="treatments-section">
-        <div style="font-size:10px;font-weight:700;letter-spacing:.6px;color:var(--green);text-transform:uppercase;margin-bottom:8px;">Treatments</div>
-        <div id="treatments-body"><div style="font-size:13px;color:var(--text3);">Loading treatments…</div></div>
-        <div style="font-size:12px;color:var(--text3);margin-top:8px;">Questions? Call 561-341-9315 or email contact@yourdiamondlawn.com</div>
-      </div>
-
-      <div id="last-visit-section" style="display:none;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
-          <div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:.5px;">YOUR YARD — LAST VISIT</div>
-          <span style="font-size:11px;color:var(--blue);flex-shrink:0;white-space:nowrap;" id="last-visit-date"></span>
+  <div class="main-col">
+    <header class="topbar">
+      <div class="top-row">
+        <div class="brand-row">
+          <img src="../styles/brand/logo-white.png" alt="Diamond Landscapes"/>
+          <div class="brand-name">Diamond Landscapes</div>
         </div>
-        <img id="last-visit-photo" style="width:100%;border-radius:12px;max-height:280px;object-fit:cover;margin-bottom:12px;cursor:pointer;" onclick="openVisitLightbox(this.src, document.getElementById('last-visit-date').textContent)"/>
-        <div id="past-visits-section" style="display:none;margin-bottom:16px;">
-          <div style="font-size:11px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:8px;">PAST VISITS</div>
-          <div id="past-visits-strip" style="display:flex;gap:8px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px;"></div>
+        <button type="button" class="icon-btn" data-open-menu aria-label="Open menu">☰</button>
+      </div>
+      <div class="hello" id="main-greeting"></div>
+      <div class="page-title" id="page-title" style="display:none;"></div>
+      <div class="addr" id="main-address"></div>
+      <button type="button" class="switcher" id="property-switcher-btn" onclick="openPropertySwitcher()">
+        <span id="switcher-addr"></span>
+        <span id="switcher-count"></span>
+      </button>
+    </header>
+
+    <main class="wrap">
+      <section class="section on" data-section="home">
+        <div class="home-grid">
+          <div class="dates">
+            <div class="date-box">
+              <div class="lbl">Next visit</div>
+              <div class="val" id="hero-next-date">Not scheduled yet</div>
+              <div class="muted" id="hero-frequency"></div>
+            </div>
+            <div class="date-box">
+              <div class="lbl">Next check-up</div>
+              <div class="val" id="hero-check-date">Not scheduled yet</div>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" class="action req" onclick="requestService()"><span class="ico">＋</span>Request service</button>
+            <button type="button" class="action msg" onclick="PortalUI.showSection('contact')"><span class="ico">💬</span>Message us</button>
+            <button type="button" class="action pay" onclick="PortalUI.showSection('invoices')"><span class="ico">$</span>Pay invoice</button>
+          </div>
         </div>
-      </div>
-
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
-        <button onclick="openNewRequestSheet('issue')" style="padding:14px 10px;background:rgba(248,81,73,.1);border:1px solid rgba(248,81,73,.3);border-radius:12px;color:var(--red);font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;cursor:pointer;">
-          <i class="ti ti-flag-2" style="font-size:18px;width:18px;height:18px;line-height:18px;display:block;"></i><span>Report an issue</span>
-        </button>
-        <button onclick="openNewRequestSheet('estimate')" style="padding:14px 10px;background:rgba(88,166,255,.1);border:1px solid rgba(88,166,255,.3);border-radius:12px;color:var(--blue);font-size:12px;font-weight:700;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;cursor:pointer;">
-          <i class="ti ti-currency-dollar" style="font-size:18px;width:18px;height:18px;line-height:18px;display:block;"></i><span>Request estimate</span>
-        </button>
-      </div>
-
-      <div class="card" id="rating-card">
-        <div style="font-size:13px;font-weight:700;margin-bottom:10px;">How was your last visit?</div>
-        <div style="display:flex;gap:6px;justify-content:center;margin-bottom:6px;" id="rating-stars"></div>
-      </div>
-
-      <div style="font-size:13px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:10px;">YOUR REQUESTS</div>
-      <div id="request-history"></div>
-    </div>
-
-    <div class="col-side">
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-          <div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:.5px;">YOUR INFO</div>
-          <span onclick="openEditContactSheet()" style="font-size:11px;color:var(--blue);font-weight:700;cursor:pointer;">Edit <i class="ti ti-pencil" style="font-size:11px;"></i></span>
+        <div id="upcoming-events-section" style="display:none;">
+          <div class="section-title">Upcoming services</div>
+          <div id="upcoming-events-list"></div>
         </div>
-        <div style="font-size:13px;color:var(--text2);line-height:1.9;">
+      </section>
+
+      <section class="section" data-section="treatments">
+        <p class="lead" id="treatments-lead">Tap a treatment to see the chemical, area, and care notes.</p>
+        <div id="treatments-list"><div class="empty">Loading treatments…</div></div>
+        <div id="treatment-detail" style="display:none;"></div>
+      </section>
+
+      <section class="section" data-section="irrigation">
+        <div id="irrigation-body"><div class="empty">Loading irrigation…</div></div>
+      </section>
+
+      <section class="section" data-section="history">
+        <p class="lead">Newest first.</p>
+        <div id="history-body"><div class="empty">Loading visit history…</div></div>
+        <div class="info-card" id="rating-card">
+          <div style="font-size:15px;font-weight:700;margin-bottom:10px;">How was your last visit?</div>
+          <div style="display:flex;gap:6px;justify-content:center;margin-bottom:6px;" id="rating-stars"></div>
+        </div>
+      </section>
+
+      <section class="section" data-section="photos">
+        <div id="photos-body"><div class="empty">Loading photos…</div></div>
+      </section>
+
+      <section class="section" data-section="invoices">
+        <div class="bill">
+          <h3>Invoices</h3>
+          <p>Invoice payment is not available in the portal yet. Call or email us and we will help you pay or send a copy.</p>
+          <div class="contact-row">
+            <a class="btn btn-green" href="tel:561-341-9315">Call 561-341-9315</a>
+            <a class="btn btn-outline" href="mailto:contact@yourdiamondlawn.com?subject=Invoice%20payment">Email about an invoice</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" data-section="requests">
+        <button type="button" class="btn btn-green" style="margin-bottom:14px;max-width:240px;" onclick="openNewRequestSheet('other')">Request service</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
+          <button type="button" class="btn btn-outline" onclick="openNewRequestSheet('issue')">Report an issue</button>
+          <button type="button" class="btn btn-outline" onclick="openNewRequestSheet('estimate')">Request estimate</button>
+        </div>
+        <div id="request-history"></div>
+      </section>
+
+      <section class="section" data-section="contact">
+        <div class="contact">
+          <div class="q">Questions about your property?</div>
+          <div class="contact-row">
+            <a class="btn btn-green" href="tel:561-341-9315">Call us</a>
+            <a class="btn btn-outline" href="mailto:contact@yourdiamondlawn.com">Email us</a>
+          </div>
+          <div class="foot">561-341-9315<br/>contact@yourdiamondlawn.com</div>
+        </div>
+        <div class="info-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div class="lbl" style="font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);">Your info</div>
+            <button type="button" onclick="openEditContactSheet()" style="background:none;border:0;color:var(--blue);font-weight:700;cursor:pointer;">Edit</button>
+          </div>
           <div id="info-email"></div>
           <div id="info-phone"></div>
-          <div id="info-address" style="color:var(--text3);font-size:12px;margin-top:4px;"></div>
+          <div id="info-address" class="muted"></div>
         </div>
-      </div>
-    </div>
+        <button type="button" class="btn btn-outline" onclick="portalLogout()">Sign out</button>
+      </section>
+    </main>
   </div>
+
+  <nav class="bottom-nav">
+    <button type="button" class="on" data-nav="home"><span class="n-ico">⌂</span>Home</button>
+    <button type="button" data-nav="treatments"><span class="n-ico">🌿</span>Treatments</button>
+    <button type="button" data-nav="irrigation"><span class="n-ico">💧</span>Irrigation</button>
+    <button type="button" data-open-menu><span class="n-ico">☰</span>Menu</button>
+  </nav>
+
+  <div class="drawer-mask" data-close-menu></div>
+  <aside class="drawer">
+    <div class="drawer-head">
+      <div>
+        <div class="who" id="drawer-name">Your property</div>
+        <div class="sub" id="drawer-addr"></div>
+      </div>
+      <button type="button" class="icon-btn" data-close-menu aria-label="Close menu" style="background:#eef3ef;color:#122016;">✕</button>
+    </div>
+    <button type="button" class="item on" data-nav="home"><span class="n-ico">⌂</span>Home</button>
+    <button type="button" class="item" data-nav="treatments"><span class="n-ico">🌿</span>Treatments</button>
+    <button type="button" class="item" data-nav="irrigation"><span class="n-ico">💧</span>Irrigation</button>
+    <button type="button" class="item" data-nav="history"><span class="n-ico">🕒</span>Visit history</button>
+    <button type="button" class="item" data-nav="photos"><span class="n-ico">🖼</span>Photos</button>
+    <button type="button" class="item" data-nav="invoices"><span class="n-ico">$</span>Invoices</button>
+    <button type="button" class="item" data-nav="requests"><span class="n-ico">＋</span>Requests</button>
+    <button type="button" class="item" data-nav="contact"><span class="n-ico">☎</span>Contact</button>
+  </aside>
 </div>
 
 <div id="toast" class="toast"></div>
 
 <script>
-// Version check — if this browser has an older cached copy of the portal
-// than what's actually deployed, clear cache storage and force a fresh
-// reload. Runs immediately, before anything else, so a customer who
-// bookmarked the portal (or has it cached from a prior visit) always lands
-// on the current version instead of a stale one. Uses its own version key,
-// separate from the main app's — same origin, but a different page with an
-// independent release cycle.
-var PORTAL_VERSION = '2026-12-31-irrigation-en';
+var PORTAL_VERSION = '2026-12-31-redesign';
 (function(){
   try{
     var v=localStorage.getItem('portal_version');
@@ -218,7 +198,8 @@ var PORTAL_VERSION = '2026-12-31-irrigation-en';
   }catch(e){}
 })();
 </script>
-<script src="treatment-view.js?v=20261231b"></script>
+<script src="treatment-view.js?v=20261231c"></script>
+<script src="portal-ui.js?v=20261231c"></script>
 <script type="module">
 import { initializeApp, getApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getFirestore, collection, query, where, getDocs, addDoc, doc, setDoc, getDoc }
@@ -237,9 +218,11 @@ const firebaseConfig = {
   appId:             "1:795500111307:web:39379296ce4d91a509824e"
 };
 
-// TODO: paste your actual Google Business review link here, e.g.
-// 'https://g.page/r/XXXXXXXXXXXXXXX/review'
 const GOOGLE_REVIEW_URL = 'https://share.google/sUCiCSnIQHDkyGrOM';
+
+function isFixture() {
+  return /(?:\?|&)fixture=(?:treatments|irrigation|portal)(?:&|$)/.test(location.search || '');
+}
 
 let fbApp, db, storage;
 try {
@@ -252,19 +235,16 @@ try {
     '<div style="text-align:center;color:var(--red);font-size:13px;padding:20px;">Could not connect. Please refresh the page — if this keeps happening, contact us.</div>';
 }
 
-let myProperties = [];   // every property matching this email
-let currentProp = null;  // the one currently being viewed
+let myProperties = [];
+let currentProp = null;
 let selectedType = 'issue';
 let pendingPhoto = null;
 let selectedRating = 0;
+let currentShare = null;
+let visitPhotos = [];
 
-// Wrapped defensively — if auth setup ever throws synchronously (not just
-// rejects), it must NOT be allowed to halt the rest of this module. Every
-// window.* button handler below is defined after this point; an uncaught
-// error here previously meant the entire script stopped executing right
-// here, silently, and every button in the app would do nothing at all.
 try {
-  if (!/(?:\?|&)fixture=(?:treatments|irrigation)(?:&|$)/.test(location.search || '')) {
+  if (!isFixture()) {
     signInAnonymously(getAuth(fbApp)).catch(function(e){ console.warn('Auth failed:', e.message); });
   }
 } catch(e) {
@@ -278,14 +258,8 @@ window.toast = function(msg) {
   setTimeout(function(){ t.classList.remove('show'); }, 2600);
 };
 
-// Kept in memory only for the current page load — never persisted, so
-// closing/refreshing/reopening this page always requires the email again.
-// This is deliberate: with email-only login (no password), auto-login would
-// mean anyone with access to this device afterward is silently signed in
-// as this customer indefinitely.
 let currentEmail = '';
 
-// ── Login ──────────────────────────────────────────────────────────────
 window.portalLogin = async function() {
   var emailInput = document.getElementById('login-email');
   var errEl = document.getElementById('login-err');
@@ -319,13 +293,13 @@ window.portalLogin = async function() {
 
 window.portalLogout = function() {
   currentEmail = '';
-  myProperties = []; currentProp = null;
+  myProperties = []; currentProp = null; currentShare = null; visitPhotos = [];
   document.getElementById('main-screen').style.display = 'none';
+  document.getElementById('main-screen').classList.remove('app-visible');
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('login-email').value = '';
 };
 
-// ── Property switcher (handles customers with multiple properties) ──────
 window.openPropertySwitcher = function() {
   if (myProperties.length < 2) return;
   var wrap = document.createElement('div');
@@ -334,8 +308,8 @@ window.openPropertySwitcher = function() {
   wrap.innerHTML = '<div class="sheet">'
     + '<div style="font-size:16px;font-weight:800;margin-bottom:14px;">Your properties</div>'
     + myProperties.map(function(p, i) {
-        return '<button onclick="switchProperty(' + i + ')" style="width:100%;text-align:left;background:' + (p.id===currentProp.id?'rgba(88,166,255,.1)':'var(--bg3)') + ';border:1px solid ' + (p.id===currentProp.id?'var(--blue)':'var(--border2)') + ';border-radius:10px;padding:12px 14px;margin-bottom:8px;color:var(--text);font-size:13px;font-weight:700;cursor:pointer;">'
-          + '<i class="ti ti-home" style="margin-right:6px;color:var(--text3);"></i>' + (p.address || p.name)
+        return '<button onclick="switchProperty(' + i + ')" class="btn btn-outline" style="margin-bottom:8px;justify-content:flex-start;">'
+          + (p.address || p.name)
         + '</button>';
       }).join('')
   + '</div>';
@@ -349,9 +323,6 @@ window.switchProperty = function(idx) {
   showMainScreen();
 };
 
-// Same frequency-to-days mapping as the main app, and the same tolerant
-// lookup (case/whitespace differences in stored data shouldn't silently
-// break the calculation).
 const FREQ_DAYS = {
   'Weekly': 7, '2x Per Week': 3, 'Bi-Weekly': 14,
   'Monthly': 30, '2x Per Month': 15, 'Quarterly': 90, 'As Needed': null
@@ -364,9 +335,6 @@ function freqDaysFor(frequency) {
   return match ? FREQ_DAYS[match] : null;
 }
 
-// Same weekday-pattern math as the main app (e.g. "1st & 3rd Monday") — a
-// flat day-count drifts off the real schedule in any month with 5 of that
-// weekday, so this computes the actual calendar date instead of estimating.
 var WEEKDAY_NUM = {'Sunday':0,'Monday':1,'Tuesday':2,'Wednesday':3,'Thursday':4,'Friday':5,'Saturday':6};
 function nthWeekdayOfMonth(year, month, weekdayNum, n) {
   var firstOfMonth = new Date(year, month, 1);
@@ -389,14 +357,6 @@ function nextServiceFromMonthlyPattern(lastServiceDate, weekdayName, occurrences
   return nthWeekdayOfMonth(year, month, weekdayNum, sortedOcc[0]);
 }
 
-// Next service is always force-recalculated from Last Service + Frequency
-// for display, the same way the manager's Property tab does — never just
-// trusting whatever's stored, since that field only gets refreshed when a
-// manager happens to open that specific property in the main app. Without
-// this, the portal would show whatever stale date was last saved, which is
-// exactly what was happening before this fix. Uses the exact weekday
-// pattern (e.g. "1st & 3rd Monday") when a property has one set, so the
-// portal shows the real scheduled date, not a rough estimate.
 function calculateNextServiceDate(prop) {
   var base = prop.lastServiceDate ? new Date(prop.lastServiceDate) : new Date();
   if (isNaN(base.getTime())) return prop.nextServiceDate || '';
@@ -405,26 +365,41 @@ function calculateNextServiceDate(prop) {
     if (patternNext) return patternNext.toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
   }
   var days = freqDaysFor(prop.frequency);
-  if (!days) return prop.nextServiceDate || ''; // e.g. "As Needed" — nothing to calculate
+  if (!days) return prop.nextServiceDate || '';
   var next = new Date(base.getTime() + days * 24*60*60*1000);
   return next.toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
 }
 
+function fixtureShareForPage() {
+  var V = window.TreatmentView;
+  if (!V) return null;
+  if (/(?:\?|&)fixture=portal(?:&|$)/.test(location.search || '')) return V.fixturePortalShare();
+  if (/(?:\?|&)fixture=irrigation(?:&|$)/.test(location.search || '')) return V.fixtureIrrigationShare();
+  if (/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '')) return V.fixtureShare();
+  return null;
+}
+
 function showMainScreen() {
   document.getElementById('login-screen').style.display = 'none';
-  document.getElementById('main-screen').style.display = 'block';
+  document.getElementById('main-screen').style.display = '';
+  document.getElementById('main-screen').classList.add('app-visible');
 
   var displayName = (window.TreatmentView && currentProp.customerDisplayName)
     ? currentProp.customerDisplayName
     : String(currentProp.customerDisplayName || currentProp.portalName || currentProp.name || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
   var firstName = (displayName || '').split(' ')[0] || 'there';
   document.getElementById('main-greeting').textContent = 'Welcome back, ' + firstName;
+  document.getElementById('main-address').textContent = currentProp.address || '';
+  document.getElementById('side-name').textContent = firstName;
+  document.getElementById('side-addr').textContent = currentProp.address || '';
+  document.getElementById('drawer-name').textContent = firstName;
+  document.getElementById('drawer-addr').textContent = currentProp.address || '';
 
   var switcherBtn = document.getElementById('property-switcher-btn');
   if (myProperties.length > 1) {
     switcherBtn.style.display = 'flex';
     document.getElementById('switcher-addr').textContent = currentProp.address || currentProp.name;
-    document.getElementById('switcher-count').innerHTML = myProperties.length + ' properties <i class="ti ti-chevron-down" style="margin-left:2px;"></i>';
+    document.getElementById('switcher-count').textContent = myProperties.length + ' properties';
   } else {
     switcherBtn.style.display = 'none';
   }
@@ -433,10 +408,7 @@ function showMainScreen() {
   document.getElementById('hero-next-date').textContent = freshNextDate || 'Not scheduled yet';
   document.getElementById('hero-frequency').textContent = currentProp.frequency ? (currentProp.frequency + ' service') : '';
 
-  // Self-heal, same as the main app: if what we just calculated differs from
-  // what's stored, quietly correct it in Firestore so it's right everywhere
-  // (including the manager's Property tab) without anyone having to open it.
-  if (freshNextDate && freshNextDate !== currentProp.nextServiceDate) {
+  if (!isFixture() && freshNextDate && freshNextDate !== currentProp.nextServiceDate) {
     currentProp.nextServiceDate = freshNextDate;
     setDoc(doc(db, 'properties', currentProp.id), { nextServiceDate: freshNextDate }, { merge: true }).catch(function(e){ console.warn('Could not self-heal next service date:', e.message); });
   }
@@ -445,11 +417,15 @@ function showMainScreen() {
   document.getElementById('info-phone').textContent = currentProp.phone || 'No phone on file';
   document.getElementById('info-address').textContent = currentProp.address || '';
 
-  if (/(?:\?|&)fixture=(?:treatments|irrigation)(?:&|$)/.test(location.search || '')) {
+  if (window.PortalUI) PortalUI.showSection(PortalUI.sectionFromHash(location.hash));
+
+  if (isFixture()) {
     loadTreatments();
     renderRatingStars();
+    renderPhotos([]);
+    renderHistory();
     var req = document.getElementById('request-history');
-    if (req) req.innerHTML = '<div style="text-align:center;color:var(--text4);font-size:13px;padding:20px 0;">No requests yet</div>';
+    if (req) req.innerHTML = '<div class="empty">No requests yet</div>';
     return;
   }
   loadLastVisitPhoto();
@@ -459,45 +435,144 @@ function showMainScreen() {
   renderRatingStars();
 }
 
-async function loadTreatments() {
-  var body = document.getElementById('treatments-body');
-  if (!body) return;
+function setCheckDate(share) {
   var V = window.TreatmentView;
-  body.innerHTML = '<div style="font-size:13px;color:var(--text3);">Loading treatments…</div>';
-  if (/(?:\?|&)fixture=treatments(?:&|$)/.test(location.search || '') && V) {
-    body.innerHTML = V.renderShare(V.fixtureShare(), { compact: true });
+  var iso = V ? V.nextCheckDate(share || {}) : '';
+  document.getElementById('hero-check-date').textContent = iso ? V.fmtDate(iso) : 'Not scheduled yet';
+}
+
+function renderTreatments() {
+  var V = window.TreatmentView;
+  var list = document.getElementById('treatments-list');
+  var detail = document.getElementById('treatment-detail');
+  if (!list || !V) return;
+  detail.style.display = 'none';
+  list.style.display = '';
+  var lead = document.getElementById('treatments-lead');
+  if (lead) lead.style.display = '';
+  var items = V.treatmentItems(currentShare || {});
+  if (!items.length) {
+    list.innerHTML = '<div class="empty">No treatments logged yet</div>';
     return;
   }
-  if (/(?:\?|&)fixture=irrigation(?:&|$)/.test(location.search || '') && V) {
-    body.innerHTML = V.renderShare(V.fixtureIrrigationShare(), { compact: true });
+  list.innerHTML = items.map(function(item, idx){ return V.cardHtml(item, idx); }).join('');
+  list.querySelectorAll('[data-share-idx]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var item = items[parseInt(btn.getAttribute('data-share-idx'), 10)];
+      list.style.display = 'none';
+      if (lead) lead.style.display = 'none';
+      detail.style.display = '';
+      detail.innerHTML = '<button type="button" class="btn btn-outline" style="margin-bottom:12px;max-width:180px;" id="treat-back">← Treatments</button>'
+        + V.detailHtml(item);
+      document.getElementById('treat-back').onclick = function() {
+        detail.style.display = 'none';
+        list.style.display = '';
+        if (lead) lead.style.display = '';
+      };
+    });
+  });
+}
+
+function renderIrrigation() {
+  var V = window.TreatmentView;
+  var body = document.getElementById('irrigation-body');
+  if (!body || !V) return;
+  var item = V.latestIrrigation(currentShare || {});
+  if (!item) {
+    body.innerHTML = '<div class="empty">No irrigation schedule is on file for this property yet.</div>';
+    return;
+  }
+  body.innerHTML = V.detailHtml(item);
+}
+
+function renderHistory() {
+  var V = window.TreatmentView;
+  var body = document.getElementById('history-body');
+  if (!body) return;
+  var rows = [];
+  if (V && currentShare) {
+    V.shareItems(currentShare).forEach(function(item) {
+      rows.push({
+        date: item.completedDate,
+        kind: V.isIrrigation(item) ? 'water' : 'lawn',
+        title: V.typeTitle(item),
+        text: V.isIrrigation(item) ? (item.treatedArea || 'Irrigation schedule updated') : (item.chemicalName || V.typeTitle(item))
+      });
+    });
+  }
+  visitPhotos.forEach(function(v) {
+    rows.push({
+      date: String(v.dateISO || '').slice(0, 10),
+      kind: 'lawn',
+      title: 'Yard visit',
+      text: 'Crew visit photo'
+    });
+  });
+  rows.sort(function(a, b){ return String(b.date || '').localeCompare(String(a.date || '')); });
+  if (!rows.length) {
+    body.innerHTML = '<div class="empty">No visits or treatments are on file yet.</div>';
+    return;
+  }
+  body.innerHTML = '<div class="timeline">' + rows.map(function(row, i) {
+    return '<div class="tl-item"><div class="tl-rail"><div class="dot ' + row.kind + '"></div>'
+      + (i < rows.length - 1 ? '<div class="line"></div>' : '') + '</div>'
+      + '<div class="tl-card"><div class="tl-date">' + (V ? V.fmtDate(row.date) : row.date) + '</div>'
+      + '<h3>' + row.title + '</h3><p>' + String(row.text || '').replace(/</g, '&lt;') + '</p></div></div>';
+  }).join('') + '</div>';
+}
+
+function renderPhotos(visits) {
+  visitPhotos = visits || [];
+  var body = document.getElementById('photos-body');
+  if (!body) return;
+  if (!visitPhotos.length) {
+    body.innerHTML = '<div class="empty">No yard photos are on file yet. After a crew visit, photos will show here.</div>';
+    renderHistory();
+    return;
+  }
+  body.innerHTML = '<div class="photos">' + visitPhotos.slice(0, 12).map(function(v) {
+    var label = fmtDate(v.dateISO);
+    return '<div class="visit-photo"><img src="' + v.photo + '" alt="Yard visit photo" onclick="openVisitLightbox(this.src, \'' + label + '\')"/>'
+      + '<div class="cap">' + label + '</div></div>';
+  }).join('') + '</div>';
+  renderHistory();
+}
+
+async function loadTreatments() {
+  var V = window.TreatmentView;
+  var list = document.getElementById('treatments-list');
+  if (list) list.innerHTML = '<div class="empty">Loading treatments…</div>';
+  var fixture = fixtureShareForPage();
+  if (fixture) {
+    currentShare = fixture;
+    setCheckDate(currentShare);
+    renderTreatments();
+    renderIrrigation();
+    renderHistory();
     return;
   }
   var token = currentProp && currentProp.treatmentShareToken;
   if (!V || !V.tokenOk(token)) {
-    body.innerHTML = '<div style="font-size:13px;color:var(--text3);">No treatments logged yet</div>';
+    currentShare = null;
+    setCheckDate(null);
+    renderTreatments();
+    renderIrrigation();
+    renderHistory();
     return;
   }
   try {
     var snap = await getDoc(doc(db, 'treatmentShares', token));
-    if (!snap.exists()) {
-      body.innerHTML = '<div style="font-size:13px;color:var(--text3);">No treatments logged yet</div>';
-      return;
-    }
-    body.innerHTML = V.renderShare(snap.data() || {}, { compact: true });
+    currentShare = snap.exists() ? (snap.data() || {}) : null;
   } catch (e) {
     console.warn('treatments unavailable:', e.message);
-    body.innerHTML = '<div style="font-size:13px;color:var(--text3);">No treatments logged yet</div>';
+    currentShare = null;
   }
+  setCheckDate(currentShare);
+  renderTreatments();
+  renderIrrigation();
+  renderHistory();
 }
 
-// ── Last visit photo — pulled from the crew's completed-stop photo, not a
-// separate customer-facing system, so it's always real and current. Only
-// reads propId/completed/completedPhoto/completedAtISO off route stops —
-// never touches crew records (those contain phone numbers and login PINs
-// that have no business being in a customer-facing page).
-// ── Upcoming services — property events the manager marked "show on customer
-// portal" (annual flowers, mulch, etc). Only title/date/time are displayed;
-// internal notes and reminder/contact status are never shown here.
 async function loadUpcomingEvents() {
   var sec = document.getElementById('upcoming-events-section');
   var list = document.getElementById('upcoming-events-list');
@@ -521,17 +596,16 @@ async function loadUpcomingEvents() {
       var t = '';
       if (e.time) { var tp = e.time.split(':'); var h = parseInt(tp[0], 10); t = ' · ' + ((h % 12) || 12) + ':' + tp[1] + (h >= 12 ? ' PM' : ' AM'); }
       var title = String(e.title || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      return '<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--border);">'
-        + '<div style="font-size:14px;font-weight:700;">' + title + '</div>'
-        + '<div style="font-size:12px;color:var(--text2);white-space:nowrap;">' + label + t + '</div></div>';
+      return '<div class="info-card" style="display:flex;justify-content:space-between;gap:10px;">'
+        + '<div style="font-size:15px;font-weight:700;">' + title + '</div>'
+        + '<div class="muted" style="white-space:nowrap;">' + label + t + '</div></div>';
     }).join('');
     sec.style.display = '';
   } catch (err) { console.warn('upcoming events unavailable:', err.message); }
 }
 
 async function loadLastVisitPhoto() {
-  var section = document.getElementById('last-visit-section');
-  section.style.display = 'none';
+  renderPhotos([]);
   try {
     var snap = await getDocs(collection(db, 'routes'));
     var visits = [];
@@ -543,81 +617,56 @@ async function loadLastVisitPhoto() {
         }
       });
     });
-    if (!visits.length) return;
     visits.sort(function(a, b) { return new Date(b.dateISO) - new Date(a.dateISO); });
-
-    var latest = visits[0];
-    document.getElementById('last-visit-photo').src = latest.photo;
-    document.getElementById('last-visit-date').textContent = fmtDate(latest.dateISO);
-    section.style.display = 'block';
-
-    // Everything after the most recent one — shown as a scrollable strip of
-    // past visits, tap any of them to view full-size.
-    var older = visits.slice(1, 13); // cap at 12 past visits, plenty for a customer to scroll through
-    var pastSection = document.getElementById('past-visits-section');
-    var strip = document.getElementById('past-visits-strip');
-    if (older.length) {
-      strip.innerHTML = older.map(function(v) {
-        var dateLabel = fmtDate(v.dateISO);
-        return '<div onclick="openVisitLightbox(\'' + v.photo + '\',\'' + dateLabel + '\')" style="flex-shrink:0;width:100px;cursor:pointer;">'
-          + '<img src="' + v.photo + '" style="width:100px;height:80px;border-radius:8px;object-fit:cover;display:block;"/>'
-          + '<div style="font-size:10px;color:var(--text3);margin-top:4px;text-align:center;">' + dateLabel + '</div>'
-        + '</div>';
-      }).join('');
-      pastSection.style.display = 'block';
-    } else {
-      pastSection.style.display = 'none';
-    }
+    renderPhotos(visits);
   } catch(e) { console.warn('Could not load visit history:', e.message); }
 }
 
-// Simple full-size viewer for any visit photo — hero or from the past-visits
-// strip, same lightbox either way.
 window.openVisitLightbox = function(photoUrl, dateLabel) {
   var wrap = document.createElement('div');
   wrap.className = 'overlay';
   wrap.style.zIndex = '3000';
   wrap.style.alignItems = 'center';
   wrap.innerHTML = '<div style="max-width:520px;width:100%;padding:0 16px;">'
-    + '<div style="text-align:right;margin-bottom:8px;"><button onclick="this.closest(\'.overlay\').remove()" style="background:var(--bg3);border:1px solid var(--border2);border-radius:8px;width:32px;height:32px;color:var(--text2);font-size:16px;cursor:pointer;">✕</button></div>'
+    + '<div style="text-align:right;margin-bottom:8px;"><button onclick="this.closest(\'.overlay\').remove()" class="btn btn-outline" style="width:32px;height:32px;padding:0;">✕</button></div>'
     + '<img src="' + photoUrl + '" style="width:100%;border-radius:12px;"/>'
-    + (dateLabel ? '<div style="text-align:center;font-size:13px;color:var(--text3);margin-top:10px;">' + dateLabel + '</div>' : '')
+    + (dateLabel ? '<div style="text-align:center;font-size:13px;color:var(--muted);margin-top:10px;">' + dateLabel + '</div>' : '')
   + '</div>';
   wrap.addEventListener('click', function(e){ if (e.target === wrap) wrap.remove(); });
   document.body.appendChild(wrap);
 };
 
-// ── Request history ───────────────────────────────────────────────────
 async function loadRequestHistory() {
   var el = document.getElementById('request-history');
-  el.innerHTML = '<div style="text-align:center;color:var(--text4);font-size:13px;padding:16px;">Loading…</div>';
+  el.innerHTML = '<div class="empty">Loading…</div>';
   try {
     var q = query(collection(db, 'customerRequests'), where('propId', '==', currentProp.id));
     var snap = await getDocs(q);
     var reqs = [];
     snap.forEach(function(d){ reqs.push(Object.assign({ id: d.id }, d.data())); });
-    reqs = reqs.filter(function(r){ return r.type !== 'feedback'; }); // feedback isn't a "request", keep history focused
+    reqs = reqs.filter(function(r){ return r.type !== 'feedback'; });
     reqs.sort(function(a,b){ return new Date(b.createdAt||0) - new Date(a.createdAt||0); });
     if (!reqs.length) {
-      el.innerHTML = '<div style="text-align:center;color:var(--text4);font-size:13px;padding:20px 0;">No requests yet</div>';
+      el.innerHTML = '<div class="empty">No requests yet</div>';
       return;
     }
     var typeIcons = { issue:'🚩', estimate:'💰', other:'💬' };
     var typeLabels = { issue:'Issue Report', estimate:'Estimate Request', other:'Other' };
     el.innerHTML = reqs.map(function(r) {
+      var desc = String(r.description || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
       return '<div class="req-card">'
         + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px;">'
-          + '<div style="font-weight:700;font-size:13px;min-width:0;">' + (typeIcons[r.type]||'💬') + ' ' + (typeLabels[r.type]||'Request') + '</div>'
+          + '<div style="font-weight:700;font-size:14px;min-width:0;">' + (typeIcons[r.type]||'💬') + ' ' + (typeLabels[r.type]||'Request') + '</div>'
           + '<span class="badge badge-' + (r.status||'new') + '" style="flex-shrink:0;">' + (r.status||'new') + '</span>'
         + '</div>'
-        + '<div style="font-size:13px;color:var(--text2);margin-bottom:6px;">' + (r.description||'') + '</div>'
+        + '<div class="muted" style="margin-bottom:6px;">' + desc + '</div>'
         + (r.photo ? '<img src="' + r.photo + '" style="width:100%;border-radius:8px;max-height:160px;object-fit:cover;margin-bottom:6px;"/>' : '')
-        + '<div style="font-size:11px;color:var(--text4);">' + fmtDate(r.createdAt) + '</div>'
+        + '<div class="muted" style="font-size:12px;">' + fmtDate(r.createdAt) + '</div>'
       + '</div>';
     }).join('');
   } catch(e) {
     console.error(e);
-    el.innerHTML = '<div style="text-align:center;color:var(--red);font-size:13px;padding:16px;">Could not load request history</div>';
+    el.innerHTML = '<div class="empty">Could not load request history</div>';
   }
 }
 
@@ -628,13 +677,12 @@ function fmtDate(iso) {
   return d.toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
 }
 
-// ── Star rating — gated: high ratings go to Google, low ratings stay
-// private so you hear about problems before they become a public review.
 function renderRatingStars() {
   var el = document.getElementById('rating-stars');
+  if (!el || !currentProp) return;
   var already = sessionStorage.getItem('dl_rated_' + currentProp.id);
   if (already) {
-    el.innerHTML = '<div style="font-size:13px;color:var(--text3);">✓ Thanks for rating this visit ' + already + ' star' + (already==='1'?'':'s') + '</div>';
+    el.innerHTML = '<div class="muted">Thanks for rating this visit ' + already + ' star' + (already==='1'?'':'s') + '</div>';
     return;
   }
   el.innerHTML = '';
@@ -649,7 +697,7 @@ function renderRatingStars() {
 }
 
 window.handleRatingTap = function(rating) {
-  if (sessionStorage.getItem('dl_rated_' + currentProp.id)) return; // already rated this session — ignore further taps
+  if (sessionStorage.getItem('dl_rated_' + currentProp.id)) return;
   selectedRating = rating;
   document.querySelectorAll('#rating-stars .star').forEach(function(s) {
     s.classList.toggle('on', parseInt(s.dataset.val) <= rating);
@@ -666,10 +714,10 @@ function showPositiveRatingFollowup(rating) {
   wrap.innerHTML = '<div class="sheet" style="text-align:center;">'
     + '<div style="font-size:40px;margin-bottom:10px;">🎉</div>'
     + '<div style="font-size:17px;font-weight:800;margin-bottom:8px;">Thanks for the ' + rating + ' stars!</div>'
-    + '<div style="font-size:13px;color:var(--text3);margin-bottom:20px;line-height:1.6;">Would you mind sharing that on Google? It really helps us out.</div>'
+    + '<div class="muted" style="margin-bottom:20px;line-height:1.6;">Would you mind sharing that on Google? It really helps us out.</div>'
     + (GOOGLE_REVIEW_URL
-        ? '<a href="' + GOOGLE_REVIEW_URL + '" target="_blank" class="btn btn-green" style="text-decoration:none;margin-bottom:10px;" onclick="submitRating(' + rating + ',\'\');document.getElementById(\'rating-followup-overlay\').remove();">Leave a Google review</a>'
-        : '<div style="font-size:12px;color:var(--yellow);margin-bottom:10px;">(Google review link not set up yet)</div>')
+        ? '<a href="' + GOOGLE_REVIEW_URL + '" target="_blank" class="btn btn-green" style="margin-bottom:10px;" onclick="submitRating(' + rating + ',\'\');document.getElementById(\'rating-followup-overlay\').remove();">Leave a Google review</a>'
+        : '<div class="muted" style="margin-bottom:10px;">(Google review link not set up yet)</div>')
     + '<button class="btn btn-outline" onclick="submitRating(' + rating + ',\'\');document.getElementById(\'rating-followup-overlay\').remove();">Maybe later</button>'
   + '</div>';
   document.body.appendChild(wrap);
@@ -680,7 +728,7 @@ function showPrivateFeedbackForm(rating) {
   wrap.className = 'overlay'; wrap.id = 'feedback-overlay';
   wrap.innerHTML = '<div class="sheet">'
     + '<div style="font-size:16px;font-weight:800;margin-bottom:6px;">Sorry to hear that</div>'
-    + '<div style="font-size:13px;color:var(--text3);margin-bottom:14px;">This stays private between us — tell us what happened so we can make it right.</div>'
+    + '<div class="muted" style="margin-bottom:14px;">This stays private between us — tell us what happened so we can make it right.</div>'
     + '<textarea class="inp" id="feedback-note" rows="4" placeholder="What went wrong?" style="margin-bottom:14px;"></textarea>'
     + '<button class="btn btn-green" onclick="submitRating(' + rating + ', document.getElementById(\'feedback-note\').value);document.getElementById(\'feedback-overlay\').remove();">Send feedback</button>'
   + '</div>';
@@ -688,33 +736,30 @@ function showPrivateFeedbackForm(rating) {
 }
 
 window.submitRating = async function(rating, note) {
-  // Guard against double-submit — the Google review link and "Maybe later"
-  // could both fire in edge cases (e.g. a fast double-tap on mobile)
   if (sessionStorage.getItem('dl_rated_' + currentProp.id)) return;
   sessionStorage.setItem('dl_rated_' + currentProp.id, String(rating));
-  renderRatingStars(); // swap to the thank-you state right away
+  renderRatingStars();
+  if (isFixture()) { toast('Fixture mode does not save ratings'); return; }
   try {
     await addDoc(collection(db, 'customerRequests'), {
       propId: currentProp.id, customerEmail: currentEmail,
       type: 'feedback', rating: rating, description: note || '',
-      photo: '', status: 'new', // all ratings start as 'new' — including 5-star — so managers actually see them, not just the low ones
+      photo: '', status: 'new',
       createdAt: new Date().toISOString()
     });
-    toast('✓ Thanks for letting us know');
+    toast('Thanks for letting us know');
   } catch(e) { console.error(e); }
 };
 
-// ── Edit contact info — phone only; email stays as-is since it's also the
-// portal login key, changing it needs to go through us to avoid lockouts.
 window.openEditContactSheet = function() {
   var wrap = document.createElement('div');
   wrap.className = 'overlay'; wrap.id = 'edit-contact-overlay';
   wrap.innerHTML = '<div class="sheet">'
     + '<div style="font-size:16px;font-weight:800;margin-bottom:14px;">Edit your info</div>'
-    + '<div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:6px;">EMAIL</div>'
+    + '<div class="muted" style="margin-bottom:6px;">EMAIL</div>'
     + '<input class="inp" value="' + (currentProp.email||'') + '" disabled style="margin-bottom:6px;"/>'
-    + '<div style="font-size:11px;color:var(--text4);margin-bottom:14px;">Contact us to change your login email.</div>'
-    + '<div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:6px;">PHONE</div>'
+    + '<div class="muted" style="font-size:12px;margin-bottom:14px;">Contact us to change your login email.</div>'
+    + '<div class="muted" style="margin-bottom:6px;">PHONE</div>'
     + '<input class="inp" id="edit-phone" type="tel" value="' + (currentProp.phone||'') + '" style="margin-bottom:16px;"/>'
     + '<button class="btn btn-green" onclick="saveContactInfo()">Save</button>'
   + '</div>';
@@ -723,6 +768,7 @@ window.openEditContactSheet = function() {
 
 window.saveContactInfo = async function() {
   var phone = (document.getElementById('edit-phone').value || '').trim();
+  if (isFixture()) { toast('Fixture mode does not save changes'); return; }
   try {
     await setDoc(doc(db, 'properties', currentProp.id), { phone: phone }, { merge: true });
     currentProp.phone = phone;
@@ -730,14 +776,18 @@ window.saveContactInfo = async function() {
     if (idx > -1) myProperties[idx].phone = phone;
     document.getElementById('info-phone').textContent = phone || 'No phone on file';
     document.getElementById('edit-contact-overlay').remove();
-    toast('✓ Saved');
+    toast('Saved');
   } catch(e) {
     console.error(e);
     toast('Could not save — try again');
   }
 };
 
-// ── New Request sheet ─────────────────────────────────────────────────
+window.requestService = function() {
+  PortalUI.showSection('requests');
+  openNewRequestSheet('other');
+};
+
 window.openNewRequestSheet = function(presetType) {
   selectedType = presetType || 'issue';
   pendingPhoto = null;
@@ -748,27 +798,23 @@ window.openNewRequestSheet = function(presetType) {
     '<div class="sheet">'
       + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">'
         + '<div style="font-size:17px;font-weight:800;">New Request</div>'
-        + '<button onclick="document.getElementById(\'new-req-overlay\').remove()" style="background:var(--bg3);border:1px solid var(--border2);border-radius:8px;width:28px;height:28px;color:var(--text2);cursor:pointer;">✕</button>'
+        + '<button onclick="document.getElementById(\'new-req-overlay\').remove()" class="btn btn-outline" style="width:28px;height:28px;padding:0;">✕</button>'
       + '</div>'
-
-      + '<div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:8px;">TYPE OF REQUEST</div>'
+      + '<div class="muted" style="margin-bottom:8px;">TYPE OF REQUEST</div>'
       + '<div style="display:flex;gap:8px;margin-bottom:16px;">'
-        + '<div class="type-pill" id="type-issue" onclick="selectReqType(\'issue\')">🚩 Issue</div>'
-        + '<div class="type-pill" id="type-estimate" onclick="selectReqType(\'estimate\')">💰 Estimate</div>'
-        + '<div class="type-pill" id="type-other" onclick="selectReqType(\'other\')">💬 Other</div>'
+        + '<div class="type-pill" id="type-issue" onclick="selectReqType(\'issue\')">Issue</div>'
+        + '<div class="type-pill" id="type-estimate" onclick="selectReqType(\'estimate\')">Estimate</div>'
+        + '<div class="type-pill" id="type-other" onclick="selectReqType(\'other\')">Other</div>'
       + '</div>'
-
-      + '<div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:8px;">DESCRIBE YOUR REQUEST</div>'
+      + '<div class="muted" style="margin-bottom:8px;">DESCRIBE YOUR REQUEST</div>'
       + '<textarea class="inp" id="req-description" rows="4" placeholder="Tell us what you need..." style="margin-bottom:16px;"></textarea>'
-
-      + '<div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:.5px;margin-bottom:8px;">PHOTO <span style="color:var(--red);">(required)</span></div>'
+      + '<div class="muted" style="margin-bottom:8px;">PHOTO (required)</div>'
       + '<label class="photo-zone" id="req-photo-zone">'
         + '<div id="req-photo-icon" style="font-size:34px;margin-bottom:6px;">📷</div>'
-        + '<div id="req-photo-label" style="font-size:13px;color:var(--text3);">Tap to take or choose a photo</div>'
+        + '<div id="req-photo-label" class="muted">Tap to take or choose a photo</div>'
         + '<input type="file" id="req-photo-input" accept="image/*" style="display:none;"/>'
       + '</label>'
       + '<img id="req-photo-preview" style="display:none;width:100%;border-radius:10px;max-height:220px;object-fit:cover;margin-bottom:16px;margin-top:-6px;"/>'
-
       + '<div class="err" id="req-err"></div>'
       + '<button class="btn btn-green" id="req-submit-btn" onclick="submitRequest()">Submit Request</button>'
     + '</div>';
@@ -813,7 +859,10 @@ window.submitRequest = async function() {
   errEl.textContent = '';
   if (!desc) { errEl.textContent = 'Please describe your request.'; return; }
   if (!pendingPhoto) { errEl.textContent = 'A photo is required for all requests.'; return; }
-
+  if (isFixture()) {
+    errEl.textContent = 'Fixture mode does not submit requests.';
+    return;
+  }
   btn.disabled = true; btn.textContent = 'Submitting…';
   try {
     var newDoc = await addDoc(collection(db, 'customerRequests'), {
@@ -825,15 +874,13 @@ window.submitRequest = async function() {
       status: 'new',
       createdAt: new Date().toISOString()
     });
-
     var storagePath = 'photos/customerRequests/' + newDoc.id + '_' + Date.now() + '.jpg';
     var sref = ref(storage, storagePath);
     await uploadString(sref, pendingPhoto, 'data_url');
     var url = await getDownloadURL(sref);
     await setDoc(doc(db, 'customerRequests', newDoc.id), { photo: url }, { merge: true });
-
     document.getElementById('new-req-overlay').remove();
-    toast('✓ Request submitted');
+    toast('Request submitted');
     loadRequestHistory();
   } catch(e) {
     console.error(e);
@@ -842,7 +889,6 @@ window.submitRequest = async function() {
   }
 };
 
-// ── Photo helpers — same validated single-pass pipeline as the main app.
 function readFileAsDataUrl(file, callback) {
   var reader = new FileReader();
   reader.onload = function(e) { callback(e.target.result); };
@@ -881,13 +927,18 @@ function compressPhoto(dataUrl, maxSize, quality, callback) {
   img.src = dataUrl;
 }
 
-if (/(?:\?|&)fixture=(?:treatments|irrigation)(?:&|$)/.test(location.search || '')) {
+if (window.PortalUI) PortalUI.bindNav();
+
+if (isFixture()) {
   currentProp = {
     id: 'phil-swift',
     name: 'Phil Swift (JOINT JOB — 5 people)',
     customerDisplayName: 'Phil Swift',
-    address: '1275 N Ocean Blvd, Gulf Stream FL',
+    address: /(?:\?|&)fixture=irrigation(?:&|$)/.test(location.search || '') ? '100 Example Lane' : '1275 N Ocean Blvd, Gulf Stream FL',
     email: 'phil.swift@example.com',
+    phone: '',
+    frequency: 'Weekly',
+    lastServiceDate: '2026-12-24',
     treatmentShareToken: 'philSwiftFixtureToken00000000001'
   };
   myProperties = [currentProp];
