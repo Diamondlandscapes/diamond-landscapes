@@ -1246,12 +1246,15 @@ function startAutoSync() { /* real-time listeners replace polling */ }
 // and attached to the right record as soon as an upload succeeds.
 var PENDING_PHOTO_KEY = 'pending_photos_v1';
 var _ppRunning = false;
+var _ppChain = Promise.resolve();
 function _ppLoad() { return idbGet(PENDING_PHOTO_KEY).then(function(v){ return Array.isArray(v) ? v : []; }).catch(function(){ return []; }); }
 function _ppSave(list) { return idbSet(PENDING_PHOTO_KEY, list).catch(function(e){ console.warn('pending photo save failed', e); }); }
 
 function queuePendingPhoto(entry) {
   entry.key = entry.key || uid();
-  return _ppLoad().then(function(list) {
+  // Two yard photos can fail together. Queue writes one after another so the
+  // second save cannot drop the first photo from IndexedDB.
+  var run = _ppChain.then(function() { return _ppLoad(); }).then(function(list) {
     // A work order has one photo. A newer failed upload replaces the older retry
     // so the queue cannot put the previous picture back later.
     if (entry.kind === 'wo' && entry.recordId) {
@@ -1272,6 +1275,8 @@ function queuePendingPhoto(entry) {
     toast((typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('📷 Photo saved on this phone, will upload', '📷 Foto guardada, se subirá') : '📷 Photo saved on this phone, will upload');
     setTimeout(retryPendingPhotos, 20000);
   });
+  _ppChain = run.catch(function() {});
+  return run;
 }
 
 function _ppApply(e, url) {

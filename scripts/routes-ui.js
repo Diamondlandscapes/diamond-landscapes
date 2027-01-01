@@ -4051,17 +4051,17 @@ window.sca_submit = async function() {
   var pendingWeek = (r && !r.date && typeof getWeekKey === 'function') ? getWeekKey(r.id, new Date()) : '';
   if (twoYard) {
     if (c.photoFront && !photoFrontUrl) {
-      queuePendingPhoto({ kind:'stop', field:'completedPhotoFront', dataUrl:c.photoFront,
+      await queuePendingPhoto({ kind:'stop', field:'completedPhotoFront', dataUrl:c.photoFront,
         path:'photos/stops/' + c.propId + '_front_' + Date.now() + '.jpg',
         recordId:c.routeId, propId:c.propId, logEntryId:logEntry.id, weekKey: pendingWeek });
     }
     if (c.photoBack && !photoBackUrl) {
-      queuePendingPhoto({ kind:'stop', field:'completedPhotoBack', dataUrl:c.photoBack,
+      await queuePendingPhoto({ kind:'stop', field:'completedPhotoBack', dataUrl:c.photoBack,
         path:'photos/stops/' + c.propId + '_back_' + Date.now() + '.jpg',
         recordId:c.routeId, propId:c.propId, logEntryId:logEntry.id, weekKey: pendingWeek });
     }
   } else if (c.photo && !photoUrl) {
-    queuePendingPhoto({ kind:'stop', dataUrl:c.photo, path:'photos/stops/' + c.propId + '_' + Date.now() + '.jpg',
+    await queuePendingPhoto({ kind:'stop', dataUrl:c.photo, path:'photos/stops/' + c.propId + '_' + Date.now() + '.jpg',
       recordId:c.routeId, propId:c.propId, logEntryId:logEntry.id,
       weekKey: pendingWeek });
   }
