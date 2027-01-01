@@ -44,10 +44,10 @@ t('crew patch field list matches the completion allow-list', () => {
   ]);
 });
 
-t('bilingual helper keeps English and Spanish together', () => {
+t('crew photo helper shows one language for the viewer', () => {
   assert.equal(
     S.crewPhotoMsg('The photo did not attach.', 'La foto no se adjuntó.'),
-    'The photo did not attach. · La foto no se adjuntó.'
+    'The photo did not attach.'
   );
 });
 
@@ -59,11 +59,13 @@ t('gsSave sends a crew work order patch and reports a failed save', () => {
   assert.match(src, /La foto no se subió/);
 });
 
-t('complete sheet shows a bilingual error when a photo does not attach', () => {
+t('complete sheet keeps Spanish photo errors available for crew', () => {
   const src = fs.readFileSync(path.join(root, 'scripts/workorders-ui.js'), 'utf8');
   assert.match(src, /La foto no se adjuntó/);
-  assert.match(src, /Preparando foto/);
+  assert.match(src, /Preparing photo/);
   assert.match(src, /showCrewWoError/);
+  const uiEs = fs.readFileSync(path.join(root, 'scripts/routes-ui.js'), 'utf8');
+  assert.match(uiEs, /Preparando foto/);
   const helper = fs.readFileSync(path.join(root, 'scripts/workorders-crew-save.js'), 'utf8');
   assert.match(helper, /No se pudo terminar/);
   assert.doesNotMatch(src, /id="wo-photo-input" accept="image\/\*" style="display:none;"/);
@@ -88,8 +90,8 @@ t('crew save helper loads before firebase-sync', () => {
 t('app version and shell cache were bumped together', () => {
   const core = fs.readFileSync(path.join(root, 'scripts/app-core.js'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-  assert.match(core, /APP_VERSION='2027-01-01-v103'/);
-  assert.match(sw, /diamond-shell-v103/);
+  assert.match(core, /APP_VERSION='2027-01-01-v104'/);
+  assert.match(sw, /diamond-shell-v104/);
 });
 
 console.log(n + ' passed');

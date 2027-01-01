@@ -38,6 +38,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'sales') startSalesFixture();
   else if (window._dlFixtureName === 'flags') startFlagsFixture();
   else if (window._dlFixtureName === 'notes') startNotesFixture();
+  else if (window._dlFixtureName === 'lang' && typeof startLangFixture === 'function') startLangFixture();
   else if (window._dlFixture) startLexingtonFixture();
 });
 // live data comes from Firestore listeners started in app-boot.js
@@ -114,6 +115,10 @@ function openCreateWO(community) {
   document.getElementById('woc-save').onclick=function(){
     var finalCommunity=document.getElementById('woc-community').value.trim();
     if(!finalCommunity){toast('Community is required');return;}
+    if (typeof LangDisplay !== 'undefined' && LangDisplay.isResidentialCommunity(finalCommunity)) {
+      toast('Residential work orders are not used. Add a route stop on the property instead.');
+      return;
+    }
     var owner=document.getElementById('woc-owner').value.trim();
     if(!owner){toast('Owner name is required');return;}
     var dv=document.getElementById('woc-date').value;

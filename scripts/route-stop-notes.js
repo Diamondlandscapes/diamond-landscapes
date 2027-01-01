@@ -232,11 +232,11 @@
     var dest = bannerDestination(stop, opts);
     if (dest.kind === 'spray') {
       var flags = stopSprayAndCheck(stop, opts);
-      if (flags.hasSpray || !flags.hasCheck) return 'Tap to log spray / Toca para registrar';
-      return 'Tap to log follow-up / Toca para registrar revisión';
+      if (flags.hasSpray || !flags.hasCheck) return tr.t('Tap to log spray');
+      return tr.t('Tap to log follow-up');
     }
-    if (dest.kind === 'project') return 'Tap to open project & upload photos / Toca para abrir proyecto y subir fotos';
-    if (dest.kind === 'flag') return 'Tap to open flags & photos / Toca para abrir banderas y fotos';
+    if (dest.kind === 'project') return tr.t('Tap to open project & upload photos');
+    if (dest.kind === 'flag') return tr.t('Tap to open flags & photos');
     return '';
   }
 
@@ -248,7 +248,20 @@
     var isSpray = dest.kind === 'spray' || sprayIds.length > 0;
     if (!trimText(text) && !isSpray) return '';
     var tr = translator(opts);
-    var body = trimText(text) ? esc(tr.tf(text)).replace(/\r\n|\r|\n/g, '<br>') : '';
+    var shown = text;
+    if (trimText(text) && root.LangDisplay && typeof root.LangDisplay.noteText === 'function') {
+      shown = root.LangDisplay.noteText(text, stop && stop.notesEs, root.LangDisplay.viewerLang());
+    } else if (trimText(text)) {
+      var split = String(text).match(/^(.*?)(?:\s*\/\s*)?(?:Español|Espanol)\s*:\s*([\s\S]+)$/i);
+      shown = (split && trimText(split[1]) && trimText(split[2])) ? trimText(split[1]) : tr.tf(text);
+    }
+    var body = trimText(text) ? esc(shown).replace(/\r\n|\r|\n/g, '<br>') : '';
+    try {
+      var stNote = appState();
+      if (trimText(text) && stNote && stNote.role === 'manager' && root.LangDisplay && typeof root.LangDisplay.noteHtml === 'function') {
+        body = root.LangDisplay.noteHtml(text, stop && stop.notesEs, { manager: true, lang: 'en' });
+      }
+    } catch (eNote) {}
     var clickable = dest.kind === 'spray' || dest.kind === 'project' || dest.kind === 'flag';
     var propId = esc((stop && stop.propId) || '');
     var routeId = esc((opts.route && opts.route.id) || '');
@@ -261,7 +274,7 @@
     var checkOnly = !!flags.checkOnly;
     var icon = checkOnly ? '📷 ' : (isSpray ? '🧪 ' : '📝 ');
     var title = checkOnly
-      ? 'Follow-up photo check (no spray needed) / Revisión con foto (sin químico)'
+      ? tr.t('Follow-up photo check (no spray needed)')
       : (isSpray ? tr.t('Spray (This Truck Only)') : tr.t('Stop Note (This Truck Only)'));
     if (checkOnly) {
       var areas = [];
@@ -336,7 +349,7 @@
       + '<div style="font-size:11px;font-weight:800;color:' + (checkOnly ? 'var(--yellow)' : 'var(--green)') + ';letter-spacing:.6px;text-transform:uppercase;margin-bottom:8px;">'
       + (checkOnly ? '📷 ' : '🌿 ')
       + esc(checkOnly
-        ? 'Follow-up photo check (no spray needed) / Revisión con foto (sin químico)'
+        ? tr.t('Follow-up photo check (no spray needed)')
         : tr.t('Spray for this truck'))
       + '</div>';
     rows.forEach(function (plan) {

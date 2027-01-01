@@ -14,7 +14,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2027-01-01-v103'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections','routeWeeks']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2027-01-01-v104'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections','routeWeeks']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -26,7 +26,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'healthreport' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes' || window._dlFixtureName === 'sprays');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'healthreport' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes' || window._dlFixtureName === 'sprays' || window._dlFixtureName === 'lang');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —
@@ -622,11 +622,11 @@ function applyRole(r) {
   if (typeof _syncPropertyDirectoryAccess === 'function') _syncPropertyDirectoryAccess();
   save();
   const roleBadge = document.getElementById('role-badge');
-  if (roleBadge) roleBadge.textContent = r === 'manager' ? 'MANAGER' : 'CREW';
+  if (roleBadge) roleBadge.textContent = r === 'manager' ? 'MANAGER' : ((typeof t === 'function') ? t('CREW') : 'CREW');
   const drawerRole = document.getElementById('drawer-role-label');
   const drawerLogin = document.getElementById('drawer-login-label');
-  if (drawerRole) drawerRole.textContent = r === 'manager' ? 'MANAGER' : 'CREW';
-  if (drawerLogin) drawerLogin.textContent = r === 'field' ? 'Sign Out' : 'Switch / Sign Out';
+  if (drawerRole) drawerRole.textContent = r === 'manager' ? 'MANAGER' : ((typeof t === 'function') ? t('CREW') : 'CREW');
+  if (drawerLogin) drawerLogin.textContent = r === 'field' ? ((typeof t === 'function') ? t('Sign Out') : 'Sign Out') : 'Switch / Sign Out';
   buildDrawerItems(r === 'field' ? getCrewMenu() : MANAGER_MENU, r === 'field' ? 'field' : 'dashboard');
   if (r === 'field') { showCrewBottomNav(); } else { hideCrewBottomNav(); }
 

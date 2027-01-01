@@ -59,26 +59,25 @@ async function crewPasswordSignIn(name, pass) {
 window._crewSignInDone = {};
 function _crewSignInHtml(prefix, backJs) {
   return '<div style="text-align:center;padding:4px 0 6px;">'
-    + '<div style="font-size:18px;font-weight:800;color:#e6edf3;">Crew sign-in</div>'
-    + '<div style="font-size:15px;font-weight:700;color:#8b949e;margin-top:2px;">Inicio de sesión del equipo</div>'
-    + '<div style="font-size:13px;color:#8b949e;margin-top:10px;line-height:1.45;">Type your first name and your password.<br/>Escriba su primer nombre y su contraseña.</div>'
+    + '<div style="font-size:18px;font-weight:800;color:#e6edf3;">Inicio de sesión del equipo</div>'
+    + '<div style="font-size:13px;color:#8b949e;margin-top:10px;line-height:1.45;">Escriba su primer nombre y su contraseña.</div>'
     + '</div>'
-    + '<input id="' + prefix + '-name" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Name / Nombre" class="inp" style="width:100%;box-sizing:border-box;font-size:17px;padding:14px;" onkeydown="if(event.key===\'Enter\'){var p=document.getElementById(\'' + prefix + '-pw\');if(p)p.focus();}"/>'
-    + '<input id="' + prefix + '-pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Password / Contraseña" class="inp" style="width:100%;box-sizing:border-box;font-size:17px;padding:14px;" onkeydown="if(event.key===\'Enter\')_crewSignInSubmit(\'' + prefix + '\')"/>'
-    + '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#8b949e;margin:2px 0 0;"><input type="checkbox" onchange="var p=document.getElementById(\'' + prefix + '-pw\');if(p)p.type=this.checked?\'text\':\'password\';"/> Show password / Mostrar contraseña</label>'
+    + '<input id="' + prefix + '-name" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Nombre" class="inp" style="width:100%;box-sizing:border-box;font-size:17px;padding:14px;" onkeydown="if(event.key===\'Enter\'){var p=document.getElementById(\'' + prefix + '-pw\');if(p)p.focus();}"/>'
+    + '<input id="' + prefix + '-pw" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Contraseña" class="inp" style="width:100%;box-sizing:border-box;font-size:17px;padding:14px;" onkeydown="if(event.key===\'Enter\')_crewSignInSubmit(\'' + prefix + '\')"/>'
+    + '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#8b949e;margin:2px 0 0;"><input type="checkbox" onchange="var p=document.getElementById(\'' + prefix + '-pw\');if(p)p.type=this.checked?\'text\':\'password\';"/> Mostrar contraseña</label>'
     + '<div id="' + prefix + '-err" style="font-size:13px;color:#f85149;text-align:center;min-height:18px;font-weight:700;"></div>'
-    + '<button id="' + prefix + '-btn" onclick="_crewSignInSubmit(\'' + prefix + '\')" style="width:100%;padding:15px;background:rgba(88,166,255,.15);border:1px solid rgba(88,166,255,.35);border-radius:12px;font-size:16px;font-weight:800;color:#58a6ff;cursor:pointer;">Sign in / Entrar</button>'
-    + '<div style="font-size:12px;color:#6e7681;text-align:center;margin-top:2px;">You stay signed in until you sign out. / Queda conectado hasta que cierre sesión.</div>'
-    + '<button onclick="' + backJs + '" style="background:none;border:none;color:#545d68;font-size:13px;cursor:pointer;margin-top:4px;">← Back / Atrás</button>';
+    + '<button id="' + prefix + '-btn" onclick="_crewSignInSubmit(\'' + prefix + '\')" style="width:100%;padding:15px;background:rgba(88,166,255,.15);border:1px solid rgba(88,166,255,.35);border-radius:12px;font-size:16px;font-weight:800;color:#58a6ff;cursor:pointer;">Entrar</button>'
+    + '<div style="font-size:12px;color:#6e7681;text-align:center;margin-top:2px;">Queda conectado hasta que cierre sesión.</div>'
+    + '<button onclick="' + backJs + '" style="background:none;border:none;color:#545d68;font-size:13px;cursor:pointer;margin-top:4px;">← Atrás</button>';
 }
 async function _crewSignInSubmit(prefix) {
   var pw = document.getElementById(prefix + '-pw'), er = document.getElementById(prefix + '-err'), bt = document.getElementById(prefix + '-btn');
   var nm = document.getElementById(prefix + '-name');
   var name = nm ? nm.value : '';
   var pass = pw ? pw.value : '';
-  if (!name.trim()) { if (er) er.textContent = 'Enter your name / Escriba su nombre'; return; }
-  if (!pass) { if (er) er.textContent = 'Enter the password / Escriba la contraseña'; return; }
-  if (bt) { bt.disabled = true; bt.textContent = 'Signing in… / Entrando…'; }
+  if (!name.trim()) { if (er) er.textContent = 'Escriba su nombre'; return; }
+  if (!pass) { if (er) er.textContent = 'Escriba la contraseña'; return; }
+  if (bt) { bt.disabled = true; bt.textContent = 'Entrando…'; }
   if (er) er.textContent = '';
   var ok = false;
   try {
@@ -87,12 +86,12 @@ async function _crewSignInSubmit(prefix) {
   } catch (e) {
     var code = (e && e.code) || '';
     console.warn('Crew sign-in failed:', code || (e && e.message));
-    var msg = /network|unavailable|timeout/.test(code) ? 'No connection. Check internet and try again. / Sin conexión. Revise el internet e intente de nuevo.'
-      : /too-many-requests/.test(code) ? 'Too many tries. Wait a minute. / Demasiados intentos. Espere un minuto.'
-      : 'Wrong name or password. Try again. / Nombre o contraseña incorrectos. Intente de nuevo.';
+    var msg = /network|unavailable|timeout/.test(code) ? 'Sin conexión. Revise el internet e intente de nuevo.'
+      : /too-many-requests/.test(code) ? 'Demasiados intentos. Espere un minuto.'
+      : 'Nombre o contraseña incorrectos. Intente de nuevo.';
     if (er) er.textContent = msg;
   }
-  if (bt) { bt.disabled = false; bt.textContent = 'Sign in / Entrar'; }
+  if (bt) { bt.disabled = false; bt.textContent = 'Entrar'; }
   if (ok) {
     if (pw) pw.value = '';
     var cb = window._crewSignInDone[prefix]; if (typeof cb === 'function') cb();
@@ -269,9 +268,12 @@ function _offlineBannerRender() {
     el.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:9999;padding:calc(4px + env(safe-area-inset-top)) 10px 4px;background:#92400e;color:#fff;font:700 12px -apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;text-align:center;line-height:1.3;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.3);';
     document.body.appendChild(el);
   }
-  el.textContent = window._fsPersistent
-    ? '📴 Offline – changes are saved on this phone and will sync · Sin conexión – los cambios se guardan y se enviarán'
-    : '📴 Offline – reconnect before closing the app · Sin conexión – reconéctese antes de cerrar la app';
+  var offlineMsg = window._fsPersistent
+    ? ['📴 Offline – changes are saved on this phone and will sync', '📴 Sin conexión – los cambios se guardan y se enviarán']
+    : ['📴 Offline – reconnect before closing the app', '📴 Sin conexión – reconéctese antes de cerrar la app'];
+  el.textContent = (typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg)
+    ? LangDisplay.uiMsg(offlineMsg[0], offlineMsg[1])
+    : offlineMsg[0];
   el.style.display = 'block';
 }
 window.addEventListener('online', function() { _offlineBannerRender(); _svRender(); setTimeout(retryPendingPhotos, 1500); });
@@ -305,19 +307,19 @@ function _svRender() {
   var slowFs = _sv.slow && Object.keys(_sv.pending).some(function(k) { return k.indexOf('photo/') !== 0 && Date.now() - _sv.pending[k] >= 7000; });
   if (!nF && !queued && window._fsPersistent && nFs && (offline || slowFs)) {
     el.style.background = '#1e3a5f'; el.style.color = '#fff'; el.style.border = '1px solid #60a5fa';
-    el.textContent = '☁ Saved offline, will sync · Guardado sin conexión'; el.style.display = 'block'; return;
+    el.textContent = (typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('☁ Saved offline, will sync', '☁ Guardado sin conexión') : '☁ Saved offline, will sync'; el.style.display = 'block'; return;
   }
   if (nF || queued || (_sv.slow && !(window._fsPersistent && !slowFs))) {
     el.style.background = '#7c2d12'; el.style.color = '#fff'; el.style.border = '1px solid #fb923c';
-    el.textContent = '⚠ Not saved – retrying · No guardado – reintentando'; el.style.display = 'block'; return;
+    el.textContent = (typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('⚠ Not saved – retrying', '⚠ No guardado – reintentando') : '⚠ Not saved – retrying'; el.style.display = 'block'; return;
   }
   if (nP) {
     el.style.background = '#1f2937'; el.style.color = '#e5e7eb'; el.style.border = '1px solid #374151';
-    el.textContent = '⟳ Saving… · Guardando…'; el.style.display = 'block'; return;
+    el.textContent = (typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('⟳ Saving…', '⟳ Guardando…') : '⟳ Saving…'; el.style.display = 'block'; return;
   }
   if (el.style.display === 'none') return; // nothing was showing; stay quiet
   el.style.background = '#14532d'; el.style.color = '#fff'; el.style.border = '1px solid #4ade80';
-  el.textContent = '✓ Saved · Guardado'; el.style.display = 'block';
+  el.textContent = (typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('✓ Saved', '✓ Guardado') : '✓ Saved'; el.style.display = 'block';
   _sv.hideT = setTimeout(function() { el.style.display = 'none'; }, 2500);
 }
 function _svBegin(key) {
@@ -432,7 +434,7 @@ function ls_crewSelected(crewId) {
         display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;color:white;margin:0 auto 10px;">
         ${c.name.trim()[0].toUpperCase()}</div>
       <div style="font-size:17px;font-weight:800;color:white;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;">${c.name}</div>
-      <div style="font-size:12px;color:#6b8f6b;margin-top:2px;">Enter your PIN · Ingrese su PIN</div>
+      <div style="font-size:12px;color:#6b8f6b;margin-top:2px;">Ingrese su PIN</div>
     </div>
     <div style="display:flex;justify-content:center;gap:16px;margin-bottom:6px;">
       <div class="pin-dot" id="cpd1"></div><div class="pin-dot" id="cpd2"></div>
@@ -455,11 +457,11 @@ function ls_crewPinDigit(crewId, k) {
     setTimeout(() => {
       const c = state.crew.find(x => x.id === crewId);
       const tried = window._crewPinBuffer;
-      const e0 = document.getElementById('crew-pin-error'); if (e0) { e0.style.color = '#8b949e'; e0.textContent = 'Checking… · Verificando…'; }
+      const e0 = document.getElementById('crew-pin-error'); if (e0) { e0.style.color = '#8b949e'; e0.textContent = 'Verificando…'; }
       _checkCrewPin(c, tried).then(function(ok) {
         if (ok === true) { ls_selectCrew(crewId); return; }
         const e = document.getElementById('crew-pin-error');
-        if(e) { e.style.color = '#f87171'; e.textContent = ok === 'offline' ? '✕ No connection · Sin conexión' : '✕ Incorrect PIN · PIN incorrecto'; }
+        if(e) { e.style.color = '#f87171'; e.textContent = ok === 'offline' ? '✕ Sin conexión' : '✕ PIN incorrecto'; }
         window._crewPinBuffer = '';
         for(let i=1;i<=4;i++){const d=document.getElementById('cpd'+i);if(d)d.className='pin-dot';}
         setTimeout(()=>{const e=document.getElementById('crew-pin-error');if(e)e.textContent='';},1800);

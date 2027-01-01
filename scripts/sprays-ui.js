@@ -143,14 +143,11 @@
 
   function isManager() { return state.role === 'manager'; }
   function lang() {
+    if (isManager()) return 'en';
     try {
-      var saved = localStorage.getItem('dl_spray_lang');
-      if (saved === 'es' || saved === 'en') return saved;
-    } catch (e) {}
-    try {
-      if (!isManager() && typeof getCrewLang === 'function' && getCrewLang() === 'es') return 'es';
+      if (typeof getCrewLang === 'function') return getCrewLang() === 'en' ? 'en' : 'es';
     } catch (e2) {}
-    return 'en';
+    return 'es';
   }
   function tr(s) { return lang() === 'es' ? (ES[s] || s) : s; }
   function bi(en, es) { return S().bilingual(en, es, lang()); }
@@ -1173,26 +1170,26 @@
     var chips = (S().AREA_CHIPS || []).map(function (chip) {
       var on = (o.areaChips || []).indexOf(chip.id) >= 0 || o.areaChip === chip.id;
       return '<button type="button" class="sp-chip-btn' + (on ? ' on' : '') + '" onclick="sprayPickAreaChip(\'' + chip.id + '\')">'
-        + esc(tr(chip.en)) + '<div class="sp-muted" style="color:inherit;font-weight:700;">' + esc(chip.es) + '</div></button>';
+        + esc(lang() === 'es' ? (chip.es || chip.en) : chip.en) + '</button>';
     }).join('');
     var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
       + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? 'EN · ES' : 'EN · ES') + '</button></div>'
       + '<div class="sp-title">' + esc(tr('Log Treatment')) + '</div>'
-      + '<div class="sp-muted" style="margin-bottom:10px;">Registrar tratamiento · ' + esc(who()) + '</div>'
+      + '<div class="sp-muted" style="margin-bottom:10px;">' + esc(tr('Log Treatment')) + ' · ' + esc(who()) + '</div>'
       + '<div class="sp-card"><div style="font-weight:800;">' + esc(display || plan.propName || '') + '</div>'
       + '<div class="sp-muted">' + esc(prop.address || '') + '</div></div>'
-      + '<div class="sp-row" style="justify-content:space-between;"><div class="sp-label">' + esc(tr('Chemical Used')) + ' / Químico usado *</div>'
+      + '<div class="sp-row" style="justify-content:space-between;"><div class="sp-label">' + esc(tr('Chemical Used')) + ' *</div>'
       + '<div class="sp-muted">' + esc(o.adHoc ? tr('Ad-hoc') : tr('From plan')) + '</div></div>'
       + (o.adHoc
         ? '<input class="sp-field" id="sp-complete-chem" value="' + esc(o.chemicalName || '') + '"/>'
         : '<div class="sp-card"><div style="font-weight:800;">' + esc(bi(kit.name, kit.nameEs) || o.chemicalName) + '</div>'
           + '<div class="sp-muted">' + esc(bi(o.chemicalName, o.chemicalNameEs) || bi(kit.chemicalName, kit.chemicalNameEs)) + '</div></div>'
           + '<input type="hidden" id="sp-complete-chem" value="' + esc(o.chemicalName || '') + '"/>')
-      + '<button type="button" class="sp-tab" style="margin-bottom:10px;" onclick="sprayToggleAdHoc()">' + esc(tr('Ad-hoc')) + ' / No programado</button>'
-      + '<div class="sp-label">' + esc(tr('What Was Treated')) + ' / Qué se trató *</div>'
+      + '<button type="button" class="sp-tab" style="margin-bottom:10px;" onclick="sprayToggleAdHoc()">' + esc(tr('Ad-hoc')) + '</button>'
+      + '<div class="sp-label">' + esc(tr('What Was Treated')) + ' *</div>'
       + '<div class="sp-chips">' + chips + '</div>'
       + '<input class="sp-field" id="sp-complete-area" value="' + esc(lang() === 'es' ? (o.treatedAreaEs || o.treatedArea || '') : (o.treatedArea || '')) + '"/>'
-      + '<div class="sp-muted">' + esc(tr('Visible to homeowner')) + ' / Visible para el cliente</div>'
+      + '<div class="sp-muted">' + esc(tr('Visible to homeowner')) + '</div>'
       + '<div class="sp-split"><div class="sp-mini"><div class="sp-label">' + esc(tr('Date Applied')) + '</div>'
       + '<div style="font-weight:800;margin-top:4px;">' + esc(todayISO()) + '</div>'
       + '<div class="sp-muted">' + esc(tr('Auto-filled')) + '</div></div>'
@@ -1366,12 +1363,12 @@
     var kit = findKit(o.kitId) || {};
     var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
       + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button></div>'
-      + '<div class="sp-title">View Mix & 3 Photos / Ver mezcla y 3 fotos</div>'
+      + '<div class="sp-title">' + esc(tr('View Mix & 3 Photos')) + '</div>'
       + mixPhotosHtml(kit)
       + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Grab this chemical')) + ': ' + esc(bi(kit.chemicalName, kit.chemicalNameEs)) + '</div>'
       + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Measure this amount')) + ': ' + esc(bi(kit.amountText, kit.amountTextEs)) + '</div>'
       + '<div style="font-size:15px;font-weight:800;">' + esc(tr('Use this jug')) + ': ' + esc(bi(kit.jugName, kit.jugNameEs)) + '</div>'
-      + (S().kitNeedsTankClean(kit) ? '<div class="sp-rule">⚠ Tank Clean / Limpia el tanque</div>' : '')
+      + (S().kitNeedsTankClean(kit) ? '<div class="sp-rule">⚠ ' + esc(tr('Tank Clean')) + '</div>' : '')
       + (bi(kit.mixNotes, kit.mixNotesEs) ? '<div class="sp-muted" style="margin-top:8px;">' + esc(bi(kit.mixNotes, kit.mixNotesEs)) + '</div>' : '')
       + '<button class="sp-tab" style="margin-top:12px;" onclick="sprayOpenGuide()">' + esc(tr('How to spray')) + '</button>';
     overlayRoot().innerHTML = html;
@@ -1407,7 +1404,7 @@
     var html = '<div class="sp-head"><button class="sp-tab" onclick="sprayCloseOverlay()">' + esc(tr('Back')) + '</button>'
       + '<button class="sp-tab" onclick="sprayToggleLang()">' + (lang() === 'es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button></div>'
       + '<div class="sp-title">' + esc(tr('Log Follow-Up Check')) + '</div>'
-      + '<div class="sp-muted" style="margin-bottom:8px;">Registrar revisión · ' + esc(plan.propName || '') + ' · ' + esc(S().kitLabel(kit, lang())) + '</div>'
+      + '<div class="sp-muted" style="margin-bottom:8px;">' + esc(tr('Log Follow-Up Check')) + ' · ' + esc(plan.propName || '') + ' · ' + esc(S().kitLabel(kit, lang())) + '</div>'
       + '<div class="sp-card"><div class="sp-shot-label">' + esc(tr('Log Follow-Up Check')) + '</div>'
       + (src ? '<img class="sp-shot" src="' + esc(src) + '" alt=""/>' : '<div class="sp-muted">' + esc(tr('Take a follow-up photo first.')) + '</div>')
       + '<div class="sp-row" style="margin-top:8px;">'

@@ -33,7 +33,20 @@
   }
 
   function crewPhotoMsg(en, es) {
-    return String(en || '') + ' · ' + String(es || '');
+    try {
+      if (root.LangDisplay && typeof root.LangDisplay.uiMsg === 'function') {
+        return root.LangDisplay.uiMsg(en, es);
+      }
+    } catch (e) {}
+    try {
+      var st = root.state;
+      if (st && st.role && st.role !== 'manager') {
+        var lang = 'es';
+        try { lang = (root.localStorage && root.localStorage.getItem('dl_crew_lang')) || 'es'; } catch (e2) {}
+        return lang === 'en' ? String(en || es || '') : String(es || en || '');
+      }
+    } catch (e3) {}
+    return String(en || es || '');
   }
 
   function showCrewWoError(en, es) {

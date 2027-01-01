@@ -327,7 +327,7 @@ test('route load-out card omits Sprays to Bring Today when only follow-up checks
   assert.equal(html.includes('Sprays to Bring Today'), false);
   assert.equal(html.includes('Químicos para traer hoy'), false);
   assert.match(html, /Follow-Up Checks Today \(No Spray Needed\)/);
-  assert.match(html, /Revisiones con foto hoy \(sin químico\)/);
+  assert.equal(html.includes('Revisiones con foto hoy (sin químico)'), false);
   assert.match(html, /Oak Court/);
   assert.match(html, /Front and side turf/);
   assert.match(html, /Log Follow-Up Check/);

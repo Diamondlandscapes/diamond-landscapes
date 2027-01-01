@@ -1245,7 +1245,7 @@ function queuePendingPhoto(entry) {
     list.push(entry);
     return _ppSave(list);
   }).then(function() {
-    toast('📷 Photo saved on this phone, will upload · Foto guardada, se subirá');
+    toast((typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('📷 Photo saved on this phone, will upload', '📷 Foto guardada, se subirá') : '📷 Photo saved on this phone, will upload');
     setTimeout(retryPendingPhotos, 20000);
   });
 }
@@ -1353,7 +1353,7 @@ function showUploadError(msg, path) {
   var dismiss = (typeof crewPhotoMsg === 'function')
     ? crewPhotoMsg('Tap to dismiss', 'Toque para cerrar')
     : t('Tap to dismiss');
-  b.innerHTML = '<div style="font-weight:800;margin-bottom:4px;">⚠️ ' + title + '</div><div style="opacity:.95;word-break:break-word;">' + String(msg || 'Unknown error · Error desconocido').replace(/</g,'&lt;') + '</div><div style="opacity:.7;font-size:11px;margin-top:4px;">' + dismiss + '</div>';
+  b.innerHTML = '<div style="font-weight:800;margin-bottom:4px;">⚠️ ' + title + '</div><div style="opacity:.95;word-break:break-word;">' + String(msg || ((typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('Unknown error', 'Error desconocido') : 'Unknown error')).replace(/</g,'&lt;') + '</div><div style="opacity:.7;font-size:11px;margin-top:4px;">' + dismiss + '</div>';
   b.onclick = function() { b.remove(); };
   document.body.appendChild(b);
   setTimeout(function() { if (b.parentNode) b.remove(); }, 15000);
@@ -1363,7 +1363,7 @@ function uploadPhotoToStorage(base64Data, storagePath, onSuccess, onError, quiet
   if (window._dlFixture) { if (onError) onError('fixture'); return; }
   if (!_fbReady || !_storage) {
     // Fallback: keep photo local if storage not ready
-    if (!quiet) showUploadError('Firebase Storage not ready (still connecting, or offline). Try again in a moment. · El almacenamiento no está listo. Intente de nuevo en un momento.', storagePath);
+    if (!quiet) showUploadError((typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('Firebase Storage not ready (still connecting, or offline). Try again in a moment.', 'El almacenamiento no está listo. Intente de nuevo en un momento.') : 'Firebase Storage not ready (still connecting, or offline). Try again in a moment.', storagePath);
     onError('Firebase Storage not ready');
     return;
   }

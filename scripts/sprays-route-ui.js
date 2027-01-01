@@ -35,7 +35,10 @@
   }
 
   function both(en, es) {
-    return en + ' / ' + es;
+    var U = ui();
+    var lang = (U && typeof U.lang === 'function') ? U.lang() : 'en';
+    if (typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) return LangDisplay.uiMsg(en, es, lang);
+    return lang === 'es' ? (es || en) : (en || es);
   }
 
   function propName(row) {
