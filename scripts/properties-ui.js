@@ -452,15 +452,17 @@ function openDashStopsList(completedOnly) {
                 + (s.completedServices&&s.completedServices.length ? '<div style="font-size:10px;color:var(--text3);">' + s.completedServices.join(', ') + '</div>' : '')
               + '</div>'
               + '<div style="display:flex;align-items:center;gap:8px;">'
-                + (s.completedPhoto ? '<i class="ti ti-photo" style="font-size:14px;color:var(--text3);"></i>' : '')
+                + ((s.completedPhoto || s.completedPhotoFront || s.completedPhotoBack) ? '<i class="ti ti-photo" style="font-size:14px;color:var(--text3);"></i>' : '')
                 + '<span class="badge badge-green">Done</span>'
               + '</div>'
             + '</div>'
             // Expandable section with photo
             + '<div id="stop-exp-' + stopId + '" style="display:none;padding:0 14px 12px;">'
-              + (s.completedPhoto
+              + ((typeof StopYardPhotos !== 'undefined' && (s.completedPhoto || s.completedPhotoFront || s.completedPhotoBack))
+                ? StopYardPhotos.stopPhotosHtml(s, { lang: 'en', name: prop ? prop.name : '' })
+                : (s.completedPhoto
                 ? '<img src="' + s.completedPhoto + '" referrerpolicy="no-referrer" onclick="openPhoto(\'' + s.completedPhoto + '\',\'' + (prop?prop.name:'') + ' — Completion Photo\')" style="width:100%;height:auto;border-radius:8px;cursor:zoom-in;display:block;margin-bottom:6px;" onerror="this.style.display=\'none\'"/>'
-                : '<div style="font-size:12px;color:var(--text4);padding:8px 0;">No photo for this stop</div>')
+                : '<div style="font-size:12px;color:var(--text4);padding:8px 0;">No photo for this stop</div>'))
               + (s.completedNotes ? '<div style="font-size:12px;color:var(--text2);margin-top:4px;font-style:italic;">"' + s.completedNotes + '"</div>' : '')
             + '</div>'
           + '</div>';
@@ -777,7 +779,7 @@ function saveRescheduleRoute(routeId) {
     copy.day  = d.toLocaleDateString('en-US', { weekday: 'long' });
     copy.name = newName || r.name;
     (copy.stops||[]).forEach(function(s) {
-      s.completed = false; s.completedAtISO = ''; s.completedPhoto = '';
+      s.completed = false; s.completedAtISO = ''; s.completedPhoto = ''; s.completedPhotoFront = ''; s.completedPhotoBack = '';
       s.completedServices = []; s.navigateTappedAtISO = ''; s.estimatedDriveMinutes = null; s.estimatedArrivalAtISO = '';
     });
     state.routes.push(copy);
@@ -1571,7 +1573,7 @@ function getPropertyHistory(propId) {
       if (!alreadyLogged) stopVisits.push({
         id: r.id+'_stop', date: s.completedAt, crewName: s.completedBy||'Crew',
         services: s.completedServices||[], notes: s.completedNotes||'',
-        photo: s.completedPhoto||'', routeId: r.id, _fromStop: true
+        photo: s.completedPhoto||'', photoFront: s.completedPhotoFront||'', photoBack: s.completedPhotoBack||'', routeId: r.id, _fromStop: true
       });
     }
   });
@@ -1603,12 +1605,14 @@ function getPropertyHistory(propId) {
           + '</div>'
         : '')
       + (v.notes ? '<div style="font-size:11px;color:var(--text3);margin-bottom:6px;">' + v.notes + '</div>' : '')
-      + (v.photo && (v.photo.startsWith('http') || v.photo.startsWith('data:'))
+      + ((typeof StopYardPhotos !== 'undefined' && (v.photoFront || v.photoBack || v.photo))
+        ? StopYardPhotos.logPhotosHtml(v, { lang: 'en', title: 'Service Photo — ' + (v.date || '') })
+        : (v.photo && (v.photo.startsWith('http') || v.photo.startsWith('data:'))
         ? '<div style="margin-top:8px;cursor:zoom-in;" onclick="openPhoto(\'' + v.photo.replace(/'/g,"\\'") + '\',\'Service Photo — ' + v.date + '\')">'
             + '<img src="' + v.photo + '" referrerpolicy="no-referrer" style="width:100%;height:auto;border-radius:8px;display:block;" />'
             + '<div style="font-size:10px;color:var(--text3);text-align:center;padding:3px 0;">Tap to view full size</div>'
           + '</div>'
-        : '')
+        : ''))
       + (v.flags&&v.flags.length
         ? '<div style="font-size:11px;color:var(--red);margin-top:6px;">⚑ ' + v.flags.join(', ') + '</div>'
         : '')

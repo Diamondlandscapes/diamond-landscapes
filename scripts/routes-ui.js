@@ -176,6 +176,8 @@ function resetAllRoutes() {
         s.completedServices  = [];
         s.completedNotes     = '';
         s.completedPhoto     = '';
+        s.completedPhotoFront = '';
+        s.completedPhotoBack = '';
         count++;
       }
     });
@@ -364,7 +366,7 @@ function openRouteDetail(id) {
   } else {
     stops.forEach((origStop,i) => {
       const s = (!r.date && origStop.completed && typeof stopCompletedOn === 'function' && !stopCompletedOn(r, origStop, new Date()))
-        ? Object.assign({}, origStop, { completed: false, completedAt: '', completedAtISO: '', completedBy: '', completedServices: [], completedNotes: '', completedPhoto: '' })
+        ? Object.assign({}, origStop, { completed: false, completedAt: '', completedAtISO: '', completedBy: '', completedServices: [], completedNotes: '', completedPhoto: '', completedPhotoFront: '', completedPhotoBack: '' })
         : origStop;
       const prop = state.properties.find(p => p.id === s.propId);
       const flags = state.flags.filter(f => f.propId === s.propId && !f.resolved);
@@ -449,7 +451,7 @@ function openRouteDetail(id) {
                   ${s.completedBy?`<div style="font-size:11px;color:var(--text3);">by ${s.completedBy}</div>`:''}
                   ${(s.completedServices||[]).length?`<div style="font-size:11px;color:var(--text3);margin-top:4px;">✓ ${s.completedServices.join(', ')}</div>`:''}
                   ${s.completedNotes?`<div style="font-size:11px;color:var(--text3);margin-top:4px;font-style:italic;">"${s.completedNotes}"</div>`:''}
-                  ${s.completedPhoto?`<img src="${s.completedPhoto}" referrerpolicy="no-referrer" onclick="openPhoto('${s.completedPhoto}','${prop?.name||''} — Completion Photo')" style="width:100%;border-radius:8px;max-height:180px;object-fit:cover;margin-top:8px;cursor:zoom-in;" />`:''}
+                  ${typeof StopYardPhotos !== 'undefined' ? StopYardPhotos.stopPhotosHtml(s, { lang: (state.role !== 'manager' && getCrewLang() === 'es') ? 'es' : 'en', name: prop?.name || '' }) : (s.completedPhoto?`<img src="${s.completedPhoto}" referrerpolicy="no-referrer" onclick="openPhoto('${s.completedPhoto}','${prop?.name||''} — Completion Photo')" style="width:100%;border-radius:8px;max-height:180px;object-fit:cover;margin-top:8px;cursor:zoom-in;" />`:'')}
                   ${state.role==='manager'?`<button class="btn btn-outline" onclick="markStopDone('${r.id}','${s.propId}')" style="margin-top:8px;font-size:12px;color:var(--red);border-color:var(--red);">↩ Reopen</button>`:''}
                 </div>`
               : `${jobCostArrivedControl(r.id, s)}${typeof healthReportLockNoteHtml === 'function' ? healthReportLockNoteHtml(s.propId) : ''}<button class="btn btn-green" onclick="openStopCompletion('${r.id}','${s.propId}')" ${typeof healthReportBlocksStop === 'function' && healthReportBlocksStop(s.propId) ? 'disabled' : ''} style="margin-top:10px;font-size:13px;${typeof healthReportBlocksStop === 'function' && healthReportBlocksStop(s.propId) ? 'opacity:.45;cursor:not-allowed;' : ''}">📷 ${t('Complete Job')}</button>`}
@@ -3293,6 +3295,8 @@ function openStopCompletion(routeId, propId) {
     flagIdx:    0,
     flagResolutions: [],
     photo:      null,
+    photoFront: null,
+    photoBack:  null,
     services:   [],
     notes:      '',
     newFlags:   [],
@@ -3339,7 +3343,7 @@ function renderStopCompletionSheet(c) {
           + '<div style="font-size:15px;font-weight:800;">' + (c.prop.name||'') + '</div>'
           + '<div style="font-size:11px;color:var(--text3);">' + (c.prop.address||'') + '</div>'
         + '</div>'
-        + '<div style="font-size:11px;color:var(--text3);text-align:right;">' + (stepIdx+1) + ' of ' + steps.length + '</div>'
+        + '<div style="font-size:11px;color:var(--text3);text-align:right;">' + (stepIdx+1) + ' ' + t('of') + ' ' + steps.length + '</div>'
       + '</div>'
       + '<div style="background:var(--bg4);border-radius:6px;height:4px;overflow:hidden;">'
         + '<div style="height:100%;width:' + stepPct + '%;background:linear-gradient(90deg,var(--green3),var(--lime));transition:width .3s;"></div>'
@@ -3420,14 +3424,43 @@ function renderStopCompletionSheet(c) {
   }
   else if (c.step === 'photo') {
     var photoRequired = state.role !== 'manager'; // photo requirement only applies to crew
-    html += '<div style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6;">' + (photoRequired ? t('Take a photo of the property before starting work. This is required to complete the job.') : t('Take a photo of the property before starting work.') + ' (Optional for managers)') + '</div>'
-      + '<label id="sca-photo-zone" style="display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg3);border:2px dashed var(--border2);border-radius:14px;padding:32px 20px;cursor:pointer;margin-bottom:16px;text-align:center;">'
-        + '<div id="sca-photo-icon" style="font-size:48px;margin-bottom:10px;">' + (c.photo?'✅':'📷') + '</div>'
-        + '<div id="sca-photo-label" style="font-size:14px;font-weight:700;color:' + (c.photo?'var(--green)':'var(--text2)') + ';">' + (c.photo?t('Photo taken! Tap to retake'):t('Tap to take property photo')) + '</div>'
-        + '<input type="file" id="sca-photo-input" accept="image/*" capture="environment" style="display:none;"/>'
-      + '</label>'
-      + (c.photo ? '<img src="' + c.photo + '" style="width:100%;border-radius:10px;max-height:220px;object-fit:cover;margin-bottom:16px;"/>' : '')
-      + '<button onclick="sca_nextStep()" ' + (!c.photo && photoRequired?'disabled style="opacity:.4;cursor:not-allowed;"':'') + ' class="btn btn-green" style="width:100%;">' + t('Continue →') + '</button>';
+    var twoYard = typeof StopYardPhotos !== 'undefined' && StopYardPhotos.isResidentialStop(c.prop);
+    var photosReady = typeof StopYardPhotos !== 'undefined'
+      ? StopYardPhotos.completionPhotosReady(c, state.role)
+      : (!photoRequired || !!c.photo);
+    if (twoYard) {
+      var yardLang = (state.role !== 'manager' && typeof getCrewLang === 'function' && getCrewLang() === 'es') ? 'es' : 'en';
+      html += '<div style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6;">'
+        + (photoRequired
+          ? t('Take 2 photos: one of the front yard and one of the backyard. Both are required to complete the job.')
+          : t('Take 2 photos: one of the front yard and one of the backyard.') + ' (Optional for managers)')
+        + '</div>';
+      StopYardPhotos.SLOTS.forEach(function(slot) {
+        var shot = slot.key === 'front' ? c.photoFront : c.photoBack;
+        var label = StopYardPhotos.slotLabel(slot, yardLang);
+        html += '<div style="font-size:13px;font-weight:800;margin:0 0 8px;">' + label + '</div>'
+          + '<label class="sca-yard-photo-zone" data-slot="' + slot.key + '" style="display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg3);border:2px dashed var(--border2);border-radius:14px;padding:22px 16px;cursor:pointer;margin-bottom:10px;text-align:center;">'
+            + '<div style="font-size:36px;margin-bottom:8px;">' + (shot ? '✅' : '📷') + '</div>'
+            + '<div style="font-size:14px;font-weight:700;color:' + (shot ? 'var(--green)' : 'var(--text2)') + ';">' + (shot ? t('Photo taken! Tap to retake') : t('Tap to take this photo')) + '</div>'
+            + '<input type="file" class="sca-yard-photo-input" data-slot="' + slot.key + '" accept="image/*" capture="environment" style="display:none;"/>'
+          + '</label>'
+          + (shot ? '<img src="' + shot + '" style="width:100%;border-radius:10px;max-height:180px;object-fit:cover;margin-bottom:14px;"/>' : '');
+      });
+      if (photoRequired && !photosReady) {
+        html += '<div id="sca-yard-photo-required" style="font-size:13px;font-weight:700;color:var(--red);margin-bottom:12px;">'
+          + t('Add the front yard photo and the backyard photo to complete.') + '</div>';
+      }
+      html += '<button onclick="sca_nextStep()" ' + (!photosReady ? 'disabled style="opacity:.4;cursor:not-allowed;"' : '') + ' class="btn btn-green" style="width:100%;">' + t('Continue →') + '</button>';
+    } else {
+      html += '<div style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6;">' + (photoRequired ? t('Take a photo of the property before starting work. This is required to complete the job.') : t('Take a photo of the property before starting work.') + ' (Optional for managers)') + '</div>'
+        + '<label id="sca-photo-zone" style="display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--bg3);border:2px dashed var(--border2);border-radius:14px;padding:32px 20px;cursor:pointer;margin-bottom:16px;text-align:center;">'
+          + '<div id="sca-photo-icon" style="font-size:48px;margin-bottom:10px;">' + (c.photo?'✅':'📷') + '</div>'
+          + '<div id="sca-photo-label" style="font-size:14px;font-weight:700;color:' + (c.photo?'var(--green)':'var(--text2)') + ';">' + (c.photo?t('Photo taken! Tap to retake'):t('Tap to take property photo')) + '</div>'
+          + '<input type="file" id="sca-photo-input" accept="image/*" capture="environment" style="display:none;"/>'
+        + '</label>'
+        + (c.photo ? '<img src="' + c.photo + '" style="width:100%;border-radius:10px;max-height:220px;object-fit:cover;margin-bottom:16px;"/>' : '')
+        + '<button onclick="sca_nextStep()" ' + (!c.photo && photoRequired?'disabled style="opacity:.4;cursor:not-allowed;"':'') + ' class="btn btn-green" style="width:100%;">' + t('Continue →') + '</button>';
+    }
   }
 
   // ── STEP: SERVICES ──────────────────────────────────────────────────────
@@ -3558,7 +3591,17 @@ function renderStopCompletionSheet(c) {
     html += '<div style="font-size:13px;color:var(--text2);margin-bottom:16px;">' + t('Review and confirm everything looks correct before submitting.') + '</div>';
 
     // Photo preview
-    if (c.photo) {
+    if (typeof StopYardPhotos !== 'undefined' && StopYardPhotos.isResidentialStop(c.prop) && (c.photoFront || c.photoBack)) {
+      var previewLang = (state.role !== 'manager' && typeof getCrewLang === 'function' && getCrewLang() === 'es') ? 'es' : 'en';
+      if (c.photoFront) {
+        html += '<div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px;">' + StopYardPhotos.slotLabel(StopYardPhotos.SLOTS[0], previewLang) + '</div>'
+          + '<img src="' + c.photoFront + '" style="width:100%;border-radius:12px;max-height:180px;object-fit:cover;margin-bottom:10px;"/>';
+      }
+      if (c.photoBack) {
+        html += '<div style="font-size:11px;font-weight:700;color:var(--text3);margin-bottom:4px;">' + StopYardPhotos.slotLabel(StopYardPhotos.SLOTS[1], previewLang) + '</div>'
+          + '<img src="' + c.photoBack + '" style="width:100%;border-radius:12px;max-height:180px;object-fit:cover;margin-bottom:14px;"/>';
+      }
+    } else if (c.photo) {
       html += '<img src="' + c.photo + '" style="width:100%;border-radius:12px;max-height:180px;object-fit:cover;margin-bottom:14px;"/>';
     }
 
@@ -3663,6 +3706,22 @@ function renderStopCompletionSheet(c) {
         compressPhoto(dataUrl, 1200, 0.90, function(compressed) {
           c.photo = compressed;
           renderStopCompletionSheet(c);
+        });
+      });
+    });
+    document.querySelectorAll('.sca-yard-photo-input').forEach(function(yardInp) {
+      yardInp.addEventListener('change', function() {
+        var file = this.files[0]; if (!file) return;
+        var slot = yardInp.dataset.slot === 'back' ? 'back' : 'front';
+        readFileAsDataUrl(file, function(dataUrl) {
+          if (!dataUrl) return;
+          compressPhoto(dataUrl, 1200, 0.90, function(compressed) {
+            var live = _getComp(); if (!live) return;
+            if (slot === 'back') live.photoBack = compressed;
+            else live.photoFront = compressed;
+            live.photo = live.photoFront || live.photo;
+            renderStopCompletionSheet(live);
+          });
         });
       });
     });
@@ -3783,6 +3842,12 @@ window.sca_nextStep = function() {
     var notesEl = document.getElementById('sca-notes');
     if (notesEl) c.notes = notesEl.value.trim();
   }
+  if (c.step === 'photo' && typeof StopYardPhotos !== 'undefined' && !StopYardPhotos.completionPhotosReady(c, state.role)) {
+    toast(StopYardPhotos.needsTwoYardPhotos(c.prop, state.role)
+      ? t('Add the front yard photo and the backyard photo to complete.')
+      : t('Take a photo of the property before starting work. This is required to complete the job.'));
+    return;
+  }
   var steps = stopCompletionSteps(c);
   var idx = steps.indexOf(c.step);
   if (idx < steps.length - 1) { c.step = steps[idx + 1]; renderStopCompletionSheet(c); }
@@ -3870,29 +3935,45 @@ window.sca_removeNewFlag = function(idx) {
 };
 
 // ── Final Submit ─────────────────────────────────────────────────────────
+function uploadStopPhotoWithTimeout(dataUrl, path) {
+  if (!dataUrl) return Promise.resolve('');
+  return Promise.race([
+    new Promise(function(resolve) {
+      uploadPhotoToStorage(dataUrl, path, resolve, function(){ resolve(''); });
+    }),
+    new Promise(function(resolve) { setTimeout(function(){ resolve(''); }, 15000); })
+  ]).catch(function() { return ''; });
+}
+
 window.sca_submit = async function() {
   var c = _getComp();
   if (!c) { toast('Error: lost completion state — please try again'); return; }
+  if (typeof StopYardPhotos !== 'undefined' && !StopYardPhotos.completionPhotosReady(c, state.role)) {
+    toast(StopYardPhotos.needsTwoYardPhotos(c.prop, state.role)
+      ? t('Add the front yard photo and the backyard photo to complete.')
+      : t('Take a photo of the property before starting work. This is required to complete the job.'));
+    return;
+  }
   var btn = document.getElementById('sca-submit-btn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+  if (btn) { btn.disabled = true; btn.textContent = t('Saving...'); }
 
   var crew = c.crew;
   var crewName = crew ? crew.name : 'Crew';
   var today = new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
   var now   = new Date().toLocaleString('en-US');
+  var twoYard = typeof StopYardPhotos !== 'undefined' && StopYardPhotos.isResidentialStop(c.prop);
+  var stamp = Date.now();
 
-  // 1. Upload property photo to Firebase Storage (with 15s timeout)
+  // 1. Upload property photo(s) to Firebase Storage (with 15s timeout)
   var photoUrl = '';
-  if (c.photo) {
-    try {
-      photoUrl = await Promise.race([
-        new Promise(function(resolve) {
-          var path = 'photos/stops/' + c.propId + '_' + Date.now() + '.jpg';
-          uploadPhotoToStorage(c.photo, path, resolve, function(){ resolve(''); });
-        }),
-        new Promise(function(resolve) { setTimeout(function(){ resolve(''); }, 15000); })
-      ]);
-    } catch(e) { photoUrl = ''; }
+  var photoFrontUrl = '';
+  var photoBackUrl = '';
+  if (twoYard) {
+    photoFrontUrl = await uploadStopPhotoWithTimeout(c.photoFront, 'photos/stops/' + c.propId + '_front_' + stamp + '.jpg');
+    photoBackUrl = await uploadStopPhotoWithTimeout(c.photoBack, 'photos/stops/' + c.propId + '_back_' + stamp + '.jpg');
+    photoUrl = photoFrontUrl;
+  } else if (c.photo) {
+    photoUrl = await uploadStopPhotoWithTimeout(c.photo, 'photos/stops/' + c.propId + '_' + stamp + '.jpg');
   }
 
   // 2. Build service log entry for the property
@@ -3907,6 +3988,8 @@ window.sca_submit = async function() {
     skippedServices: c.skippedPeriodic || {},
     notes:           c.notes,
     photo:           photoUrl || '', // never a data: URL in Firestore; the queued upload fills it in
+    photoFront:      twoYard ? (photoFrontUrl || '') : '',
+    photoBack:       twoYard ? (photoBackUrl || '') : '',
     flags:           c.newFlags.map(function(nf){return nf.service;}),
     checklist:       Object.keys(c.checklistDone||{}).map(function(id){
       var item = (c.checklist||[]).find(function(i){return i.id===id;});
@@ -3939,7 +4022,9 @@ window.sca_submit = async function() {
     target.completedBy = crewName;
     target.completedServices = c.services;
     target.completedNotes = c.notes;
-    target.completedPhoto = photoUrl || c.photo || '';
+    target.completedPhoto = photoUrl || (twoYard ? (c.photoFront || '') : (c.photo || ''));
+    target.completedPhotoFront = twoYard ? (photoFrontUrl || c.photoFront || '') : '';
+    target.completedPhotoBack = twoYard ? (photoBackUrl || c.photoBack || '') : '';
     if (weekKey) target.completedWeekKey = weekKey;
   }
   if (r) {
@@ -3963,10 +4048,22 @@ window.sca_submit = async function() {
     }
   }
   // Photo didn't upload in time — keep it and keep retrying instead of losing it
-  if (c.photo && !photoUrl) {
-    queuePendingPhoto({ kind:'stop', dataUrl:c.photo, path:'photos/stops/' + c.propId + '_' + Date.now() + '.jpg',
+  var pendingWeek = (r && !r.date && typeof getWeekKey === 'function') ? getWeekKey(r.id, new Date()) : '';
+  if (twoYard) {
+    if (c.photoFront && !photoFrontUrl) {
+      await queuePendingPhoto({ kind:'stop', field:'completedPhotoFront', dataUrl:c.photoFront,
+        path:'photos/stops/' + c.propId + '_front_' + Date.now() + '.jpg',
+        recordId:c.routeId, propId:c.propId, logEntryId:logEntry.id, weekKey: pendingWeek });
+    }
+    if (c.photoBack && !photoBackUrl) {
+      await queuePendingPhoto({ kind:'stop', field:'completedPhotoBack', dataUrl:c.photoBack,
+        path:'photos/stops/' + c.propId + '_back_' + Date.now() + '.jpg',
+        recordId:c.routeId, propId:c.propId, logEntryId:logEntry.id, weekKey: pendingWeek });
+    }
+  } else if (c.photo && !photoUrl) {
+    await queuePendingPhoto({ kind:'stop', dataUrl:c.photo, path:'photos/stops/' + c.propId + '_' + Date.now() + '.jpg',
       recordId:c.routeId, propId:c.propId, logEntryId:logEntry.id,
-      weekKey: (r && !r.date && typeof getWeekKey === 'function') ? getWeekKey(r.id, new Date()) : '' });
+      weekKey: pendingWeek });
   }
 
   // 5. Process flag resolutions
@@ -4440,6 +4537,8 @@ function markStopDone(routeId, propId) {
   s.completedServices = [];
   s.completedNotes    = '';
   s.completedPhoto    = '';
+  s.completedPhotoFront = '';
+  s.completedPhotoBack = '';
   s.completedWeekKey  = '';
   saveAndSync('routes', r);
   if (!r.date && typeof getWeekKey === 'function' && state.routeWeeks && !Array.isArray(state.routeWeeks)) {
@@ -4447,7 +4546,7 @@ function markStopDone(routeId, propId) {
     var ws = wk && (wk.stops || []).find(function(x) { return x.propId === propId; });
     if (ws) {
       ws.completed = false; ws.completedAt = ''; ws.completedAtISO = ''; ws.completedBy = '';
-      ws.completedServices = []; ws.completedNotes = ''; ws.completedPhoto = ''; ws.completedWeekKey = '';
+      ws.completedServices = []; ws.completedNotes = ''; ws.completedPhoto = ''; ws.completedPhotoFront = ''; ws.completedPhotoBack = ''; ws.completedWeekKey = '';
       if (typeof persistWeekInstance === 'function') persistWeekInstance(wk);
     }
   }
@@ -4784,6 +4883,7 @@ var UI_ES = {
   // Stop completion flow
   'OPEN FLAG':                    'BANDERA ABIERTA',
   'OF':                           'DE',
+  'of':                           'de',
   'General':                      'General',
   'Other':                        'Otro',
   'Was this issue addressed today?': '¿Se solucionó este problema hoy?',
@@ -4806,6 +4906,13 @@ var UI_ES = {
   'Take a photo of the property before starting work. This is required to complete the job.': 'Toma una foto de la propiedad antes de comenzar a trabajar. Esto es obligatorio para completar el trabajo.',
   'Photo taken! Tap to retake':   '¡Foto tomada! Toca para repetir',
   'Tap to take property photo':   'Toca para tomar la foto de la propiedad',
+  'Take 2 photos: one of the front yard and one of the backyard. Both are required to complete the job.': 'Toma 2 fotos: una del jardín delantero y una del patio trasero. Las dos son obligatorias para completar el trabajo.',
+  'Take 2 photos: one of the front yard and one of the backyard.': 'Toma 2 fotos: una del jardín delantero y una del patio trasero.',
+  'Tap to take this photo':       'Toca para tomar esta foto',
+  'Add the front yard photo and the backyard photo to complete.': 'Agrega la foto del jardín delantero y la del patio trasero para completar.',
+  'Front yard':                   'Jardín delantero',
+  'Backyard':                     'Patio trasero',
+  'Saving...':                    'Guardando...',
   'Select all services performed today. At least one is required.': 'Selecciona todos los servicios realizados hoy. Se requiere al menos uno.',
   'ASSIGNED SERVICES':            'SERVICIOS ASIGNADOS',
   'LAST VISIT THIS MONTH':        'ÚLTIMA VISITA ESTE MES',

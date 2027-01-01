@@ -39,6 +39,8 @@ function overlayWeekCompletions(route, instance, date) {
     s.completedServices = src.completedServices || [];
     s.completedNotes = src.completedNotes || '';
     s.completedPhoto = src.completedPhoto || '';
+    s.completedPhotoFront = src.completedPhotoFront || '';
+    s.completedPhotoBack = src.completedPhotoBack || '';
     s.completedWeekKey = src.completedWeekKey || getWeekKey(route.id, date);
     if (src.navigateTappedAtISO) s.navigateTappedAtISO = src.navigateTappedAtISO;
     changed = true;
@@ -113,6 +115,8 @@ function _clearStopCompletion(stop) {
   stop.completedServices = [];
   stop.completedNotes = '';
   stop.completedPhoto = '';
+  stop.completedPhotoFront = '';
+  stop.completedPhotoBack = '';
   stop.completedWeekKey = '';
 }
 
@@ -164,6 +168,8 @@ function stopsForToday(route, date) {
         completedServices: src.completedServices || [],
         completedNotes: src.completedNotes || '',
         completedPhoto: src.completedPhoto || '',
+        completedPhotoFront: src.completedPhotoFront || '',
+        completedPhotoBack: src.completedPhotoBack || '',
         completedWeekKey: src.completedWeekKey || '',
         navigateTappedAtISO: src.navigateTappedAtISO || s.navigateTappedAtISO || ''
       });
@@ -192,7 +198,7 @@ function _mergeWeekStops(localStops, remoteStops) {
     var prev = byId[s.propId];
     if (!prev) { byId[s.propId] = Object.assign({}, s); return; }
     if (s.completed && !prev.completed) byId[s.propId] = Object.assign({}, prev, s);
-    else if (s.completed && prev.completed && s.completedPhoto && !prev.completedPhoto) {
+    else if (s.completed && prev.completed && ((s.completedPhoto && !prev.completedPhoto) || (s.completedPhotoFront && !prev.completedPhotoFront) || (s.completedPhotoBack && !prev.completedPhotoBack))) {
       byId[s.propId] = Object.assign({}, prev, s);
     }
   }
