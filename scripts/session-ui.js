@@ -52,6 +52,7 @@ async function crewPasswordSignIn(name, pass) {
   await am.signInWithEmailAndPassword(window._fbAuth, user + CREW_EMAIL_DOMAIN, pass);
   window._authReady = true;
   try { localStorage.setItem('dl_crew_offline', '1'); sessionStorage.removeItem('dl_mgr_mode'); } catch (eF) {}
+  if (typeof _clearManagerRememberOnCrewLogin === 'function') _clearManagerRememberOnCrewLogin();
   if (!window._fsPersistent && _offlineReloadOnce()) return;
   _relistenBase();
 }
@@ -168,6 +169,9 @@ function _setCrewPhone(crewId, phone) {
 function _fsCacheMode() {
   try {
     if (sessionStorage.getItem('dl_mgr_mode') === '1') return 'memory';
+    // Remembered manager: keep Firestore memory-only so private data is not
+    // written to this phone, even if a crew login used the durable cache.
+    if (typeof _managerRemembered === 'function' && _managerRemembered()) return 'memory';
     return localStorage.getItem('dl_crew_offline') === '1' ? 'persistent' : 'memory';
   } catch (e) { return 'memory'; }
 }
@@ -360,6 +364,7 @@ function ls_showManager() {
   var b = document.getElementById('install-banner'); if (b) b.style.display = 'none';
   document.getElementById('ls-who').style.display     = 'none';
   document.getElementById('ls-manager').style.display = 'flex';
+  if (typeof _restoreManagerRememberChoice === 'function') _restoreManagerRememberChoice();
 }
 
 function ls_showCrew() {
@@ -490,9 +495,9 @@ function dismissLoginScreen(role) {
   }
 }
 
-// Splash again, crew selection cleared. Firebase Auth is left as-is so
-// live listeners survive an in-session manager ↔ crew switch. A reload
-// drops the in-memory manager user and requires email + password again.
+// Splash again, crew selection cleared. Crew and remembered manager
+// Firebase sessions end here. An unchecked manager session was already
+// memory-only; Sign out still clears the unlock flag.
 function signOut() {
   if (_isCrewSession() && window._fsPersistent && _fsUnsyncedCount() > 0) {
     if (!confirm('Some changes have not reached the office yet. They will sync when you have signal. Sign out anyway?\n\nAlgunos cambios aún no llegan a la oficina. Se enviarán cuando haya señal. ¿Cerrar sesión de todos modos?')) return;
@@ -500,6 +505,11 @@ function signOut() {
   // Per-crew logins (2026-12-14): signing out a crew member also ends their
   // Firebase login on this phone so the next person signs in as themselves.
   if (_isCrewSession()) { try { window._fbAuthMod.signOut(window._fbAuth).catch(function(){}); } catch (eSO) {} }
+  else if (typeof _endManagerFirebaseSession === 'function') { _endManagerFirebaseSession(); }
+  else {
+    window._managerSessionUnlocked = false;
+    try { if (window._fbAuthMod && window._fbAuth) window._fbAuthMod.signOut(window._fbAuth).catch(function(){}); } catch (eMgr) {}
+  }
   state.loggedInCrewId = null;
   if (typeof _clearReceptionistCalls === 'function') _clearReceptionistCalls();
   if (typeof _clearPropertyPrivate === 'function') _clearPropertyPrivate(); // RATE SPLIT: strip merged rates before the save() below caches state

@@ -1037,6 +1037,9 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
       <div id="ls-mgr-email-wrap" style="display:flex;width:100%;max-width:300px;flex-direction:column;gap:8px;">
         <input id="ls-mgr-email" type="email" autocomplete="username" placeholder="Manager email" class="inp" style="width:100%;box-sizing:border-box;"/>
         <input id="ls-mgr-pass" type="password" autocomplete="current-password" placeholder="Password" class="inp" style="width:100%;box-sizing:border-box;"/>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#8b949e;margin:2px 0 0;cursor:pointer;text-align:left;width:100%;">
+          <input type="checkbox" id="ls-mgr-remember" style="-webkit-appearance:checkbox;appearance:auto;width:18px;height:18px;accent-color:#3fb950;flex-shrink:0;"/> Remember this device
+        </label>
         <div id="ls-mgr-auth-error" style="font-size:12px;color:#f85149;text-align:center;min-height:16px;font-weight:600;"></div>
         <button onclick="managerEmailLogin()" style="width:100%;padding:13px;background:rgba(63,185,80,.12);border:1px solid rgba(63,185,80,.25);border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:700;color:#3fb950;cursor:pointer;">Sign in with email</button>
       </div>
@@ -1868,6 +1871,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
       <div id="login-who" style="display:flex;flex-direction:column;gap:10px;">
         <button class="btn btn-green" onclick="startManagerLogin()">👔 Manager Login</button>
         <button class="btn" style="background:linear-gradient(135deg,var(--blue),var(--teal));color:#fff;" onclick="startCrewLogin()">👷 Crew Login</button>
+        <button class="btn btn-outline" onclick="closeOverlay('login-overlay');signOut();">Sign out</button>
         <button class="btn btn-outline" onclick="closeOverlay('login-overlay')">Cancel</button>
       </div>
 
@@ -1955,7 +1959,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 <script src="scripts/sprays-ui.js?v=20261230a"></script>
 <script src="scripts/sprays-property-ui.js?v=20261230a"></script>
 <script src="scripts/schedule-model.js?v=20261218a"></script>
-<script src="scripts/app-core.js?v=20261229a"></script>
+<script src="scripts/app-core.js?v=20270101a"></script>
+<script src="scripts/manager-session.js?v=20270101a"></script>
 <script src="scripts/route-stop-notes.js?v=20261229l"></script>
 <script src="scripts/sprays-route-ui.js?v=20261229k"></script>
 <script src="scripts/routes-ui.js?v=20261230a"></script>
@@ -1965,8 +1970,9 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 <script src="scripts/field-ui.js?v=20261230a"></script>
 <script src="scripts/equipment-ui.js?v=20261218a"></script>
 <script src="scripts/import-ui.js?v=20261218a"></script>
-<script src="scripts/session-ui.js?v=20261218a"></script>
-<script src="scripts/firebase-sync.js?v=20261230a"></script>
+<script src="scripts/session-ui.js?v=20270101a"></script>
+<script src="scripts/firebase-sync.js?v=20270101a"></script>
+<script src="scripts/app-update.js?v=20270101a"></script>
 <script src="scripts/reports-ui.js?v=20261218a"></script>
 <script src="scripts/schedule-ui.js?v=20261218a"></script>
 <script src="scripts/calls-search.js?v=20261219a"></script>
@@ -1985,8 +1991,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
      IndexedDB can resolve while a later script is still downloading. -->
 <script src="scripts/attendance-ui.js?v=20261218a"></script>
 <script src="scripts/route-weeks.js?v=20261218a"></script>
-<script src="scripts/app-seed.js?v=20261230a"></script>
-<script src="scripts/app-boot.js?v=20261218a"></script>
+<script src="scripts/app-seed.js?v=20270101a"></script>
+<script src="scripts/app-boot.js?v=20270101a"></script>
 <script type="module" src="scripts/resident-portal-ui.js?v=20261210c"></script>
 
 <script>

@@ -698,13 +698,14 @@ function _listenCollection(name) {
 }
 
 // First Firebase auth emission on a page load, after any saved persistence
-// has been read. Manager view is never entered from this — email/password
-// on this load is the only way in (managerEmailLogin sets
-// _managerSessionUnlocked). A non-anonymous user here is a session left by
-// an older build that used local persistence; drop it, then anonymous
-// sign-in covers crew. Do not call anonymous sign-in on top of a user that
-// has not been signed out yet (that used to replace a restored manager).
+// has been read. Default: manager view is never entered from this —
+// email/password on this load is the only way in (managerEmailLogin sets
+// _managerSessionUnlocked). A remembered manager (opt-in) is the exception.
+// Do not call anonymous sign-in on top of a user that has not been signed
+// out yet (that used to replace a restored manager).
 function _authStartupPlan(user) {
+  var remembered = typeof _managerRemembered === 'function' && _managerRemembered();
+  if (typeof _managerAuthStartupPlan === 'function') return _managerAuthStartupPlan(user, remembered);
   // 2026-12-14: a crew member's own login stays signed in on the phone (local
   // persistence) until they sign out. Any other persisted password user
   // (manager) is still dropped: manager sessions are memory-only.
@@ -714,16 +715,15 @@ function _authStartupPlan(user) {
     anonSignIn: !user,
     dropPersistedUser: nonAnon,
     keepCrew: isCrew,
+    keepManager: false,
     email: nonAnon ? (user.email || '') : ''
   };
 }
 
-// Keep Firebase Auth in memory for this page only. browserSessionPersistence
-// survives reload (sessionStorage). browserLocalPersistence survives reload
-// and a new PWA open — that is the behavior the owner rejected. Signing out
-// on every load while still using local persistence also works, but the
-// restored token exists until signOut finishes and the next sign-in writes
-// it back to disk. Memory persistence means a reload has nothing to restore.
+// Keep Firebase Auth in memory for this page only unless the manager checked
+// "Remember this device". browserSessionPersistence survives reload
+// (sessionStorage). browserLocalPersistence survives reload and a new PWA
+// open. Memory persistence means a reload has nothing to restore.
 function _useInMemoryAuth(auth, authMod) {
   if (!auth || !authMod || !authMod.setPersistence || !authMod.inMemoryPersistence) {
     console.warn('Auth persistence: in-memory persistence unavailable');
@@ -843,10 +843,10 @@ function gsLoad() {
       // currentUser is null until the first onAuthStateChanged emission.
       // Wait for that emission before anonymous sign-in: signing in
       // anonymously on a synchronous null used to replace a persisted
-      // manager. A persisted non-anonymous user (older local persistence)
-      // is signed out first so this load starts at the splash, then
-      // persistence is switched to memory so the password sign-in below
-      // is not written to disk.
+      // manager. A persisted manager is signed out unless this device
+      // opted in to Remember this device. Otherwise persistence is
+      // switched to memory so the password sign-in below is not written
+      // to disk.
       var fbAuth = authMod.getAuth(fbApp);
       window._fbAuth = fbAuth; window._fbAuthMod = authMod;
       if (useEmu) {
@@ -883,10 +883,20 @@ function gsLoad() {
           // waits on this promise. Still skip if unlock raced ahead.
           if (window._managerSessionUnlocked) return;
           if (plan.keepCrew) return; // restored shared crew login: keep it (local persistence)
+          if (plan.keepManager && fbAuth.currentUser) {
+            if (typeof _unlockRememberedManager === 'function') _unlockRememberedManager(fbAuth.currentUser);
+            else {
+              window._managerSessionUnlocked = true;
+              window._managerAuthEmail = fbAuth.currentUser.email || '';
+            }
+            if (typeof _enterRememberedManager === 'function') _enterRememberedManager();
+            return;
+          }
           return _useInMemoryAuth(fbAuth, authMod);
         }).then(function() {
           if (window._managerSessionUnlocked) return;
           if (plan.keepCrew && fbAuth.currentUser) return;
+          if (plan.keepManager && fbAuth.currentUser) return;
           // Anonymous token is only for the version check before sign-in.
           // Crew data needs the crew login; manager data needs the manager login.
           if (!fbAuth.currentUser) return authMod.signInAnonymously(fbAuth);
@@ -899,38 +909,30 @@ function gsLoad() {
           if (_offlineAfterAuth()) return; // one-time reload into offline mode
           flushPendingWrites();
 
-          // Version management — fully automatic:
-          // 1. Always write current version to Firestore so all devices know latest
-          // 2. Only reload if Firestore has a NEWER version than what's running
-          // This means you only need to bump APP_VERSION in the code when deploying —
-          // Firestore updates itself, no manual config changes needed.
-          //
-          // NOTE: versions look like 'YYYY-MM-DD-vN'. Comparing them with plain
-          // string '>' breaks once N reaches double digits (e.g. 'v9' sorts
-          // ABOVE 'v10' as a string), which causes every device to think the
-          // other one is "newer" and reload forever. isVersionNewer() below
-          // compares the date and the vN number properly instead.
-          fsMod.getDoc(fsMod.doc(_db, 'config', 'app')).then(function(snap) {
-            var remoteVersion = snap.exists() ? (snap.data().version || '') : '';
-            // Always write our version — we are the latest deployment
-            if (!_isCrewSession()) fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){}); // manager-only write; crew/anon denial is expected (crew skip: offline it would sit in the queue)
-            // Only reload if remote is strictly newer than us (another device deployed something newer)
-            if (remoteVersion && remoteVersion !== APP_VERSION) {
-              if (isVersionNewer(remoteVersion, APP_VERSION)) {
-                console.log('Newer app version on server:', remoteVersion, '— reloading');
-                if ('caches' in window) {
-                  caches.keys().then(function(keys) {
-                    return Promise.all(keys.map(function(k) { return caches.delete(k); }));
-                  }).finally(function() { location.reload(true); });
-                } else {
-                  location.reload(true);
+          // Version management: check on open, then app-update.js repeats
+          // the check on foreground and every 5 minutes. A newer remote
+          // version reloads when idle, or shows a prompt during a form.
+          if (typeof startAppUpdateChecks === 'function') startAppUpdateChecks();
+          else {
+            fsMod.getDoc(fsMod.doc(_db, 'config', 'app')).then(function(snap) {
+              var remoteVersion = snap.exists() ? (snap.data().version || '') : '';
+              if (!_isCrewSession()) fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){});
+              if (remoteVersion && remoteVersion !== APP_VERSION) {
+                if (isVersionNewer(remoteVersion, APP_VERSION)) {
+                  console.log('Newer app version on server:', remoteVersion, '— reloading');
+                  if ('caches' in window) {
+                    caches.keys().then(function(keys) {
+                      return Promise.all(keys.map(function(k) { return caches.delete(k); }));
+                    }).finally(function() { location.reload(true); });
+                  } else {
+                    location.reload(true);
+                  }
                 }
               }
-            }
-          }).catch(function() {
-            // Config read failed — just write our version silently
-            if (!_isCrewSession()) fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){});
-          });
+            }).catch(function() {
+              if (!_isCrewSession()) fsMod.setDoc(fsMod.doc(_db, 'config', 'app'), { version: APP_VERSION }, { merge: true }).catch(function(){});
+            });
+          }
 
           // Flush any writes that were queued before auth was ready
           if (window._authQueue && window._authQueue.length) {
@@ -944,7 +946,7 @@ function gsLoad() {
           var SECONDARY = ['properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections','routeWeeks'];
           if (_hasDataSession()) CRITICAL.forEach(function(name) { _listenCollection(name); });
           // Private rate/pay listeners start from managerEmailLogin after
-          // password sign-in on this load. A restored session is not one.
+          // password sign-in, or from a remembered manager restore.
           if (window._managerSessionUnlocked && typeof _ensurePropertyPrivateListener === 'function') _ensurePropertyPrivateListener();
           if (window._managerSessionUnlocked && typeof _ensureCrewPrivateListener === 'function') _ensureCrewPrivateListener();
           if (window._managerSessionUnlocked && typeof _ensureJobCostListener === 'function') _ensureJobCostListener();
