@@ -39,6 +39,7 @@ load().then(function() {
   else if (window._dlFixtureName === 'flags') startFlagsFixture();
   else if (window._dlFixtureName === 'notes') startNotesFixture();
   else if (window._dlFixtureName === 'lang' && typeof startLangFixture === 'function') startLangFixture();
+  else if (window._dlFixtureName === 'yardphotos' && typeof startYardPhotosFixture === 'function') startYardPhotosFixture();
   else if (window._dlFixture) startLexingtonFixture();
 });
 // live data comes from Firestore listeners started in app-boot.js

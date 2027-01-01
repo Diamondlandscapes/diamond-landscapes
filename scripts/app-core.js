@@ -26,7 +26,7 @@ try {
   var _dlHost = location.hostname;
   var _dlQs = new URLSearchParams(location.search);
   window._dlFixtureName = _dlQs.get('fixture') || '';
-  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'healthreport' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes' || window._dlFixtureName === 'sprays' || window._dlFixtureName === 'lang');
+  window._dlFixture = (_dlHost === 'localhost' || _dlHost === '127.0.0.1') && (window._dlFixtureName === 'lexington' || window._dlFixtureName === 'calls' || window._dlFixtureName === 'jobcost' || window._dlFixtureName === 'bills' || window._dlFixtureName === 'headsup' || window._dlFixtureName === 'projects' || window._dlFixtureName === 'health' || window._dlFixtureName === 'healthreport' || window._dlFixtureName === 'finance' || window._dlFixtureName === 'sales' || window._dlFixtureName === 'flags' || window._dlFixtureName === 'notes' || window._dlFixtureName === 'sprays' || window._dlFixtureName === 'lang' || window._dlFixtureName === 'yardphotos');
 } catch (eFix) { window._dlFixture = false; window._dlFixtureName = ''; }
 
 // Compares two 'YYYY-MM-DD-vN' version strings correctly (numeric vN, not lexicographic —

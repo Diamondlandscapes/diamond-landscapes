@@ -169,7 +169,7 @@ function loadFieldView() {
             ${s.completedBy?`<div style="font-size:12px;color:var(--text3);">${t('by')} ${s.completedBy}</div>`:''}
             ${jobCostArrivedControl(route.id, s)}
             ${(s.completedServices||[]).length?`<div style="font-size:12px;color:var(--text3);margin-top:3px;">${s.completedServices.join(' · ')}</div>`:''}
-            ${s.completedPhoto?`<img src="${s.completedPhoto}" referrerpolicy="no-referrer" onclick="openPhoto('${s.completedPhoto}','${prop?.name||''}')" style="width:100%;border-radius:8px;margin-top:8px;cursor:zoom-in;" onerror="this.style.display='none'"/>`:''}
+            ${typeof StopYardPhotos !== 'undefined' ? StopYardPhotos.stopPhotosHtml(s, { lang: (typeof getCrewLang === 'function' && getCrewLang() === 'es') ? 'es' : 'en', name: prop?.name || '' }) : (s.completedPhoto?`<img src="${s.completedPhoto}" referrerpolicy="no-referrer" onclick="openPhoto('${s.completedPhoto}','${prop?.name||''}')" style="width:100%;border-radius:8px;margin-top:8px;cursor:zoom-in;" onerror="this.style.display='none'"/>`:'')}
           </div>` : `
 
           ${hasChecklist ? `

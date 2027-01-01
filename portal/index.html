@@ -549,8 +549,15 @@ function renderPhotos(visits) {
   }
   body.innerHTML = '<div class="photos">' + visitPhotos.slice(0, 12).map(function(v) {
     var label = fmtDate(v.dateISO);
-    return '<div class="visit-photo"><img src="' + v.photo + '" alt="Yard visit photo" onclick="openVisitLightbox(this.src, \'' + label + '\')"/>'
-      + '<div class="cap">' + label + '</div></div>';
+    var pair = !!(v.photoFront || v.photoBack);
+    function shot(url, caption) {
+      if (!url) return '';
+      var cap = caption ? (caption + ' · ' + label) : label;
+      return '<div class="visit-photo"><img src="' + url + '" alt="' + (caption || 'Yard visit photo') + '" onclick="openVisitLightbox(this.src, \'' + cap.replace(/'/g, '') + '\')"/>'
+        + '<div class="cap">' + cap + '</div></div>';
+    }
+    if (pair) return shot(v.photoFront || v.photo, 'Front yard') + shot(v.photoBack, 'Backyard');
+    return shot(v.photo, '');
   }).join('') + '</div>';
   renderHistory();
 }
@@ -629,8 +636,13 @@ async function loadLastVisitPhoto() {
     snap.forEach(function(d) {
       var route = d.data();
       (route.stops || []).forEach(function(s) {
-        if (s.propId === currentProp.id && s.completed && s.completedPhoto && s.completedAtISO) {
-          visits.push({ photo: s.completedPhoto, dateISO: s.completedAtISO });
+        if (s.propId === currentProp.id && s.completed && s.completedAtISO && (s.completedPhoto || s.completedPhotoFront || s.completedPhotoBack)) {
+          visits.push({
+            photo: s.completedPhotoFront || s.completedPhoto || '',
+            photoFront: s.completedPhotoFront || '',
+            photoBack: s.completedPhotoBack || '',
+            dateISO: s.completedAtISO
+          });
         }
       });
     });

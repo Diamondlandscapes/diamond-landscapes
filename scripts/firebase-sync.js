@@ -1066,13 +1066,31 @@ function gsSave(table, record, _attempt) {
   if (table === 'receptionistCalls') delete toSave.id; // doc id is the CallSid; do not store a separate id field
   if (table === 'crew' || table === 'routes' || table === 'attendance') delete toSave.dailyRate; // PAY SPLIT: pay is crewPrivate-only
   if (table === 'crew') { delete toSave.pin; delete toSave.phone; } // PIN -> crewPins, phone -> crewPrivate (2026-12-14)
-  if (table === 'routeWeeks' && Array.isArray(toSave.stops)) {
+  if ((table === 'routeWeeks' || table === 'routes') && Array.isArray(toSave.stops)) {
     toSave.stops = toSave.stops.map(function(s) {
       if (!s) return s;
       var c = Object.assign({}, s);
-      if (c.completedPhoto && String(c.completedPhoto).indexOf('data:') === 0) c.completedPhoto = '';
+      if (typeof StopYardPhotos !== 'undefined' && StopYardPhotos.sanitizeStopPhotos) StopYardPhotos.sanitizeStopPhotos(c);
+      else {
+        if (c.completedPhoto && String(c.completedPhoto).indexOf('data:') === 0) c.completedPhoto = '';
+        if (c.completedPhotoFront && String(c.completedPhotoFront).indexOf('data:') === 0) c.completedPhotoFront = '';
+        if (c.completedPhotoBack && String(c.completedPhotoBack).indexOf('data:') === 0) c.completedPhotoBack = '';
+      }
       if (c.photo && String(c.photo).indexOf('data:') === 0) c.photo = '';
       return c;
+    });
+  }
+  if (table === 'properties' && Array.isArray(toSave.serviceLog)) {
+    toSave.serviceLog = toSave.serviceLog.map(function(entry) {
+      if (!entry) return entry;
+      var e = Object.assign({}, entry);
+      if (typeof StopYardPhotos !== 'undefined' && StopYardPhotos.sanitizeLogPhotos) StopYardPhotos.sanitizeLogPhotos(e);
+      else {
+        if (e.photo && String(e.photo).indexOf('data:') === 0) e.photo = '';
+        if (e.photoFront && String(e.photoFront).indexOf('data:') === 0) e.photoFront = '';
+        if (e.photoBack && String(e.photoBack).indexOf('data:') === 0) e.photoBack = '';
+      }
+      return e;
     });
   }
   if (table === 'projects' || table === 'projectSections') {
@@ -1242,6 +1260,12 @@ function queuePendingPhoto(entry) {
     if (entry.kind === 'woRef' && entry.path) {
       list = list.filter(function(e) { return !(e.kind === 'woRef' && e.path === entry.path); });
     }
+    if (entry.kind === 'stop' && entry.recordId && entry.propId) {
+      var stopField = entry.field || 'completedPhoto';
+      list = list.filter(function(e) {
+        return !(e.kind === 'stop' && e.recordId === entry.recordId && e.propId === entry.propId && (e.field || 'completedPhoto') === stopField);
+      });
+    }
     list.push(entry);
     return _ppSave(list);
   }).then(function() {
@@ -1266,17 +1290,31 @@ function _ppApply(e, url) {
   } else if (e.kind === 'stop') {
     var r = (state.routes || []).find(function(x){ return x.id === e.recordId; });
     var touched = false;
+    var photoField = e.field || 'completedPhoto';
     if (r) {
       var s1 = (r.stops || []).find(function(x){ return x.propId === e.propId; });
-      if (s1) { s1.completedPhoto = url; touched = true; }
+      if (s1) {
+        if (typeof StopYardPhotos !== 'undefined' && StopYardPhotos.applyUploadedStopPhoto) StopYardPhotos.applyUploadedStopPhoto(s1, photoField, url);
+        else s1.completedPhoto = url;
+        touched = true;
+      }
       var inst = e.weekKey && state.routeWeeks && state.routeWeeks[e.weekKey];
       var s2 = inst ? (inst.stops || []).find(function(x){ return x.propId === e.propId; }) : null;
-      if (s2) { s2.completedPhoto = url; touched = true; if (typeof persistWeekInstance === 'function') persistWeekInstance(inst); }
+      if (s2) {
+        if (typeof StopYardPhotos !== 'undefined' && StopYardPhotos.applyUploadedStopPhoto) StopYardPhotos.applyUploadedStopPhoto(s2, photoField, url);
+        else s2.completedPhoto = url;
+        touched = true;
+        if (typeof persistWeekInstance === 'function') persistWeekInstance(inst);
+      }
       if (touched) saveAndSync('routes', r);
     }
     var p = (state.properties || []).find(function(x){ return x.id === e.propId; });
     var le = p && (p.serviceLog || []).find(function(x){ return x.id === e.logEntryId; });
-    if (le) { le.photo = url; saveAndSync('properties', p); }
+    if (le) {
+      if (typeof StopYardPhotos !== 'undefined' && StopYardPhotos.applyUploadedLogPhoto) StopYardPhotos.applyUploadedLogPhoto(le, photoField, url);
+      else le.photo = url;
+      saveAndSync('properties', p);
+    }
   } else if (e.kind === 'wo') {
     var wo = (state.workOrders || []).find(function(x) { return x.id === e.recordId; });
     if (!wo) return;
