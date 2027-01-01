@@ -3,6 +3,7 @@
 // Initialize Firebase — listeners attach automatically and push live data
 gsLoad().then(function(ok) {
   if (!ok) console.warn('Firebase init failed — app running on local cache');
+  if (typeof startAppUpdateChecks === 'function') startAppUpdateChecks();
   setTimeout(retryPendingPhotos, 6000); // re-send any photos that failed to upload earlier
 });
 document.title = 'Diamond Landscapes';

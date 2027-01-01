@@ -14,7 +14,7 @@ const DAYS_OF_WEEK = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturd
 const PRIORITIES = ['Low','Medium','High','Urgent'];
 const PCOLORS = {Low:'green',Medium:'yellow',High:'orange',Urgent:'red'};
 
-var APP_VERSION='2026-12-18-v101'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections','routeWeeks']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
+var APP_VERSION='2027-01-01-v102'; var CREW_EMAIL_DOMAIN='@crew.diamondlandscapes.app'; var _isCrewEmail=function(e){ e=String(e||'').toLowerCase(); return /^[a-z]+@crew\.diamondlandscapes\.app$/.test(e); }; var _BASE_COLLECTIONS=['crew','routes','flags','properties','workOrders','inventory','equipment','attendance','customerRequests','propEvents','wetChecks','treatments','projects','projectSections','routeWeeks']; // auto-synced to Firestore on load — bump when deploying so open clients drop cached files
 (function(){try{var v=localStorage.getItem('app_version');if(v!==APP_VERSION){localStorage.setItem('app_version',APP_VERSION);if('caches' in window){caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x);}));}).then(function(){window.location.reload(true);});}else{window.location.reload(true);}}}catch(e){}})();
 // Local fixtures for tests. Only localhost, and only with ?fixture=lexington,
 // ?fixture=calls, ?fixture=jobcost, ?fixture=bills, ?fixture=headsup, or ?fixture=projects.
@@ -458,9 +458,8 @@ function openOverlay(id) { document.getElementById(id).classList.add('open'); }
 // Manager sign-in is Firebase Auth email/password only (see managerEmailLogin).
 // There is no manager PIN: config/auth is not read or written by the app.
 
-// In-session role switch. Manager Firebase Auth is memory-only for this page
-// (see gsLoad), so tabs and this switcher keep working until a reload, which
-// always returns to the splash. This does not write a persistent login.
+// In-session role switch. Without "Remember this device", manager Auth is
+// memory-only and a reload returns to the splash. Sign out ends the session.
 function openLoginSheet() {
   showLoginWho();
   openOverlay('login-overlay');
@@ -475,8 +474,9 @@ function showLoginWho() {
 // ── Manager email/password sign-in (Phase 1, transitional) ──────────────
 // Real Firebase Auth identity for the manager (email/password only;
 // there is no PIN fallback). Firestore rules, not this UI check, are
-// the security boundary. The Auth user is kept in memory for this page
-// only — a reload always shows the splash again. On success this
+// the security boundary. Default: Auth stays in memory and a reload
+// shows the splash. "Remember this device" is opt-in and keeps the
+// Firebase session on this phone until Sign out. On success this
 // sets role=manager; _ensureExternalEventsListener() then subscribes to
 // externalEvents, which the Phase 2 rules allow only for the manager
 // allowlist email. No manager email is hard-coded here.
@@ -496,7 +496,13 @@ async function managerEmailLogin() {
   var email = ((_form.email && _form.email.value) || '').trim();
   var pass = (_form.pass && _form.pass.value) || '';
   if (!email || !pass) { if (errEl) errEl.textContent = 'Enter email and password.'; return; }
-  if (window._fsPersistent) { if (errEl) errEl.textContent = 'Switching this phone to manager mode…'; _offlineToManagerMode(); return; }
+  var remember = typeof _managerRememberChecked === 'function' && _managerRememberChecked();
+  if (window._fsPersistent) {
+    if (typeof _stashManagerRememberChoice === 'function') _stashManagerRememberChoice(remember);
+    if (errEl) errEl.textContent = 'Switching this phone to manager mode…';
+    _offlineToManagerMode();
+    return;
+  }
   try {
     if (!window._fbAuth || !window._fbAuthMod) await gsLoad();
     // Cold-load sign-out of a legacy persisted manager runs inside this
@@ -505,18 +511,25 @@ async function managerEmailLogin() {
       try { await window._authStartupPromise; } catch (eStart) {}
     }
     if (!window._fbAuth) throw new Error('Firebase not ready — check connection and try again.');
-    // Memory only: this sign-in must not be written to IndexedDB/localStorage,
-    // or the next reload would restore it. Startup sets the same persistence.
-    await _useInMemoryAuth(window._fbAuth, window._fbAuthMod);
+    // Unchecked: memory only, so a reload has nothing to restore.
+    // Checked: local persistence, gated by the remember flag on the next open.
+    if (typeof _useManagerAuthPersistence === 'function') {
+      await _useManagerAuthPersistence(window._fbAuth, window._fbAuthMod, remember);
+    } else {
+      await _useInMemoryAuth(window._fbAuth, window._fbAuthMod);
+    }
     var cred = await window._fbAuthMod.signInWithEmailAndPassword(window._fbAuth, email, pass);
     if (cred.user && !cred.user.emailVerified) {
       // Phase 2 rules require a verified manager email; send the link once per attempt.
       try { await window._fbAuthMod.sendEmailVerification(cred.user); } catch (e2) {}
+      if (typeof _setManagerRemembered === 'function') _setManagerRemembered(false);
+      try { await window._fbAuthMod.signOut(window._fbAuth); } catch (eOut) {}
       if (errEl) errEl.textContent = 'Verify your email (link sent), then sign in again.';
       return;
     }
+    if (typeof _setManagerRemembered === 'function') _setManagerRemembered(remember);
     window._managerAuthEmail = cred.user && cred.user.email;
-    window._managerSessionUnlocked = true; // this page load only; gates private listeners
+    window._managerSessionUnlocked = true; // gates private listeners; restore also sets this when remembered
     _relistenBase(); // base collections need a real session (crew data no longer open to anonymous)
     closeOverlay('login-overlay');
     var _lsScreen = document.getElementById('login-screen');
@@ -532,6 +545,7 @@ async function managerEmailLogin() {
     if (typeof _ensureResidentPortalListener === 'function') _ensureResidentPortalListener();
   } catch (e) {
     console.warn('Manager email sign-in failed:', e && e.message);
+    if (typeof _setManagerRemembered === 'function') _setManagerRemembered(false);
     if (errEl) errEl.textContent = '✕ Sign-in failed — check email/password.';
   }
 }
@@ -543,9 +557,11 @@ function startManagerLogin() {
     <div style="font-size:13px;color:var(--text3);text-align:center;margin-bottom:4px;">Manager sign-in</div>
     <input id="mgr-email" type="email" autocomplete="username" placeholder="Manager email" class="inp" style="margin-bottom:8px;"/>
     <input id="mgr-pass" type="password" autocomplete="current-password" placeholder="Password" class="inp" style="margin-bottom:8px;"/>
+    ${_managerRememberCheckboxHtml('mgr-remember')}
     <div id="mgr-auth-error" style="font-size:12px;color:var(--red);text-align:center;min-height:16px;margin-bottom:4px;"></div>
     <button class="btn btn-green" style="width:100%;margin-bottom:14px;" onclick="managerEmailLogin()">Sign in as Manager</button>
     <button class="btn btn-outline" onclick="showLoginWho()" style="margin-top:8px;">← Back</button>`;
+  if (typeof _restoreManagerRememberChoice === 'function') _restoreManagerRememberChoice();
 }
 
 

@@ -19,9 +19,10 @@ load().then(function() {
   seedData();
   window._appStateLoaded = true;
   applyRole('manager');
-  // Every cold load / reload stops at the splash. Manager view opens only
-  // after email + password on this page (managerEmailLogin). Crew still
-  // taps a name. In-session tab changes do not come through here.
+  // Every cold load / reload stops at the splash. Manager view opens
+  // after email + password, or after a remembered manager session is
+  // restored. Crew still taps a name. In-session tab changes do not
+  // come through here.
   var screen = document.getElementById('login-screen');
   if (screen) { screen.style.display = 'flex'; screen.style.opacity = '1'; }
   ls_showWho();
