@@ -474,7 +474,77 @@ function _callPhoneDisplay(e164) {
   var d = String(e164 || '').trim();
   var m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(d);
   if (m) return '(' + m[1] + ') ' + m[2] + '-' + m[3];
+  var ten = _callDigits10(d);
+  if (ten) return '(' + ten.slice(0, 3) + ') ' + ten.slice(3, 6) + '-' + ten.slice(6);
   return d;
+}
+
+function _callDigits10(value) {
+  var d = String(value || '').replace(/\D+/g, '');
+  if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
+  return d.length === 10 ? d : '';
+}
+
+function _callFindPhones(text) {
+  var s = String(text || '');
+  var re = /(?:\+?1[\s.\-]*)?(?:\(?\d{3}\)?[\s.\-]*)\d{3}[\s.\-]*\d{4}/g;
+  var out = [];
+  var m;
+  while ((m = re.exec(s))) {
+    var d = _callDigits10(m[0]);
+    if (d && out.indexOf(d) === -1) out.push(d);
+  }
+  return out;
+}
+
+// Callback number lives in the summary / message / reason text. There is no
+// separate Firestore field. Prefer a number that is not the caller ID.
+function _callCallbackDigits(c) {
+  if (!c) return '';
+  var from = _callDigits10(c.from);
+  var blobs = [c.summary, c.message, c.reason];
+  var preferred = '';
+  var any = '';
+  var hint = /(call\s*back|callback|call at|best (?:call\s*)?back|return call|reach (?:me|us) at)/i;
+  for (var i = 0; i < blobs.length; i++) {
+    var text = String(blobs[i] || '');
+    var phones = _callFindPhones(text);
+    for (var j = 0; j < phones.length; j++) {
+      var d = phones[j];
+      if (!d || d === from) continue;
+      if (!any) any = d;
+      if (!preferred && hint.test(text)) preferred = d;
+    }
+  }
+  return preferred || any;
+}
+
+function _callTelHref(digitsOrRaw) {
+  var d = _callDigits10(digitsOrRaw);
+  if (d) return '+1' + d;
+  return String(digitsOrRaw || '').trim();
+}
+
+function _callPhoneButtonsHtml(c) {
+  var fromRaw = String(c && c.from || '').trim();
+  var fromDigits = _callDigits10(fromRaw);
+  var cbDigits = _callCallbackDigits(c);
+  var btn = 'display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;font-weight:800;font-size:16px;text-decoration:none;';
+  if (cbDigits && cbDigits !== fromDigits) {
+    var html = '<a href="tel:' + _callEsc(_callTelHref(cbDigits)) + '" style="' + btn + 'margin-bottom:8px;background:rgba(88,166,255,.12);border:1px solid rgba(88,166,255,.35);color:var(--blue);flex-direction:column;gap:2px;padding:8px 12px;">'
+      + '<span style="font-size:11px;font-weight:800;letter-spacing:.4px;opacity:.85;">CALL BACK</span>'
+      + '<span>' + _callEsc(_callPhoneDisplay(cbDigits)) + '</span></a>';
+    if (fromRaw) {
+      html += '<a href="tel:' + _callEsc(_callTelHref(fromRaw)) + '" style="' + btn + 'margin-bottom:12px;background:var(--bg3);border:1px solid var(--border);color:var(--text2);flex-direction:column;gap:2px;padding:8px 12px;font-size:15px;">'
+        + '<span style="font-size:11px;font-weight:800;letter-spacing:.4px;color:var(--text3);">CALLER ID</span>'
+        + '<span>' + _callEsc(_callPhoneDisplay(fromRaw)) + '</span></a>';
+    } else {
+      html += '<div style="margin-bottom:12px;"></div>';
+    }
+    return html;
+  }
+  if (!fromRaw) return '';
+  return '<a href="tel:' + _callEsc(_callTelHref(fromRaw)) + '" style="' + btn + 'margin-bottom:12px;background:rgba(88,166,255,.12);border:1px solid rgba(88,166,255,.35);color:var(--blue);">' + _callEsc(_callPhoneDisplay(fromRaw)) + '</a>';
 }
 
 function _callWhenLabel(v) {
@@ -715,13 +785,17 @@ function renderReceptionistCalls() {
     var status = (c.status || 'new') === 'handled' ? 'handled' : 'new';
     var phone = _callPhoneDisplay(c.from);
     var tel = String(c.from || '').trim();
+    var cbDigits = _callCallbackDigits(c);
     var when = _callWhenLabel(c.startedAt || c.createdAt);
     var dur = _callDurLabel(c);
     var urgent = _callIsUrgent(c);
     var outbound = _callIsOutbound(c);
-    var phoneHtml = tel
-      ? '<a href="tel:' + _callEsc(tel) + '" onclick="event.stopPropagation();" style="color:var(--blue);font-weight:700;font-size:14px;text-decoration:none;">' + _callEsc(phone) + '</a>'
-      : '<span style="color:var(--text4);font-size:13px;">No number</span>';
+    var phoneHtml = (cbDigits && cbDigits !== _callDigits10(tel))
+      ? '<a href="tel:' + _callEsc(_callTelHref(cbDigits)) + '" onclick="event.stopPropagation();" style="color:var(--blue);font-weight:700;font-size:14px;text-decoration:none;">Call back ' + _callEsc(_callPhoneDisplay(cbDigits)) + '</a>'
+        + (tel ? '<div style="font-size:12px;color:var(--text3);margin-top:2px;">Caller ID ' + _callEsc(phone) + '</div>' : '')
+      : (tel
+        ? '<a href="tel:' + _callEsc(tel) + '" onclick="event.stopPropagation();" style="color:var(--blue);font-weight:700;font-size:14px;text-decoration:none;">' + _callEsc(phone) + '</a>'
+        : '<span style="color:var(--text4);font-size:13px;">No number</span>');
     return '<div class="card" role="button" style="margin-bottom:10px;cursor:pointer;border-left:3px solid ' + (status === 'handled' ? 'var(--green)' : 'var(--rose)') + ';" onclick="openCallDetail(\'' + _callEsc(id) + '\')">'
       + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">'
         + '<div style="min-width:0;">'
@@ -745,8 +819,6 @@ function openCallDetail(id) {
   var old = document.getElementById('call-sheet'); if (old) old.remove();
   if (!c) return;
   var status = (c.status || 'new') === 'handled' ? 'handled' : 'new';
-  var tel = String(c.from || '').trim();
-  var phone = _callPhoneDisplay(c.from);
   var lines = _callTranscript(c);
   var transcriptHtml = lines.length
     ? lines.map(function(line) {
@@ -797,7 +869,7 @@ function openCallDetail(id) {
   sheet.id = 'call-sheet';
   sheet.className = 'overlay open';
   sheet.style.zIndex = '12050';
-  sheet.innerHTML = '<div class="sheet" style="max-height:92vh;">'
+  sheet.innerHTML = '<div class="sheet">'
     + '<div class="sheet-hdr">'
       + '<div class="sheet-title" style="padding-right:8px;">' + _callHtml(_callName(c)) + '</div>'
       + '<button type="button" class="sheet-close" onclick="document.getElementById(\'call-sheet\').remove()" aria-label="Close">✕</button>'
@@ -808,7 +880,7 @@ function openCallDetail(id) {
       + (_callInProgress(c) ? '<span class="badge badge-yellow">In progress</span>' : '')
       + (_callIsUrgent(c) ? '<span class="call-urgent">URGENT</span>' : '')
     + '</div>'
-    + (tel ? '<a href="tel:' + _callEsc(tel) + '" style="display:flex;align-items:center;justify-content:center;min-height:48px;margin-bottom:12px;border-radius:12px;background:rgba(88,166,255,.12);border:1px solid rgba(88,166,255,.35);color:var(--blue);font-weight:800;font-size:16px;text-decoration:none;">' + _callEsc(phone) + '</a>' : '')
+    + _callPhoneButtonsHtml(c)
     + '<div style="font-size:13px;color:var(--text2);margin-bottom:12px;">'
       + [
           outbound ? '' : _callEsc(_callKindLabel(c.kind)),

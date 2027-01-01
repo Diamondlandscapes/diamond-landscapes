@@ -6,7 +6,24 @@
 <meta name="referrer" content="no-referrer"/>
 <meta name="robots" content="noindex, nofollow"/>
 <title>Diamond Landscapes — Treatment Record</title>
-<link rel="stylesheet" href="../portal.css?v=20261231c"/>
+<link rel="stylesheet" href="../portal.css?v=20270101c"/>
+<script>
+(function () {
+  function setVVH() {
+    var vv = window.visualViewport;
+    var h = vv ? vv.height : window.innerHeight;
+    var offset = vv ? vv.offsetTop : 0;
+    document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+    document.documentElement.style.setProperty('--vv-offset', Math.round(offset) + 'px');
+  }
+  setVVH();
+  window.addEventListener('resize', setVVH);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', setVVH);
+    window.visualViewport.addEventListener('scroll', setVVH);
+  }
+})();
+</script>
 </head>
 <body>
 <div class="one-tap" id="root"><div class="wrap"><div class="muted">Loading treatment details…</div></div></div>

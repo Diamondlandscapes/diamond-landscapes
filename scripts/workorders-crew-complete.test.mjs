@@ -90,8 +90,8 @@ t('crew save helper loads before firebase-sync', () => {
 t('app version and shell cache were bumped together', () => {
   const core = fs.readFileSync(path.join(root, 'scripts/app-core.js'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
-  assert.match(core, /APP_VERSION='2027-01-01-v104'/);
-  assert.match(sw, /diamond-shell-v104/);
+  assert.match(core, /APP_VERSION='2027-01-01-v105'/);
+  assert.match(sw, /diamond-shell-v105/);
 });
 
 console.log(n + ' passed');
