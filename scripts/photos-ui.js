@@ -88,12 +88,21 @@ function heicDataUrlToJpegViaCanvas(dataUrl, callback) {
   } catch (e) { callback(null); }
 }
 
+function crewPhotoText(en, es) {
+  if (typeof crewPhotoMsg === 'function') return crewPhotoMsg(en, es);
+  return String(en || '') + ' · ' + String(es || '');
+}
+
 function compressPhoto(dataUrl, maxSize, quality, callback, _heicTried) {
   var img = new Image();
   var settled = false;
+  var timer = setTimeout(function() {
+    giveUp('timed out');
+  }, 12000);
   function finish(result) {
     if (settled) return;
     settled = true;
+    clearTimeout(timer);
     callback(result);
   }
   // A library HEIC that <img> cannot decode directly is drawn to a canvas
@@ -102,6 +111,7 @@ function compressPhoto(dataUrl, maxSize, quality, callback, _heicTried) {
     if (settled) return;
     if (!_heicTried && dataUrlLooksHeic(dataUrl)) {
       settled = true;
+      clearTimeout(timer);
       heicDataUrlToJpegViaCanvas(dataUrl, function(jpeg) {
         if (jpeg && jpeg.indexOf('data:image/jpeg') === 0) {
           compressPhoto(jpeg, maxSize, quality, callback, true);
@@ -169,10 +179,15 @@ function readFileAsDataUrl(file, callback) {
   var objectUrl = URL.createObjectURL(file);
   var img = new Image();
   var settled = false;
+  var timer = setTimeout(function() {
+    if (settled) return;
+    img.onerror();
+  }, 12000);
 
   function settle(result) {
     if (settled) return;
     settled = true;
+    clearTimeout(timer);
     URL.revokeObjectURL(objectUrl);
     callback(result);
   }
@@ -184,13 +199,22 @@ function readFileAsDataUrl(file, callback) {
       return;
     }
     try {
+      // Scale while decoding. A full-size iPhone canvas can fail for lack of
+      // memory, which used to look like the photo picker did nothing.
+      var maxSide = 1600;
+      var w = img.width;
+      var h = img.height;
+      if (w > maxSide || h > maxSide) {
+        if (w > h) { h = Math.round(h * maxSide / w); w = maxSide; }
+        else { w = Math.round(w * maxSide / h); h = maxSide; }
+      }
       var canvas = document.createElement('canvas');
-      canvas.width  = img.width;
-      canvas.height = img.height;
+      canvas.width  = w;
+      canvas.height = h;
       var ctx = canvas.getContext('2d');
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0);
+      ctx.drawImage(img, 0, 0, w, h);
 
       // Validate canvas isn't all-white (happens with HEIC on some browsers)
       var sample = ctx.getImageData(
@@ -217,6 +241,7 @@ function readFileAsDataUrl(file, callback) {
   };
 
   img.onerror = function() {
+    if (settled) return;
     // Fallback: read raw bytes via FileReader (works for standard formats
     // on Android and desktop; HEIC on Android will arrive as raw bytes
     // which compressPhoto can usually still handle via canvas)
@@ -225,14 +250,14 @@ function readFileAsDataUrl(file, callback) {
     reader.onload = function(e) {
       if (!e.target.result || e.target.result.length < 100) {
         // File is genuinely unreadable — show a clear message
-        toast('⚠ Could not read photo. Try taking a new photo (not from Files).');
+        toast(crewPhotoText('Could not read photo. Try taking a new photo.', 'No se pudo leer la foto. Tome una foto nueva.'));
         settle(null);
         return;
       }
       settle(e.target.result);
     };
     reader.onerror = function() {
-      toast('⚠ Photo could not be read. Please try again.');
+      toast(crewPhotoText('Photo could not be read. Please try again.', 'No se pudo leer la foto. Intente de nuevo.'));
       settle(null);
     };
     reader.readAsDataURL(file);
@@ -300,6 +325,13 @@ function submitCrewWOComplete(woId, photoData, selectedParts) {
   selectedParts = selectedParts || [];
   var wo = (state.workOrders || []).find(function(w) { return w.id === woId; });
   if (!wo) return;
+
+  if (state.role !== 'manager' && !photoData) {
+    var needPhoto = crewPhotoText('Add a photo before completing this work order.', 'Agregue una foto antes de completar esta orden.');
+    if (typeof showCrewWoError === 'function') showCrewWoError('Add a photo before completing this work order.', 'Agregue una foto antes de completar esta orden.');
+    else toast(needPhoto);
+    return;
+  }
 
   var crew  = state.loggedInCrewId ? (state.crew||[]).find(function(c) { return c.id === state.loggedInCrewId; }) : null;
   var notes = document.getElementById('wo-complete-notes')?.value || '';
@@ -397,6 +429,9 @@ function submitCrewWOComplete(woId, photoData, selectedParts) {
           if (_woPhotoGen[wo.id] !== gen) return;
           gsSave('workOrders',wo);
           queuePendingPhoto({ kind:'wo', dataUrl:compressedPhoto, path:storagePath, recordId:wo.id, gen:gen });
+          if (typeof showCrewWoError === 'function') {
+            showCrewWoError('The completion photo did not upload. It is saved on this phone and will retry.', 'La foto de terminado no se subió. Quedó guardada en este teléfono y se reintentará.');
+          }
         }
       );
     }

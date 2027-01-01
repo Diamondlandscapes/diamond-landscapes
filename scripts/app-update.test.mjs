@@ -30,9 +30,9 @@ t('offers an update only when remote is newer', () => {
     if (rm[1] !== lm[1]) return rm[1] > lm[1];
     return parseInt(rm[2], 10) > parseInt(lm[2], 10);
   };
-  assert.equal(U.shouldOfferUpdate('2027-01-01-v103', '2027-01-01-v102'), true);
-  assert.equal(U.shouldOfferUpdate('2027-01-01-v102', '2027-01-01-v102'), false);
-  assert.equal(U.shouldOfferUpdate('2027-01-01-v101', '2027-01-01-v102'), false);
+  assert.equal(U.shouldOfferUpdate('2027-01-01-v104', '2027-01-01-v103'), true);
+  assert.equal(U.shouldOfferUpdate('2027-01-01-v103', '2027-01-01-v103'), false);
+  assert.equal(U.shouldOfferUpdate('2027-01-01-v102', '2027-01-01-v103'), false);
   assert.equal(U.shouldOfferUpdate('2026-12-18-v99', '2027-01-01-v102'), false);
 });
 

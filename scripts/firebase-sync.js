@@ -1084,6 +1084,14 @@ function gsSave(table, record, _attempt) {
   if (table === 'workOrders' && Array.isArray(toSave.referencePhotos) && typeof WORefPhotos !== 'undefined' && WORefPhotos.sanitizeForSave) {
     toSave.referencePhotos = WORefPhotos.sanitizeForSave(toSave.referencePhotos);
   }
+  // Crew rules only allow completion fields. Sending referencePhotos (added
+  // 2026-12-30) or other manager fields makes the whole completion write fail,
+  // so the work order on the server stays unchanged.
+  if (table === 'workOrders' && typeof isCrewWorkOrderWriter === 'function' && isCrewWorkOrderWriter()
+      && typeof crewWorkOrderPatch === 'function') {
+    toSave = crewWorkOrderPatch(toSave);
+    if (toSave.completedPhoto && String(toSave.completedPhoto).indexOf('data:') === 0) toSave.completedPhoto = '';
+  }
   if (toSave.photo          && toSave.photo.startsWith('data:'))          toSave.photo          = '';
   if (toSave.resolvePhoto   && toSave.resolvePhoto.startsWith('data:'))   toSave.resolvePhoto   = '';
   if (Array.isArray(toSave.resolvePhotos)) {
@@ -1105,6 +1113,14 @@ function gsSave(table, record, _attempt) {
       _svFail(_svKey, (_attempt||0) >= 3, err && err.code === 'permission-denied');
       console.warn('gsSave failed [' + table + ']:', err.message);
       syncOnline = false;
+      if (table === 'workOrders' && err && err.code === 'permission-denied'
+          && typeof showCrewWoError === 'function'
+          && typeof isCrewWorkOrderWriter === 'function' && isCrewWorkOrderWriter()) {
+        showCrewWoError(
+          'This work order did not save. The office copy was not updated.',
+          'Esta orden no se guardó. La copia de la oficina no se actualizó.'
+        );
+      }
       if ((_attempt||0) < 3) {
         setTimeout(function() { gsSave(table, record, (_attempt||0)+1); },
           Math.pow(2, (_attempt||0)+1) * 1000);
@@ -1123,6 +1139,13 @@ function gsSave(table, record, _attempt) {
         // Exhausted retries — don't lose this write, queue it durably instead
         console.warn('gsSave: exhausted retries, queuing for later [' + table + ']:', record.id);
         queuePendingWrite(table, record);
+        if (table === 'workOrders' && typeof showCrewWoError === 'function'
+            && typeof isCrewWorkOrderWriter === 'function' && isCrewWorkOrderWriter()) {
+          showCrewWoError(
+            'This work order did not save. Check signal and try again.',
+            'Esta orden no se guardó. Revise la señal e intente de nuevo.'
+          );
+        }
       }
     });
 }
@@ -1324,7 +1347,13 @@ function showUploadError(msg, path) {
   var b = document.createElement('div');
   b.id = 'upload-err-banner';
   b.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:9999;background:#7f1d1d;color:#fff;border:1px solid #f87171;border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.4;box-shadow:0 6px 24px rgba(0,0,0,.5);';
-  b.innerHTML = '<div style="font-weight:800;margin-bottom:4px;">⚠️ ' + t('Photo did not upload') + '</div><div style="opacity:.95;word-break:break-word;">' + String(msg || t('Unknown error')).replace(/</g,'&lt;') + '</div><div style="opacity:.7;font-size:11px;margin-top:4px;">' + t('Tap to dismiss') + '</div>';
+  var title = (typeof crewPhotoMsg === 'function')
+    ? crewPhotoMsg('Photo did not upload', 'La foto no se subió')
+    : t('Photo did not upload');
+  var dismiss = (typeof crewPhotoMsg === 'function')
+    ? crewPhotoMsg('Tap to dismiss', 'Toque para cerrar')
+    : t('Tap to dismiss');
+  b.innerHTML = '<div style="font-weight:800;margin-bottom:4px;">⚠️ ' + title + '</div><div style="opacity:.95;word-break:break-word;">' + String(msg || 'Unknown error · Error desconocido').replace(/</g,'&lt;') + '</div><div style="opacity:.7;font-size:11px;margin-top:4px;">' + dismiss + '</div>';
   b.onclick = function() { b.remove(); };
   document.body.appendChild(b);
   setTimeout(function() { if (b.parentNode) b.remove(); }, 15000);
@@ -1334,7 +1363,7 @@ function uploadPhotoToStorage(base64Data, storagePath, onSuccess, onError, quiet
   if (window._dlFixture) { if (onError) onError('fixture'); return; }
   if (!_fbReady || !_storage) {
     // Fallback: keep photo local if storage not ready
-    if (!quiet) showUploadError('Firebase Storage not ready (still connecting, or offline). Try again in a moment.', storagePath);
+    if (!quiet) showUploadError('Firebase Storage not ready (still connecting, or offline). Try again in a moment. · El almacenamiento no está listo. Intente de nuevo en un momento.', storagePath);
     onError('Firebase Storage not ready');
     return;
   }
