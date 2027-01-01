@@ -33,6 +33,7 @@ function buildDueWOsHTML(crewId) {
   var today = new Date(); today.setHours(0,0,0,0);
   var crew = (state.crew||[]).find(function(c) { return c.id === crewId; });
   var dueWOs = (state.workOrders||[]).filter(function(w) {
+    if (typeof LangDisplay !== 'undefined' && LangDisplay.isResidentialCommunity && LangDisplay.isResidentialCommunity(w.community)) return false;
     if (woIsOffActiveList(w)) return false;
     if (!w.dueDate) return false;
     // Match by crew ID OR crew name (in case WO was assigned by name)
@@ -49,7 +50,7 @@ function buildDueWOsHTML(crewId) {
         <div>
           <div style="font-weight:800;font-size:13px;">${w.type==='irrigation'?'💧':'🌿'} #${w.woNumber||''} · ${w.ownerName||''}</div>
           <div style="font-size:11px;color:var(--text3);">${w.address||''}</div>
-          <div style="font-size:11px;color:var(--text2);margin-top:3px;">${w.requestType||''}</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:3px;">${(typeof LangDisplay!=='undefined'?LangDisplay.woField(w,'requestType','requestTypeEs'):(w.requestType||''))}</div>
         </div>
         <div style="text-align:right;flex-shrink:0;">
           <div style="font-size:10px;font-weight:800;color:var(--orange);">⏰ ${t('DUE')}</div>
@@ -77,8 +78,10 @@ function loadFieldView() {
   const roleEl   = document.getElementById('field-crew-role');
   const avatarEl = document.getElementById('field-crew-avatar');
   if (nameEl)   nameEl.textContent   = crew?.name || 'Unknown';
-  if (roleEl)   roleEl.textContent   = crew?.role || '';
+  if (roleEl)   roleEl.textContent   = crew?.role ? t(crew.role) : '';
   if (avatarEl) avatarEl.textContent = crew?.name?.trim()[0]?.toUpperCase() || '?';
+  var kicker = document.getElementById('field-route-kicker');
+  if (kicker) kicker.textContent = t('YOUR ROUTE TODAY');
 
   const el = document.getElementById('field-stops');
   if (!crewId) { el.innerHTML = '<div class="card" style="text-align:center;color:var(--text4);font-size:13px;">' + t('Please sign in first') + '</div>'; return; }
@@ -174,7 +177,7 @@ function loadFieldView() {
             <div style="font-size:10px;font-weight:800;color:var(--yellow);letter-spacing:1px;margin-bottom:8px;">⚠ ${t('PROPERTY INSTRUCTIONS')}</div>
             ${(prop.checklist||[]).map(item=>`<div style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid rgba(250,204,21,.1);">
               <span style="font-size:14px;flex-shrink:0;color:var(--yellow);">${item.requiresPhoto?'📷':'✓'}</span>
-              <div style="font-size:14px;color:var(--text);line-height:1.5;font-weight:500;">${tf(item.text)}</div>
+              <div style="font-size:14px;color:var(--text);line-height:1.5;font-weight:500;">${typeof LangDisplay!=='undefined'?LangDisplay.noteHtml(item.text, item.textEs):tf(item.text)}</div>
             </div>`).join('')}
           </div>` : ''}
 
@@ -193,7 +196,7 @@ function loadFieldView() {
           ${typeof routeStopExtrasHtml === 'function' ? routeStopExtrasHtml(s, route) : ''}
           ${typeof woStopWorkOrdersHtml === 'function' ? woStopWorkOrdersHtml(s.propId) : ''}
 
-          ${prop?.notes?`<div style="background:rgba(250,204,21,.06);border:1px solid rgba(250,204,21,.15);border-radius:8px;padding:10px;font-size:13px;color:var(--yellow);margin-bottom:10px;line-height:1.4;">📝 ${tf(prop.notes)}</div>`:''}
+          ${prop?.notes||prop?.notesEs?`<div style="background:rgba(250,204,21,.06);border:1px solid rgba(250,204,21,.15);border-radius:8px;padding:10px;font-size:13px;color:var(--yellow);margin-bottom:10px;line-height:1.4;">📝 ${typeof LangDisplay!=='undefined'?LangDisplay.noteHtml(prop.notes, prop.notesEs):tf(prop.notes)}</div>`:''}
 
           ${prop?.address ? `
           <div style="display:flex;align-items:center;justify-content:space-between;background:var(--bg3);border-radius:10px;padding:10px 12px;margin-bottom:10px;gap:10px;">

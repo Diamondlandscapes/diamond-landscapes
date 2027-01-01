@@ -4,7 +4,9 @@ function renderWorkOrders() {
   const el = document.getElementById('wo-community-list');
   if (!el) return;
 
-  const wos = state.workOrders || [];
+  const wos = (typeof LangDisplay !== 'undefined' && LangDisplay.commercialWorkOrders)
+    ? LangDisplay.commercialWorkOrders(state.workOrders || [])
+    : (state.workOrders || []);
 
   // Get unique communities — work orders with no community set still need
   // to be visible to a manager (to fix or clean up), not silently dropped.
@@ -114,6 +116,10 @@ function deleteCommunityWOs(community) {
 }
 
 function openCommunityWO(community) {
+  if (typeof LangDisplay !== 'undefined' && LangDisplay.isResidentialCommunity(community)) {
+    toast('Residential jobs belong on the property route, not Work Orders.');
+    return;
+  }
   window._woVillage=''; window._woType='all'; window._woDateFrom=''; window._woDateTo='';
   window._woBulkMode=false; window._woBulkSel=new Set();
   window._woShowArch=false; window._woArchVillage=''; window._woArchDateFrom=''; window._woArchDateTo=''; window._woArchType=''; window._woArchSearch='';
@@ -167,23 +173,23 @@ function openCommunityWO(community) {
         +'<input type="checkbox" data-woid="'+w.id+'" '+(chk?'checked ':'')+' onchange="woBulkToggle(this)" style="width:18px;height:18px;accent-color:var(--blue);flex-shrink:0;margin-top:2px;"/>'
         +'<div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:13px;">'+hdr+'</div>'
         +'<div style="font-size:11px;color:var(--text3);">'+sub+'</div>'
-        +'<div style="font-size:11px;color:var(--text3);">'+(w.requestType||'')+'</div>'+aLbl(w)+'</div></label>';
+        +'<div style="font-size:11px;color:var(--text3);">'+((typeof LangDisplay!=='undefined'?LangDisplay.woField(w,'requestType','requestTypeEs'):w.requestType)||'')+'</div>'+aLbl(w)+'</div></label>';
     }
     return '<div class="card-flat" style="margin-bottom:8px;cursor:pointer;border-left:3px solid var(--'+color+');" onclick="openWODetail(\''+w.id+'\')">'
       +'<div style="display:flex;justify-content:space-between;align-items:flex-start;">'
       +'<div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:13px;">'+hdr+'</div>'
       +'<div style="font-size:11px;color:var(--text3);">'+sub+'</div>'
-      +'<div style="font-size:11px;color:var(--text3);margin-top:2px;">'+(w.requestType||'')+'</div></div>'
+      +'<div style="font-size:11px;color:var(--text3);margin-top:2px;">'+((typeof LangDisplay!=='undefined'?LangDisplay.woField(w,'requestType','requestTypeEs'):w.requestType)||'')+'</div></div>'
       +'<div style="text-align:right;flex-shrink:0;">'+aLbl(w)
       +(w.status==='completed' && (w.dateCompleted||w.completedOn)?'<div style="font-size:10px;color:var(--green);">&#x2713; '+fmtWODate(w.dateCompleted||w.completedOn)+'</div>':'')
-      +'</div></div>'+(w.details?'<div style="font-size:11px;color:var(--text3);margin-top:6px;border-top:1px solid var(--border);padding-top:6px;">'+w.details+'</div>':'')+'</div>';
+      +'</div></div>'+(w.details||w.detailsEs?'<div style="font-size:11px;color:var(--text3);margin-top:6px;border-top:1px solid var(--border);padding-top:6px;">'+(typeof LangDisplay!=='undefined'?LangDisplay.noteHtml(w.details,w.detailsEs):w.details)+'</div>':'')+'</div>';
   }
   function archCard(w){
     return '<div class="card-flat" style="margin-bottom:8px;border-left:3px solid var(--text4);opacity:0.85;cursor:pointer;" onclick="openWODetail(\''+w.id+'\')">'
       +'<div style="display:flex;justify-content:space-between;align-items:flex-start;">'
       +'<div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:13px;color:var(--text3);">#'+(w.woNumber||w.id.slice(-4))+' &middot; '+(w.ownerName||'')+'</div>'
       +'<div style="font-size:11px;color:var(--text4);">'+(w.address||'')+vTag(w)+'</div>'
-      +'<div style="font-size:11px;color:var(--text4);">'+(w.requestType||'')+(w.archivedAt?' &middot; archived '+w.archivedAt:'')+'</div></div>'
+      +'<div style="font-size:11px;color:var(--text4);">'+((typeof LangDisplay!=='undefined'?LangDisplay.woField(w,'requestType','requestTypeEs'):w.requestType)||'')+(w.archivedAt?' &middot; archived '+w.archivedAt:'')+'</div></div>'
       +'<button data-woid="'+w.id+'" onclick="event.stopPropagation();unarchiveWO(this.dataset.woid)" style="font-size:11px;padding:4px 10px;border-radius:8px;background:rgba(74,222,128,.12);color:var(--green);border:1px solid rgba(74,222,128,.3);cursor:pointer;white-space:nowrap;flex-shrink:0;">&#x21A9; Restore</button>'
       +'</div></div>';
   }
@@ -424,6 +430,10 @@ function openAddCommunityWO() {
 function addCommunityWO() {
   var name = document.getElementById('new-comm-name').value.trim();
   if (!name) { toast('Enter a community name'); return; }
+  if (typeof LangDisplay !== 'undefined' && LangDisplay.isResidentialCommunity(name)) {
+    toast('Residential work orders are not used. Add a route stop on the property instead.');
+    return;
+  }
   if (!(state.workOrders||[]).find(function(w){return w.community===name && w.id.startsWith('placeholder_');})) {
     var placeholder = {
       id: 'placeholder_' + Date.now(),
@@ -856,9 +866,9 @@ function openWODetail(woId) {
           '<div><div style="font-size:10px;color:var(--text4);font-weight:700;letter-spacing:1px;">OWNER</div><div style="font-size:13px;font-weight:700;">' + (wo.ownerName||'—') + '</div></div>' +
           '<div><div style="font-size:10px;color:var(--text4);font-weight:700;letter-spacing:1px;">ADDRESS</div><div style="font-size:12px;">' + (wo.address||'—') + '</div></div>' +
           '<div><div style="font-size:10px;color:var(--text4);font-weight:700;letter-spacing:1px;">VILLAGE</div><div style="font-size:13px;">' + (wo.village||'—') + '</div></div>' +
-          '<div><div style="font-size:10px;color:var(--text4);font-weight:700;letter-spacing:1px;">REQUEST</div><div style="font-size:13px;">' + (wo.requestType||'—') + '</div></div>' +
+          '<div><div style="font-size:10px;color:var(--text4);font-weight:700;letter-spacing:1px;">REQUEST</div><div style="font-size:13px;">' + ((typeof LangDisplay!=='undefined'?LangDisplay.noteHtml(wo.requestType, wo.requestTypeEs):wo.requestType)||'—') + '</div></div>' +
         '</div>' +
-        (wo.details ? '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:12px;color:var(--text2);">' + wo.details + '</div>' : '') +
+        (wo.details || wo.detailsEs ? '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:12px;color:var(--text2);">' + (typeof LangDisplay!=='undefined'?LangDisplay.noteHtml(wo.details, wo.detailsEs):wo.details) + '</div>' : '') +
       '</div>' +
 
       '<div style="margin-bottom:12px;">' +
@@ -1392,7 +1402,13 @@ function renderCrewWorkOrders() {
     el.innerHTML = '<div class="card" style="text-align:center;color:var(--text4);font-size:13px;padding:24px;">Log in as a crew member to see your work orders</div>';
     return;
   }
-  var allWOs = state.workOrders || [];
+  var allWOs = (typeof LangDisplay !== 'undefined' && LangDisplay.commercialWorkOrders)
+    ? LangDisplay.commercialWorkOrders(state.workOrders || [])
+    : (state.workOrders || []);
+  var titleEl = document.getElementById('wo-crew-title');
+  var refreshEl = document.getElementById('wo-crew-refresh');
+  if (titleEl) titleEl.textContent = t('My Work Orders');
+  if (refreshEl) refreshEl.textContent = '↺ ' + t('Refresh');
   var myCommunities = [];
   allWOs.forEach(function(w){
     if(w.assignedTo===crewId&&w.community&&!myCommunities.includes(w.community)) myCommunities.push(w.community);
@@ -1504,7 +1520,7 @@ function renderCrewWorkOrders() {
         +'<span class="badge badge-'+statusColor+'">'+(w.status==='in_progress'?t('In Progress'):t('Open'))+'</span>'
         +(isTeam?'<span style="font-size:10px;color:var(--blue);font-weight:700;">&#x1F465; '+t('Team')+'</span>':'')
         +'</div></div>'
-        +'<div style="font-size:12px;color:var(--text2);"><strong>'+(w.requestType||'')+'</strong>'+(w.details?': '+w.details.slice(0,80)+(w.details.length>80?'&hellip;':''):'')+'</div>'
+        +'<div style="font-size:12px;color:var(--text2);"><strong>'+((typeof LangDisplay!=='undefined'?LangDisplay.woField(w,'requestType','requestTypeEs'):w.requestType)||'')+'</strong>'+(function(){ var d=(typeof LangDisplay!=='undefined'?LangDisplay.woField(w,'details','detailsEs'):(w.details||'')); return d?': '+d.slice(0,80)+(d.length>80?'&hellip;':''):''; })()+'</div>'
         +(w.community?'<div style="font-size:11px;color:var(--text4);margin-top:3px;">'+w.community+'</div>':'')
         +(w.dueDate?'<div style="font-size:11px;color:var(--red);margin-top:4px;font-weight:700;">&#x23F0; '+t('Due:')+' '+w.dueDate+'</div>':'')
         +'<div style="margin-top:10px;"><button class="btn btn-green" style="font-size:12px;padding:8px 14px;" onclick="event.stopPropagation();openCrewWOComplete(\''+w.id+'\')">&#x1F4F7; '+t('Complete with Photo')+'</button></div>'
@@ -1673,8 +1689,9 @@ function openCrewWODetail(woId) {
 
   var typeIcon = wo.type === 'irrigation' ? '💧 Irrigation' : '🌿 Landscaping';
   var isCompleted = wo.status === 'completed';
-  var requestText = wo.requestType || '';
-  var detailText  = wo.details || '';
+  var requestText = (typeof LangDisplay !== 'undefined' ? LangDisplay.woField(wo, 'requestType', 'requestTypeEs') : (wo.requestType || ''));
+  var detailText  = (typeof LangDisplay !== 'undefined' ? LangDisplay.woField(wo, 'details', 'detailsEs') : (wo.details || ''));
+  var crewSpanish = (typeof getCrewLang === 'function' ? getCrewLang() === 'es' : true);
 
   var inner = document.createElement('div');
   inner.className = 'sheet';
@@ -1704,7 +1721,7 @@ function openCrewWODetail(woId) {
         '<div style="background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.3);border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;gap:8px;">' +
           '<span style="font-size:20px;">✅</span>' +
           '<div>' +
-            '<div style="font-size:13px;font-weight:700;color:var(--green);">Completed</div>' +
+            '<div style="font-size:13px;font-weight:700;color:var(--green);">' + t('Completed') + '</div>' +
             '<div style="font-size:11px;color:var(--text3);">' + (wo.completedBy||'') + (wo.completedOn ? ' · ' + fmtWODate(wo.completedOn) : '') + '</div>' +
           '</div>' +
         '</div>' : '') +
@@ -1713,25 +1730,24 @@ function openCrewWODetail(woId) {
       (isCompleted && getWOPhoto(wo) ?
         '<img src="' + getWOPhoto(wo) + '" style="width:100%;border-radius:10px;margin-bottom:12px;max-height:200px;object-fit:cover;"/>' : '') +
 
-      // Translate button
+      // Crew already sees one language. Offer a live translate only when this
+      // note has no stored Spanish half.
       '<div id="wo-translate-status" style="display:none;text-align:center;font-size:12px;color:var(--text3);padding:8px;"></div>' +
+      ((!isSpanish && crewSpanish && !(typeof LangDisplay !== 'undefined' && LangDisplay.pairFrom(wo.details || wo.requestType, wo.detailsEs || wo.requestTypeEs).es)) ?
       '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
-        (isSpanish ?
-          '<button class="btn-sm" onclick="showCrewWOEnglish()" style="flex:1;background:var(--bg3);color:var(--text2);border:1px solid var(--border2);">🇺🇸 English</button>' :
-          '<button class="btn-sm" onclick="translateCrewWO()" style="flex:1;background:rgba(96,165,250,.15);color:var(--blue);border:1px solid rgba(96,165,250,.3);">🇲🇽 Traducir al Español</button>'
-        ) +
-      '</div>' +
+          '<button class="btn-sm" onclick="translateCrewWO()" style="flex:1;background:rgba(96,165,250,.15);color:var(--blue);border:1px solid rgba(96,165,250,.3);">🇲🇽 Traducir al Español</button>' +
+      '</div>' : '') +
 
       // Action buttons
       (isCompleted ?
         // Completed — show edit options
         '<div style="background:var(--bg3);border-radius:12px;padding:12px;margin-bottom:12px;">' +
-          '<div style="font-size:11px;font-weight:800;color:var(--text3);letter-spacing:1px;margin-bottom:10px;">EDIT COMPLETED WORK ORDER</div>' +
-          '<textarea id="crew-wo-edit-notes" class="inp" rows="2" placeholder="Add or edit notes..." style="margin-bottom:10px;">' + (wo.completedNotes||'') + '</textarea>' +
+          '<div style="font-size:11px;font-weight:800;color:var(--text3);letter-spacing:1px;margin-bottom:10px;">' + t('EDIT COMPLETED WORK ORDER') + '</div>' +
+          '<textarea id="crew-wo-edit-notes" class="inp" rows="2" placeholder="' + t('Add or edit notes...') + '" style="margin-bottom:10px;">' + (wo.completedNotes||'') + '</textarea>' +
           '<div style="display:flex;gap:8px;">' +
-            '<button class="btn-sm" data-woid="' + woId + '" onclick="crewWOAddPhoto(this.dataset.woid)" style="flex:1;background:rgba(96,165,250,.15);color:var(--blue);border:1px solid rgba(96,165,250,.3);">📷 Add Photo</button>' +
-            '<button class="btn-sm" data-woid="' + woId + '" onclick="crewWOSaveEdit(this.dataset.woid)" style="flex:1;background:rgba(74,222,128,.15);color:var(--green);border:1px solid rgba(74,222,128,.3);">💾 Save Notes</button>' +
-            '<button class="btn-sm" data-woid="' + woId + '" onclick="crewWOReopenWO(this.dataset.woid)" style="background:rgba(248,113,113,.15);color:var(--red);border:1px solid rgba(248,113,113,.3);">↩ Reopen</button>' +
+            '<button class="btn-sm" data-woid="' + woId + '" onclick="crewWOAddPhoto(this.dataset.woid)" style="flex:1;background:rgba(96,165,250,.15);color:var(--blue);border:1px solid rgba(96,165,250,.3);">📷 ' + t('Add Photo') + '</button>' +
+            '<button class="btn-sm" data-woid="' + woId + '" onclick="crewWOSaveEdit(this.dataset.woid)" style="flex:1;background:rgba(74,222,128,.15);color:var(--green);border:1px solid rgba(74,222,128,.3);">💾 ' + t('Save Notes') + '</button>' +
+            '<button class="btn-sm" data-woid="' + woId + '" onclick="crewWOReopenWO(this.dataset.woid)" style="background:rgba(248,113,113,.15);color:var(--red);border:1px solid rgba(248,113,113,.3);">↩ ' + t('Reopen') + '</button>' +
           '</div>' +
         '</div>' :
         // Not completed — show complete button
@@ -1739,7 +1755,9 @@ function openCrewWODetail(woId) {
       );
   }
 
-  buildContent(requestText, detailText, false);
+  var reqHtml = (typeof LangDisplay !== 'undefined') ? LangDisplay.noteHtml(wo.requestType, wo.requestTypeEs, { manager: false }) : requestText;
+  var detHtml = (typeof LangDisplay !== 'undefined') ? LangDisplay.noteHtml(wo.details, wo.detailsEs, { manager: false }) : detailText;
+  buildContent(reqHtml, detHtml, crewSpanish);
   document.body.appendChild(sheet);
 
   window.translateCrewWO = function() {
@@ -1791,7 +1809,7 @@ function crewWOAddPhoto(woId) {
     readFileAsDataUrl(file, function(dataUrl) {
       if (!dataUrl) {
         if (typeof showCrewWoError === 'function') showCrewWoError('Could not read that photo. Try taking a new one.', 'No se pudo leer esa foto. Tome una nueva.');
-        else toast('Could not read photo · No se pudo leer la foto');
+        else toast((typeof LangDisplay !== 'undefined' ? LangDisplay.uiMsg('Could not read photo', 'No se pudo leer la foto') : 'Could not read photo'));
         return;
       }
       compressPhoto(dataUrl, 1200, 0.90, function(compressed) {
@@ -1885,29 +1903,29 @@ function openCrewWOComplete(woId) {
   sheet.innerHTML =
     '<div class="sheet">' +
       '<div class="sheet-hdr">' +
-        '<div class="sheet-title">Complete Work Order</div>' +
+        '<div class="sheet-title">' + t('Complete Work Order') + '</div>' +
         '<button onclick="document.getElementById(\'crew-wo-complete-sheet\').remove()" class="sheet-close">&#x2715;</button>' +
       '</div>' +
       '<div style="background:var(--bg3);border-radius:12px;padding:12px;margin-bottom:14px;">' +
         '<div style="font-weight:700;font-size:14px;">#' + (wo.woNumber||'') + ' · ' + (wo.ownerName||'') + '</div>' +
-        '<div style="font-size:12px;color:var(--text3);">' + (wo.requestType||'') + '</div>' +
+        '<div style="font-size:12px;color:var(--text3);">' + ((typeof LangDisplay!=='undefined'?LangDisplay.woField(wo,'requestType','requestTypeEs'):wo.requestType)||'') + '</div>' +
       '</div>' +
       (typeof woRefPhotosHtml === 'function' ? woRefPhotosHtml(wo, { manager: false, boxId: 'wo-ref-photos-complete' }) : '') +
-      '<div style="font-size:12px;color:' + (state.role==='manager'?'var(--text3)':'var(--red)') + ';font-weight:700;letter-spacing:1px;margin-bottom:6px;">📷 PHOTO' + (state.role==='manager'?' (optional for managers)':' REQUIRED TO COMPLETE') + '</div>' +
+      '<div style="font-size:12px;color:' + (state.role==='manager'?'var(--text3)':'var(--red)') + ';font-weight:700;letter-spacing:1px;margin-bottom:6px;">📷 ' + (state.role==='manager'?'PHOTO (optional for managers)':t('PHOTO REQUIRED TO COMPLETE')) + '</div>' +
       '<label class="photo-zone" for="wo-photo-input" id="wo-photo-zone" style="margin-bottom:8px;padding:12px;position:relative;overflow:hidden;">' +
         '<div style="font-size:22px;margin-bottom:4px;">📷</div>' +
-        '<div id="wo-photo-zone-label" style="font-size:12px;color:var(--text3);">Tap to take or choose a photo · Toque para tomar o elegir una foto</div>' +
+        '<div id="wo-photo-zone-label" style="font-size:12px;color:var(--text3);">' + t('Tap to take or choose a photo') + '</div>' +
         '<input type="file" id="wo-photo-input" accept="image/*" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;"/>' +
       '</label>' +
       '<img id="wo-photo-preview" style="display:none;width:100%;border-radius:10px;margin-bottom:8px;max-height:140px;object-fit:cover;"/>' +
-      '<textarea id="wo-complete-notes" class="inp" rows="2" placeholder="Completion notes (optional)..." style="margin-bottom:10px;font-size:13px;"></textarea>' +
+      '<textarea id="wo-complete-notes" class="inp" rows="2" placeholder="' + t('Completion notes (optional)...') + '" style="margin-bottom:10px;font-size:13px;"></textarea>' +
       '<div style="margin-bottom:10px;">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
-          '<div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:1px;">🔧 PARTS USED <span style="font-weight:400;color:var(--text4);font-size:11px;">(optional)</span></div>' +
-          '<button id="wo-parts-lang-btn" style="font-size:11px;padding:4px 10px;border-radius:8px;background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.3);color:var(--blue);cursor:pointer;font-weight:700;">🇪🇸 Español</button>' +
+          '<div style="font-size:12px;font-weight:700;color:var(--text3);letter-spacing:1px;">🔧 ' + t('PARTS USED') + ' <span style="font-weight:400;color:var(--text4);font-size:11px;">(' + t('optional') + ')</span></div>' +
+          '<button id="wo-parts-lang-btn" style="font-size:11px;padding:4px 10px;border-radius:8px;background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.3);color:var(--blue);cursor:pointer;font-weight:700;">' + (getCrewLang()==='es' ? '🇺🇸 English' : '🇪🇸 Español') + '</button>' +
         '</div>' +
         '<div style="margin-bottom:8px;">' +
-          '<input type="text" id="wo-parts-search" placeholder="🔍 Search inventory..." ' +
+          '<input type="text" id="wo-parts-search" placeholder="🔍 ' + t('Search inventory...') + '" ' +
           'style="width:100%;background:var(--bg3);border:1px solid var(--border2);border-radius:10px;padding:8px 12px;color:var(--text);font-size:13px;box-sizing:border-box;"/>' +
         '</div>' +
         '<div id="wo-parts-results" style="margin-bottom:10px;max-height:160px;overflow-y:auto;"></div>' +
@@ -1915,7 +1933,7 @@ function openCrewWOComplete(woId) {
       '</div>' +
       (state.role==='manager'
         ? '<button id="wo-complete-btn" class="btn btn-green">✓ Mark Complete</button>'
-        : '<button id="wo-complete-btn" class="btn btn-green" style="opacity:.4;cursor:not-allowed;" disabled>📷 Add photo to complete</button>') +
+        : '<button id="wo-complete-btn" class="btn btn-green" style="opacity:.4;cursor:not-allowed;" disabled>📷 ' + t('Add photo to complete') + '</button>') +
     '</div>';
 
   document.body.appendChild(sheet);
@@ -1930,7 +1948,7 @@ function openCrewWOComplete(woId) {
 
   // Parts used state for this completion
   var _selectedParts = [];
-  var _spanishMode = false;
+  var _spanishMode = state.role !== 'manager' && typeof getCrewLang === 'function' && getCrewLang() === 'es';
   var _translationCache = {};
 
   function renderPartsSelected() {
@@ -2005,23 +2023,26 @@ function openCrewWOComplete(woId) {
     langBtn.addEventListener('click', function() {
       _spanishMode = !_spanishMode;
       langBtn.textContent = _spanishMode ? '🇺🇸 English' : '🇪🇸 Español';
-      if (_spanishMode) {
-        toast('🔄 Translating to Spanish...');
-        var toTranslate = (state.inventory||[]).filter(function(i){ return (+i.qty)>0 && !_translationCache[i.id]; });
-        if (!toTranslate.length) { renderPartsResults(document.getElementById('wo-parts-search').value); renderPartsSelected(); return; }
-        var done=0;
-        toTranslate.forEach(function(item){
-          translateToSpanish(item.name, function(spanish){
-            _translationCache[item.id]=spanish; done++;
-            if(done===toTranslate.length){ toast('✓ Spanish ready'); renderPartsResults(document.getElementById('wo-parts-search').value); renderPartsSelected(); }
-          });
-        });
-      } else {
+      if (_spanishMode) translatePartsToSpanish();
+      else {
         renderPartsResults(document.getElementById('wo-parts-search').value);
         renderPartsSelected();
       }
     });
   }
+  function translatePartsToSpanish() {
+    toast(t('Translating to Spanish...'));
+    var toTranslate = (state.inventory||[]).filter(function(i){ return (+i.qty)>0 && !_translationCache[i.id]; });
+    if (!toTranslate.length) { renderPartsResults((document.getElementById('wo-parts-search')||{}).value); renderPartsSelected(); return; }
+    var done=0;
+    toTranslate.forEach(function(item){
+      translateToSpanish(item.name, function(spanish){
+        _translationCache[item.id]=spanish; done++;
+        if(done===toTranslate.length){ toast(t('Spanish ready')); renderPartsResults((document.getElementById('wo-parts-search')||{}).value); renderPartsSelected(); }
+      });
+    });
+  }
+  if (_spanishMode) translatePartsToSpanish();
 
   var partsInp=document.getElementById('wo-parts-search');
   if(partsInp) partsInp.addEventListener('input',function(){renderPartsResults(this.value);});
@@ -2032,11 +2053,11 @@ function openCrewWOComplete(woId) {
     var file = this.files[0];
     if (!file) return;
     var zoneLabel = document.getElementById('wo-photo-zone-label');
-    if (zoneLabel) zoneLabel.textContent = 'Preparing photo… · Preparando foto…';
+    if (zoneLabel) zoneLabel.textContent = t('Preparing photo…');
     function photoFail(en, es) {
-      if (zoneLabel) zoneLabel.textContent = 'Tap to take or choose a photo · Toque para tomar o elegir una foto';
+      if (zoneLabel) zoneLabel.textContent = t('Tap to take or choose a photo');
       if (typeof showCrewWoError === 'function') showCrewWoError(en, es);
-      else toast((en || '') + ' · ' + (es || ''));
+      else toast((typeof LangDisplay !== 'undefined' ? LangDisplay.uiMsg(en, es) : (en || es || '')));
     }
     readFileAsDataUrl(file, function(dataUrl) {
       if (!dataUrl) {

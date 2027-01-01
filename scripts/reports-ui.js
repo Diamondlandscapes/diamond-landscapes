@@ -529,8 +529,8 @@ function buildDrawerItems(menuItems, activeTab) {
     html += '<button class="drawer-item" onclick="toggleCrewLang();closeDrawer();"><span class="d-icon"><i class="ti ti-language" style="font-size:17px;"></i></span><span class="d-label">' + (getCrewLang()==='es' ? '🇺🇸 English' : '🇪🇸 Español') + '</span></button>';
   }
   html += '<button class="drawer-item" onclick="dlToggleTheme();"><span class="d-icon"><i data-dl-theme-icon class="ti ' + (window.dlThemeIcon ? dlThemeIcon() : 'ti-sun') + '" style="font-size:17px;"></i></span><span class="d-label" data-dl-theme-label>' + (window.dlThemeLabel ? dlThemeLabel() : 'Light mode') + '</span></button>';
-  html += '<button class="drawer-item" onclick="openInstallInstructions();closeDrawer();"><span class="d-icon"><i class="ti ti-device-mobile" style="font-size:17px;"></i></span><span class="d-label">Install App</span></button>';
-  html += '<button class="drawer-item" onclick="' + (isManager ? 'openLoginSheet()' : 'signOut()') + ';closeDrawer();"><span class="d-icon"><i class="ti ti-logout" style="font-size:17px;"></i></span><span class="d-label">' + (isManager ? 'Switch / Sign Out' : 'Sign Out') + '</span></button>';
+  html += '<button class="drawer-item" onclick="openInstallInstructions();closeDrawer();"><span class="d-icon"><i class="ti ti-device-mobile" style="font-size:17px;"></i></span><span class="d-label">' + (isManager ? 'Install App' : t('Install App')) + '</span></button>';
+  html += '<button class="drawer-item" onclick="' + (isManager ? 'openLoginSheet()' : 'signOut()') + ';closeDrawer();"><span class="d-icon"><i class="ti ti-logout" style="font-size:17px;"></i></span><span class="d-label">' + (isManager ? 'Switch / Sign Out' : t('Sign Out')) + '</span></button>';
 
   el.innerHTML = html;
   if (typeof updateCallsNavBadge === 'function') updateCallsNavBadge();
@@ -576,7 +576,7 @@ function rebuildCrewNav(activeTab) {
     navHtml += '</div><div id="nav-utils-inner">'
       + '<button class="nb" onclick="dlToggleTheme()"><span class="ni"><i data-dl-theme-icon class="ti ' + (window.dlThemeIcon ? dlThemeIcon() : 'ti-sun') + '"></i></span><span class="nl" data-dl-theme-label>' + (window.dlThemeLabel ? dlThemeLabel() : 'Light mode') + '</span></button>'
       + '<button class="nb" onclick="toggleCrewLang()"><span class="ni"><i class="ti ti-language"></i></span><span class="nl">' + (getCrewLang()==='es' ? '🇺🇸 English' : '🇪🇸 Español') + '</span></button>'
-      + '<button class="nb" onclick="signOut()"><span class="ni"><i class="ti ti-logout"></i></span><span class="nl">Sign Out</span></button>'
+      + '<button class="nb" onclick="signOut()"><span class="ni"><i class="ti ti-logout"></i></span><span class="nl">' + t('Sign Out') + '</span></button>'
       + '</div>';
     navEl.innerHTML = navHtml;
   }

@@ -26,6 +26,15 @@
   }
   function monthNow() { return H().monthKey(new Date()); }
   function isManager() { return state.role === 'manager'; }
+  function hrEs() {
+    try {
+      return !isManager() && typeof getCrewLang === 'function' && getCrewLang() === 'es';
+    } catch (e) { return false; }
+  }
+  function hrMsg(en, es) {
+    if (typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) return LangDisplay.uiMsg(en, es, hrEs() ? 'es' : 'en');
+    return hrEs() ? (es || en) : (en || es);
+  }
 
   function ensureStyles() {
     if (document.getElementById('hr-styles')) return;
@@ -95,20 +104,20 @@
     var taken = 0;
     if (draft && draft.propId === propId) taken = H().requiredTaken(draft.photos);
     if (H().isSatisfied(reports(), propId, key)) {
-      return '<div class="hr-box hr-done"><span class="hr-badge">Monthly Health Report Done ✓</span>'
-        + '<div class="hr-sub">Reporte mensual de salud listo · ' + esc(key) + '</div></div>';
+      return '<div class="hr-box hr-done"><span class="hr-badge">' + esc(hrMsg('Monthly Health Report Done ✓', 'Reporte mensual de salud listo ✓')) + '</span>'
+        + '<div class="hr-sub">' + esc(key) + '</div></div>';
     }
     var routeId = route && route.id ? route.id : '';
     return '<div class="hr-box hr-due">'
-      + '<div class="hr-title">Monthly Health Report Due / Reporte mensual de salud</div>'
-      + '<div class="hr-sub">' + taken + ' of 6 close-ups taken · ' + taken + ' de 6 fotos de cerca</div>'
-      + '<button class="btn btn-green" style="width:100%;margin-top:10px;min-height:48px;font-size:14px;" onclick="event.stopPropagation();openHealthReportSheet(\'' + esc(propId) + '\',\'' + esc(routeId) + '\')">📷 Take Health Photos (' + taken + '/6) / Tomar fotos de salud</button>'
+      + '<div class="hr-title">' + esc(hrMsg('Monthly Health Report Due', 'Reporte mensual de salud')) + '</div>'
+      + '<div class="hr-sub">' + esc(hrMsg(taken + ' of 6 close-ups taken', taken + ' de 6 fotos de cerca')) + '</div>'
+      + '<button class="btn btn-green" style="width:100%;margin-top:10px;min-height:48px;font-size:14px;" onclick="event.stopPropagation();openHealthReportSheet(\'' + esc(propId) + '\',\'' + esc(routeId) + '\')">📷 ' + esc(hrMsg('Take Health Photos (' + taken + '/6)', 'Tomar fotos de salud (' + taken + '/6)')) + '</button>'
       + '</div>';
   };
 
   window.healthReportLockNoteHtml = function (propId) {
     if (!window.healthReportBlocksStop(propId)) return '';
-    return '<div class="hr-lock">Complete Monthly Health Report first / Completa el reporte mensual primero</div>';
+    return '<div class="hr-lock">' + esc(hrMsg('Complete Monthly Health Report first', 'Completa el reporte mensual primero')) + '</div>';
   };
 
   function overlay() {
@@ -134,7 +143,7 @@
     var prop = propById(propId);
     if (!prop || !H().isEligible(prop)) return;
     if (H().isSatisfied(reports(), propId, monthNow())) {
-      toast('Monthly Health Report Done ✓');
+      toast(hrMsg('Monthly Health Report Done ✓', 'Reporte mensual de salud listo ✓'));
       return;
     }
     if (!draft || draft.propId !== propId) {
@@ -151,18 +160,18 @@
     var lib = 'hr-lib-' + meta.slot;
     var busy = draft.busy === meta.slot;
     var html = '<div class="hr-slot">'
-      + '<div style="font-weight:800;font-size:13px;">' + esc(meta.label) + ' / ' + esc(meta.labelEs) + '</div>'
-      + '<div class="hr-sub">' + esc(meta.hint) + ' · ' + esc(meta.hintEs) + '</div>';
+      + '<div style="font-weight:800;font-size:13px;">' + esc(hrMsg(meta.label, meta.labelEs)) + '</div>'
+      + '<div class="hr-sub">' + esc(hrMsg(meta.hint, meta.hintEs)) + '</div>';
     if (photo && photo.url) {
       html += '<img src="' + esc(photo.url) + '" alt="" referrerpolicy="no-referrer" onclick="openPhoto(\'' + esc(photo.url) + '\',\'' + esc(meta.label) + '\')">';
     }
     html += '<input class="hr-file" id="' + cam + '" type="file" accept="image/*" capture="environment" onchange="healthReportOnPhoto(\'' + meta.slot + '\',this)">'
       + '<input class="hr-file" id="' + lib + '" type="file" accept="image/*" onchange="healthReportOnPhoto(\'' + meta.slot + '\',this)">'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">'
-      + '<button class="btn ' + (photo ? 'btn-outline' : 'btn-green') + '" style="min-height:44px;" ' + (busy ? 'disabled' : '') + ' onclick="document.getElementById(\'' + cam + '\').click()">📷 Cámara / Camera</button>'
-      + '<button class="btn btn-outline" style="min-height:44px;" ' + (busy ? 'disabled' : '') + ' onclick="document.getElementById(\'' + lib + '\').click()">Galería / Library</button>'
+      + '<button class="btn ' + (photo ? 'btn-outline' : 'btn-green') + '" style="min-height:44px;" ' + (busy ? 'disabled' : '') + ' onclick="document.getElementById(\'' + cam + '\').click()">📷 ' + esc(hrMsg('Camera', 'Cámara')) + '</button>'
+      + '<button class="btn btn-outline" style="min-height:44px;" ' + (busy ? 'disabled' : '') + ' onclick="document.getElementById(\'' + lib + '\').click()">' + esc(hrMsg('Library', 'Galería')) + '</button>'
       + '</div>'
-      + (busy ? '<div class="hr-sub">Uploading / Subiendo…</div>' : '')
+      + (busy ? '<div class="hr-sub">' + esc(hrMsg('Uploading…', 'Subiendo…')) + '</div>' : '')
       + '</div>';
     return html;
   }
@@ -175,25 +184,25 @@
     var left = H().remainingLabel(draft.photos);
     var html = '<div class="hr-sheet" onclick="event.stopPropagation()">'
       + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">'
-      + '<div><div class="hr-title">Monthly Health Report / Reporte mensual de salud</div>'
-      + '<div class="hr-sub">' + esc(prop && prop.name || '') + ' · ' + esc(monthNow()) + ' · ' + taken + ' of 6 close-ups taken</div></div>'
+      + '<div><div class="hr-title">' + esc(hrMsg('Monthly Health Report', 'Reporte mensual de salud')) + '</div>'
+      + '<div class="hr-sub">' + esc(prop && prop.name || '') + ' · ' + esc(monthNow()) + ' · ' + esc(hrMsg(taken + ' of 6 close-ups taken', taken + ' de 6 fotos de cerca')) + '</div></div>'
       + '<button class="btn btn-outline" style="min-height:36px;" onclick="closeHealthReportSheet()">✕</button></div>'
-      + '<div class="hr-sec">FRONT YARD / PATIO DELANTERO (3 required)</div>'
+      + '<div class="hr-sec">' + esc(hrMsg('FRONT YARD (3 required)', 'PATIO DELANTERO (3 fotos)')) + '</div>'
       + H().REQUIRED_SLOTS.filter(function (s) { return s.section === 'front'; }).map(slotCard).join('')
-      + '<div class="hr-sec">BACK YARD / PATIO TRASERO (3 required)</div>'
+      + '<div class="hr-sec">' + esc(hrMsg('BACK YARD (3 required)', 'PATIO TRASERO (3 fotos)')) + '</div>'
       + H().REQUIRED_SLOTS.filter(function (s) { return s.section === 'back'; }).map(slotCard).join('')
-      + '<div class="hr-sec">HEALTH VERDICT / ESTADO</div>'
+      + '<div class="hr-sec">' + esc(hrMsg('HEALTH VERDICT', 'ESTADO')) + '</div>'
       + '<div class="hr-verdict">'
-      + '<button class="' + (draft.verdict === 'healthy' ? 'hr-on' : 'hr-off') + '" onclick="healthReportSetVerdict(\'healthy\')">All looks healthy<br>Todo sano</button>'
-      + '<button class="' + (draft.verdict === 'issue' ? 'hr-on' : 'hr-off') + '" onclick="healthReportSetVerdict(\'issue\')">Spot an issue<br>Reportar problema</button>'
+      + '<button class="' + (draft.verdict === 'healthy' ? 'hr-on' : 'hr-off') + '" onclick="healthReportSetVerdict(\'healthy\')">' + esc(hrMsg('All looks healthy', 'Todo sano')) + '</button>'
+      + '<button class="' + (draft.verdict === 'issue' ? 'hr-on' : 'hr-off') + '" onclick="healthReportSetVerdict(\'issue\')">' + esc(hrMsg('Spot an issue', 'Reportar problema')) + '</button>'
       + '</div>';
     if (draft.verdict === 'issue') {
       html += slotCard(H().OPTIONAL_SLOT)
-        + '<label class="hr-sub">Note / Nota</label>'
+        + '<label class="hr-sub">' + esc(hrMsg('Note', 'Nota')) + '</label>'
         + '<textarea class="inp" id="hr-issue-note" style="min-height:72px;margin:4px 0 10px;" oninput="healthReportSetNote(this.value)">' + esc(draft.issueNote) + '</textarea>';
     }
     html += '<button class="btn btn-green" style="width:100%;min-height:52px;font-size:15px;" ' + (ready && !draft.busy ? '' : 'disabled') + ' onclick="submitHealthReport()">'
-      + (ready ? 'Submit Health Report / Enviar reporte' : esc(left || 'Take all 6 photos'))
+      + (ready ? esc(hrMsg('Submit Health Report', 'Enviar reporte')) : esc(left || hrMsg('Take all 6 photos', 'Tome las 6 fotos')))
       + '</button></div>';
     overlay().innerHTML = html;
   }
@@ -239,7 +248,7 @@
         uploadPhotoToStorage(compressed, path, function (url) {
           saveDraftPhoto(slot, { slot: slot, section: meta.section, url: url, path: path, at: at });
         }, function () {
-          draft.busy = ''; paintSheet(); toast('Photo did not upload / La foto no se subió');
+          draft.busy = ''; paintSheet(); toast(hrMsg('Photo did not upload', 'La foto no se subió'));
         });
       };
       if (typeof compressPhoto === 'function') compressPhoto(dataUrl, 1280, 0.72, finish);
@@ -294,7 +303,7 @@
     persistReport(built.report, built.flag);
     draft = null;
     closeHealthReportSheet();
-    toast(built.flag ? '⚑ Issue flagged / Problema enviado' : 'Monthly Health Report Done ✓');
+    toast(built.flag ? hrMsg('⚑ Issue flagged', '⚑ Problema enviado') : hrMsg('Monthly Health Report Done ✓', 'Reporte mensual de salud listo ✓'));
     rerender();
   };
 
@@ -344,8 +353,8 @@
         + '<span class="badge ' + (issue ? 'badge-red' : 'badge-green') + '">' + (issue ? 'Issue Flagged' : 'Healthy') + '</span></div>'
         + '<div class="hr-sub">Submitted by ' + esc(r.submittedBy || '—') + (when ? ' · ' + esc(when) : '') + '</div>'
         + (r.issueNote ? '<div style="font-size:13px;margin-top:6px;">' + esc(r.issueNote) + '</div>' : '')
-        + '<div class="hr-sec">Front / Frente</div>' + thumbGrid(r.photos, 'front')
-        + '<div class="hr-sec">Back / Atrás</div>' + thumbGrid(r.photos, 'back')
+        + '<div class="hr-sec">' + esc(hrMsg('Front', 'Frente')) + '</div>' + thumbGrid(r.photos, 'front')
+        + '<div class="hr-sec">' + esc(hrMsg('Back', 'Atrás')) + '</div>' + thumbGrid(r.photos, 'back')
         + '</div>';
     }).join('');
     html += '</div>';

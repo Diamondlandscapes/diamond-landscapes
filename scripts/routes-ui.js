@@ -3268,7 +3268,7 @@ function openStopCompletion(routeId, propId) {
   var prop = (state.properties||[]).find(x => x.id === propId);
   if (!r || !prop) return;
   if (typeof healthReportBlocksStop === 'function' && healthReportBlocksStop(propId)) {
-    toast('Complete Monthly Health Report first / Completa el reporte mensual primero');
+    toast((typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) ? LangDisplay.uiMsg('Complete Monthly Health Report first', 'Completa el reporte mensual primero') : 'Complete Monthly Health Report first');
     if (typeof openHealthReportSheet === 'function') openHealthReportSheet(propId, routeId);
     return;
   }
@@ -4735,7 +4735,7 @@ function translateTextToSpanish(text) {
 // screens each had their own local toggle before — those still work
 // independently, but new screens read/write this shared preference.
 function getCrewLang() {
-  try { return localStorage.getItem('dl_crew_lang') || 'en'; } catch(e) { return 'en'; }
+  try { return localStorage.getItem('dl_crew_lang') || 'es'; } catch(e) { return 'es'; }
 }
 function setCrewLang(lang) {
   try { localStorage.setItem('dl_crew_lang', lang); } catch(e) {}
@@ -4853,6 +4853,7 @@ var UI_ES = {
   'Log Follow-Up Check':          'Registrar revisión',
   'Tap to log spray':             'Toca para registrar',
   'Tap to log follow-up':         'Toca para registrar revisión',
+  'Follow-up photo check (no spray needed)': 'Revisión con foto (sin químico)',
   'Tap to open project & upload photos': 'Toca para abrir proyecto y subir fotos',
   'Tap to open flags & photos':   'Toca para abrir banderas y fotos',
   'open flag':                    'bandera abierta',
@@ -4889,6 +4890,7 @@ var UI_ES = {
   'Team':                         'Equipo',
   'No open WOs for Village':      'No hay órdenes abiertas para la Villa',
   'Recently Completed':           'Completadas Recientemente',
+  'Completed':                    'Completada',
   'Due:':                         'Vence:',
   'Complete with Photo':          'Completar con Foto',
   'Reference photos':             'Fotos de referencia',
@@ -4939,7 +4941,35 @@ var UI_ES = {
   'My Jobs':                      'Mis trabajos',
   'My Week':                      'Mi semana',
   'Work Orders':                  'Órdenes',
+  'My Work Orders':               'Mis órdenes de trabajo',
+  'Refresh':                      'Actualizar',
   'Orders':                       'Órdenes',
+  'Sign Out':                     'Salir',
+  'Install App':                  'Instalar la app',
+  'Complete Work Order':          'Completar orden de trabajo',
+  'EDIT COMPLETED WORK ORDER':    'EDITAR ORDEN COMPLETADA',
+  'Add or edit notes...':         'Agregar o editar notas...',
+  'Add Photo':                    'Agregar foto',
+  'Save Notes':                   'Guardar notas',
+  'Reopen':                       'Reabrir',
+  'Completion notes (optional)...':'Notas de finalización (opcional)...',
+  'PARTS USED':                   'PIEZAS USADAS',
+  'optional':                     'opcional',
+  'Search inventory...':          'Buscar inventario...',
+  'Add photo to complete':        'Agregue una foto para completar',
+  'Translating to Spanish...':    'Traduciendo al español...',
+  'Spanish ready':                'Español listo',
+  'YOUR ROUTE TODAY':             'TU RUTA DE HOY',
+  'Clock In':                     'Marcar entrada',
+  'Clock Out':                    'Marcar salida',
+  'Clocked in':                   'Entrada marcada',
+  'Optional — just lets the office know you\'re here': 'Opcional — solo avisa a la oficina que ya llegó',
+  'Optional — tap when you head out for the day': 'Opcional — toque cuando salga por el día',
+  'CREW':                         'EQUIPO',
+  'Crew':                         'Cuadrilla',
+  'Tap to take or choose a photo':'Toque para tomar o elegir una foto',
+  'Preparing photo…':             'Preparando foto…',
+  'PHOTO REQUIRED TO COMPLETE':   'FOTO OBLIGATORIA PARA COMPLETAR',
   'Menu':                         'Menú',
   'Properties':                   'Propiedades',
   'Attendance':                   'Asistencia',
@@ -4991,5 +5021,11 @@ function t(str) {
 // routes through the word-map translator only when Spanish is active, and
 // only for crew — same reasoning as t() above.
 function tf(str) {
-  return (state.role !== 'manager' && getCrewLang() === 'es') ? translateTextToSpanish(str) : str;
+  var picked = str;
+  if (typeof LangDisplay !== 'undefined' && LangDisplay.noteText) {
+    picked = LangDisplay.noteText(str, '', LangDisplay.viewerLang());
+    var pair = LangDisplay.pairFrom(str, '');
+    if (state.role !== 'manager' && getCrewLang() === 'es' && pair.split && pair.es) return pair.es;
+  }
+  return (state.role !== 'manager' && getCrewLang() === 'es') ? translateTextToSpanish(picked) : picked;
 }

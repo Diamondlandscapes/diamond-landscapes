@@ -90,7 +90,8 @@ function heicDataUrlToJpegViaCanvas(dataUrl, callback) {
 
 function crewPhotoText(en, es) {
   if (typeof crewPhotoMsg === 'function') return crewPhotoMsg(en, es);
-  return String(en || '') + ' · ' + String(es || '');
+  if (typeof LangDisplay !== 'undefined' && LangDisplay.uiMsg) return LangDisplay.uiMsg(en, es);
+  return String(en || es || '');
 }
 
 function compressPhoto(dataUrl, maxSize, quality, callback, _heicTried) {

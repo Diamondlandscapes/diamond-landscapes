@@ -80,7 +80,7 @@ t('stop notes with a linked open project are clickable and keep the Stop Note la
   });
   assert.match(html, /Stop Note \(This Truck Only\)/);
   assert.match(html, /Tap to open project &amp; upload photos/);
-  assert.match(html, /Toca para abrir proyecto y subir fotos/);
+  assert.equal(html.includes('Toca para abrir proyecto y subir fotos'), false);
   assert.match(html, /routeStopBannerTap/);
   assert.equal(html.includes('Spray (This Truck Only)'), false);
 });
@@ -106,7 +106,7 @@ t('orange stop banner is clickable when a spray is due and stays free of inline 
   assert.match(html, /Spray \(This Truck Only\)/);
   assert.match(html, /routeStopBannerTap/);
   assert.match(html, /Tap to log spray/);
-  assert.match(html, /Toca para registrar/);
+  assert.equal(html.includes('Toca para registrar'), false);
   const esHtml = N.extrasHtml(
     { propId: 'oak', notes: 'Spray the front turf today' },
     {
@@ -116,7 +116,7 @@ t('orange stop banner is clickable when a spray is due and stays free of inline 
     }
   );
   assert.equal((esHtml.match(/Toca para registrar/g) || []).length, 1);
-  assert.match(esHtml, /Tap to log spray \/ Toca para registrar/);
+  assert.equal(esHtml.includes('Tap to log spray'), false);
   assert.equal(html.includes('route-stop-spray'), false);
   assert.equal(html.includes('sprayStartComplete'), false);
 });
@@ -175,7 +175,7 @@ t('a due follow-up check shows on the matching truck stop', () => {
     { plans: [checkPlan], today, kits: [{ id: 'sk_a', name: 'Strobe' }], t: (s) => s, route: { id: 'rt1' } }
   );
   assert.match(html, /Follow-up photo check \(no spray needed\)/);
-  assert.match(html, /Revisión con foto \(sin químico\)/);
+  assert.equal(html.includes('Revisión con foto (sin químico)'), false);
   assert.match(html, /Front and side turf/);
   assert.match(html, /Tap to log follow-up/);
   assert.match(html, /routeStopBannerTap/);
@@ -242,6 +242,14 @@ t('clickable orange banner stays scoped to this truck and is XSS-safe', () => {
   assert.match(html, /Strobe &lt;b&gt;50&lt;\/b&gt;/);
   assert.match(html, /routeStopBannerTap\(this,'oak','rt1'\)/);
   assert.equal(html.includes('sp_other0002'), false);
+});
+
+t('combined English / Español stop notes show one language', () => {
+  const html = N.noteBannerHtml({
+    notes: 'Check the soil. / Español: Revisen el suelo.'
+  }, { t: (s) => s, tf: (s) => s });
+  assert.match(html, /Check the soil/);
+  assert.equal(html.includes('Revisen el suelo'), false);
 });
 
 t('due property sprays with blank assignedCrew still get a clickable orange banner', () => {

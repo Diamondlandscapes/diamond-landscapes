@@ -70,14 +70,14 @@ function renderClockWidget() {
     + '</div>';
   } else if (rec.clockInISO) {
     el.innerHTML = '<div class="card" style="background:rgba(88,166,255,.08);border-color:rgba(88,166,255,.25);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;">'
-      + '<div><div style="font-size:13px;font-weight:700;color:var(--blue);">🕐 Clocked in ' + formatTimeEST(rec.clockInISO) + '</div>'
-      + '<div style="font-size:11px;color:var(--text3);margin-top:2px;">Optional — tap when you head out for the day</div></div>'
-      + '<button onclick="crewClockOut()" style="background:var(--bg4);border:1px solid var(--border2);border-radius:10px;padding:10px 16px;color:var(--text);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">Clock Out</button>'
+      + '<div><div style="font-size:13px;font-weight:700;color:var(--blue);">🕐 ' + t('Clocked in') + ' ' + formatTimeEST(rec.clockInISO) + '</div>'
+      + '<div style="font-size:11px;color:var(--text3);margin-top:2px;">' + t('Optional — tap when you head out for the day') + '</div></div>'
+      + '<button onclick="crewClockOut()" style="background:var(--bg4);border:1px solid var(--border2);border-radius:10px;padding:10px 16px;color:var(--text);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">' + t('Clock Out') + '</button>'
     + '</div>';
   } else {
     el.innerHTML = '<button onclick="crewClockIn()" class="card" style="width:100%;text-align:left;background:var(--bg3);border:1px solid var(--border2);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;cursor:pointer;">'
-      + '<div><div style="font-size:13px;font-weight:700;">🕐 Clock In</div>'
-      + '<div style="font-size:11px;color:var(--text3);margin-top:2px;">Optional — just lets the office know you\'re here</div></div>'
+      + '<div><div style="font-size:13px;font-weight:700;">🕐 ' + t('Clock In') + '</div>'
+      + '<div style="font-size:11px;color:var(--text3);margin-top:2px;">' + t('Optional — just lets the office know you\'re here') + '</div></div>'
       + '<i class="ti ti-chevron-right" style="font-size:16px;color:var(--text3);"></i>'
     + '</button>';
   }

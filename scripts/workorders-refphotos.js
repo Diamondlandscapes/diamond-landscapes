@@ -237,6 +237,7 @@
     var prop = (st.properties || []).find(function (p) { return p.id === propId; });
     if (!prop) return '';
     var list = (st.workOrders || []).filter(function (w) {
+      if (typeof LangDisplay !== 'undefined' && LangDisplay.isResidentialCommunity && LangDisplay.isResidentialCommunity(w.community)) return false;
       return woMatchesStop(w, prop) && crewAssignedToStopWo(w);
     });
     if (!list.length) return '';
@@ -249,9 +250,11 @@
       var photoNote = n
         ? (es ? (n + ' foto' + (n === 1 ? '' : 's') + ' de referencia') : (n + ' reference photo' + (n === 1 ? '' : 's')))
         : '';
+      var req = (typeof LangDisplay !== 'undefined' && LangDisplay.woField) ? LangDisplay.woField(w, 'requestType', 'requestTypeEs') : (w.requestType || '');
+      var det = (typeof LangDisplay !== 'undefined' && LangDisplay.woField) ? LangDisplay.woField(w, 'details', 'detailsEs') : (w.details || '');
       html += '<button type="button" onclick="event.stopPropagation();' + (st.role === 'manager' ? 'openWODetail' : 'openCrewWODetail') + '(\'' + esc(w.id) + '\')" style="width:100%;text-align:left;background:rgba(251,146,60,.08);border:1px solid rgba(251,146,60,.3);border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer;color:var(--text);">'
-        + '<div style="font-weight:800;font-size:13px;">#' + esc(w.woNumber || w.id.slice(-4)) + ' · ' + esc(w.ownerName || w.requestType || '') + '</div>'
-        + '<div style="font-size:12px;color:var(--text3);margin-top:2px;">' + esc(w.requestType || '') + (w.details ? ': ' + esc(String(w.details).slice(0, 80)) : '') + '</div>'
+        + '<div style="font-weight:800;font-size:13px;">#' + esc(w.woNumber || w.id.slice(-4)) + ' · ' + esc(w.ownerName || req || '') + '</div>'
+        + '<div style="font-size:12px;color:var(--text3);margin-top:2px;">' + esc(req) + (det ? ': ' + esc(String(det).slice(0, 80)) : '') + '</div>'
         + (photoNote ? '<div style="font-size:11px;color:var(--orange);font-weight:700;margin-top:4px;">📷 ' + esc(photoNote) + '</div>' : '')
         + '</button>';
     });
