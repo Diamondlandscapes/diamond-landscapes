@@ -5,7 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <title>Diamond Landscapes — Customer Portal</title>
 <meta name="theme-color" content="#0f3d22"/>
-<link rel="stylesheet" href="portal.css?v=20261231c"/>
+<link rel="stylesheet" href="portal.css?v=20270101c"/>
+<script>
+(function () {
+  function setVVH() {
+    var vv = window.visualViewport;
+    var h = vv ? vv.height : window.innerHeight;
+    var offset = vv ? vv.offsetTop : 0;
+    document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+    document.documentElement.style.setProperty('--vv-offset', Math.round(offset) + 'px');
+  }
+  setVVH();
+  window.addEventListener('resize', setVVH);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', setVVH);
+    window.visualViewport.addEventListener('scroll', setVVH);
+  }
+})();
+</script>
 </head>
 <body>
 
@@ -183,7 +200,7 @@
 <div id="toast" class="toast"></div>
 
 <script>
-var PORTAL_VERSION = '2026-12-31-redesign';
+var PORTAL_VERSION = '2027-01-01-mobile3';
 (function(){
   try{
     var v=localStorage.getItem('portal_version');
@@ -798,7 +815,7 @@ window.openNewRequestSheet = function(presetType) {
     '<div class="sheet">'
       + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">'
         + '<div style="font-size:17px;font-weight:800;">New Request</div>'
-        + '<button onclick="document.getElementById(\'new-req-overlay\').remove()" class="btn btn-outline" style="width:28px;height:28px;padding:0;">✕</button>'
+        + '<button onclick="document.getElementById(\'new-req-overlay\').remove()" class="btn btn-outline" aria-label="Close" style="width:44px;height:44px;padding:0;flex-shrink:0;">✕</button>'
       + '</div>'
       + '<div class="muted" style="margin-bottom:8px;">TYPE OF REQUEST</div>'
       + '<div style="display:flex;gap:8px;margin-bottom:16px;">'

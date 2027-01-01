@@ -678,6 +678,20 @@ function startCallsFixture() {
       status: 'new', source: 'ara', createdAt: msgStart
     },
     {
+      id: 'CA_example_vendor', callSid: 'CA_example_vendor',
+      from: '+15555550188', callerName: 'Kim Example',
+      startedAt: msgStart, endedAt: _fixturePlusSec(msgStart, 64), durationSec: 64,
+      kind: 'message', callbackAt: null,
+      reason: null,
+      message: 'Vendor from Example Supply calling about opening an account. Call back at 555-010-8899.',
+      summary: 'Kim Example from Example Supply called. She wants to discuss setting up a vendor account. Best callback number is 555-010-8899. Normal urgency.',
+      transcript: [
+        { role: 'ara', text: 'Diamond Landscapes, this is Ara. I can take a message.' },
+        { role: 'caller', text: 'Please call me back at 555-010-8899 about a vendor account.' }
+      ],
+      status: 'new', source: 'ara', createdAt: msgStart
+    },
+    {
       id: 'CA_example_hungup', callSid: 'CA_example_hungup',
       from: '+15555550104', callerName: null,
       startedAt: hungStart, endedAt: _fixturePlusSec(hungStart, 6), durationSec: 6,

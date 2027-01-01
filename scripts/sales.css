@@ -76,7 +76,7 @@
 .sl-field textarea{min-height:70px;resize:vertical;}
 .sl-form2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px;}
 .sl-contact{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px;}
-.sl-contact .sl-in{font-size:14px;padding:7px 8px;}
+.sl-contact .sl-in{font-size:16px;padding:7px 8px;}
 /* overlay */
 #sales-overlay{position:fixed;inset:0;z-index:350;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(12px + var(--safe-top,0px)) 14px calc(28px + var(--safe-bottom,0px));}
 #sales-overlay .sl-wrap{max-width:860px;margin:0 auto;}

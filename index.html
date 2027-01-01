@@ -40,13 +40,13 @@ button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
   --safe-top:env(safe-area-inset-top,0px); --safe-bottom:env(safe-area-inset-bottom,0px);
 }
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
-html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);}
+html,body{width:100%;height:100%;height:100dvh;overflow:hidden;background:var(--bg);}
 body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;color:var(--text);}
 input,textarea,select,button{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;outline:none;-webkit-appearance:none;font-size:16px;}
 input[type="date"]{cursor:pointer;pointer-events:all;position:relative;z-index:5;-webkit-appearance:none;background:var(--bg4);color:var(--text);}
 ::-webkit-scrollbar{display:none;}
 
-#app{width:100%;height:100%;max-width:480px;margin:0 auto;display:flex;flex-direction:column;position:relative;overflow:hidden;}
+#app{width:100%;height:100%;height:100dvh;max-width:480px;margin:0 auto;display:flex;flex-direction:column;position:relative;overflow:hidden;}
 
 /* header */
 #topbar{background:var(--bg2);border-bottom:1px solid var(--border);
@@ -190,7 +190,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 /* overlay sheet */
 .overlay{position:fixed;inset:0;z-index:300;background:linear-gradient(to bottom,rgba(0,0,0,0) 0%,rgba(0,0,0,.6) 40%);display:none;align-items:flex-end;justify-content:center;}
 .overlay.open{display:flex;}
-.sheet{width:100%;max-width:480px;background:var(--bg2);border-radius:24px 24px 0 0;padding:20px 16px calc(20px + var(--safe-bottom));max-height:85dvh;max-height:85vh;overflow-y:auto;box-shadow:0 -4px 32px rgba(0,0,0,.5);-webkit-overflow-scrolling:touch;}
+.sheet{width:100%;max-width:480px;background:var(--bg2);border-radius:24px 24px 0 0;padding:20px 16px calc(20px + var(--safe-bottom));max-height:85dvh;max-height:85vh;overflow-y:auto;box-shadow:0 -4px 32px rgba(0,0,0,.5);-webkit-overflow-scrolling:touch;overscroll-behavior:contain;}
 .sheet-title{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:17px;font-weight:800;margin-bottom:16px;}
 .sheet-hdr{position:sticky;top:0;z-index:10;background:var(--bg2);display:flex;justify-content:space-between;align-items:center;padding:16px 0 12px;margin:-4px 0 12px;border-bottom:1px solid var(--border);}
 .sheet-hdr .sheet-title{margin-bottom:0;}
@@ -679,6 +679,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   width: 280px;
   height: 100%;
   height: 100dvh;
+  height: var(--vvh, 100dvh);
   background: var(--bg2);
   border-right: 1px solid var(--border);
   z-index: 10000;
@@ -702,7 +703,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 10px 10px;
+  padding: 10px 10px calc(16px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -904,6 +905,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   #hamburger-btn, .dl-theme-btn, [role=button] { min-height: 44px !important; }
   /* min-width only on icon buttons: a min-width on every button would let flex rows squeeze text buttons below their label */
   .close-btn, .sheet-close, #hamburger-btn, .dl-theme-btn, [data-inv-action], .sl-btn.sm, button[aria-label] { min-width: 44px !important; }
+  #stop-completion-sheet button[onclick*="closeStopCompletion"],
+  #crew-prop-snapshot button[onclick*="crew-prop-snapshot"] { min-width: 44px !important; min-height: 44px !important; }
   /* small icon buttons (arrows, x, +, up/down) drawn with inline sizes */
   button[style*="width:2"], button[style*="width:3"], button[style*="width: 2"], button[style*="width: 3"],
   button[style*="flex-shrink:0"], button[title], button[onclick*="Shift("], button[onclick*="changeMonth"],
@@ -923,20 +926,77 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   .pills::-webkit-scrollbar, .sl-stage-bar::-webkit-scrollbar { display: none; }
   .pills > *, .sl-stage-bar > * { flex-shrink: 0; }
 
+  /* Keep the shell and overlays inside the visible iPhone viewport (Safari toolbar + home indicator). */
+  html, body, #app { height: var(--vvh, 100dvh) !important; }
+  .overlay {
+    align-items: flex-end;
+    top: var(--vv-offset, 0px);
+    height: var(--vvh, 100dvh);
+    bottom: auto;
+    padding-bottom: 0;
+    overflow: hidden;
+  }
   /* Sheets and modals fit the visible screen and scroll inside */
-  .overlay { align-items: flex-end; }
   .sheet, .custom-sheet {
-    max-height: 92vh !important; max-height: calc(100dvh - 8px - var(--safe-top)) !important;
-    overflow-y: auto !important; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-    padding-bottom: calc(20px + var(--safe-bottom)) !important; box-sizing: border-box;
+    max-height: 92vh !important; max-height: calc(var(--vvh, 100dvh) - 8px - var(--safe-top)) !important;
+    overflow-x: hidden !important; overflow-y: auto !important; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(40px + var(--safe-bottom)) !important; box-sizing: border-box;
+  }
+  /* Sticky sheet titles cover the top padding so scrolled rows cannot show above the name.
+     top:-16px cancels the sheet padding; sticky top:0 would otherwise sit below that padding. */
+  .sheet-hdr {
+    top: -16px !important;
+    margin: -16px -14px 12px !important;
+    padding: 16px 14px 12px !important;
+    background: var(--bg2);
   }
   .sheet input, .sheet select, .sheet textarea, .custom-sheet input, .custom-sheet select, .custom-sheet textarea { scroll-margin-top: 84px; scroll-margin-bottom: 24px; }
-  .panel { height: 100vh; height: 100dvh !important; }
+  .panel { height: 100vh; height: var(--vvh, 100dvh) !important; }
+  #call-sheet .sheet { padding-bottom: calc(52px + var(--safe-bottom)) !important; }
+  #call-sheet .call-transcript summary { min-height: 44px; padding: 12px 0; }
+  #call-sheet a[href^="tel:"] { display: flex !important; margin: 0 0 8px !important; padding: 8px 12px !important; }
+  #nav-drawer { height: var(--vvh, 100dvh) !important; padding-bottom: var(--safe-bottom); }
+  #crew-bottom-nav { bottom: calc(100dvh - var(--vvh, 100dvh) - var(--vv-offset, 0px)); }
+  .cbn-label { max-width: 100%; line-height: 1.15; text-align: center; white-space: normal; }
+  .dl-translate-btn { min-height: 44px !important; padding: 8px 12px !important; }
+  #sp-overlay {
+    top: var(--vv-offset, 0px) !important;
+    height: var(--vvh, 100dvh) !important;
+    bottom: auto !important;
+    padding-top: calc(14px + var(--safe-top)) !important;
+    padding-bottom: calc(36px + var(--safe-bottom)) !important;
+  }
+  .sp-tab { min-height: 44px !important; }
+  #login-screen { padding: calc(32px + var(--safe-top)) 24px calc(32px + var(--safe-bottom)) !important; }
+
+  /* Properties header: title on its own row, actions wrap instead of stacking under the title */
+  #screen-properties > div:first-child { flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+  #prop-header-btns { width: 100%; }
+  #prop-header-btns .btn-sm { flex: 1 1 auto; min-height: 44px; }
+
+  /* Bills balance Update is a real tap target */
+  button[onclick*="billsOpenBalance"] { min-height: 44px !important; min-width: 72px !important; padding: 8px 12px !important; font-size: 13px !important; }
+
+  /* Map / address links on crew stops */
+  a[href*="maps.google"], a[href*="maps.apple"], a[href*="google.com/maps"] { min-height: 44px; display: inline-flex; align-items: center; }
   #pj-overlay, #hc-overlay { padding-top: calc(14px + var(--safe-top)) !important; padding-bottom: calc(32px + var(--safe-bottom)) !important; overscroll-behavior: contain; }
   #pdf-print-overlay { padding-bottom: var(--safe-bottom); }
   #pdf-print-overlay #pdf-btns, #pdf-print-overlay .pj-report-actions { padding-top: calc(10px + var(--safe-top)) !important; flex-wrap: wrap; }
   #pdf-print-overlay .pj-report-sheet, #pdf-print-overlay table { max-width: 100%; }
   #photo-viewer { padding: calc(20px + var(--safe-top)) 12px calc(20px + var(--safe-bottom)); }
+  #stop-completion-sheet {
+    top: var(--vv-offset, 0px) !important;
+    height: var(--vvh, 100dvh) !important;
+    bottom: auto !important;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bottom);
+    box-sizing: border-box;
+  }
+  #crew-prop-snapshot {
+    top: var(--vv-offset, 0px) !important;
+    height: var(--vvh, 100dvh) !important;
+    bottom: auto !important;
+  }
 
   /* Inventory rows: the +/-/edit/delete buttons move under the item name */
   [data-inv-id] > div:first-child { flex-wrap: wrap; }
@@ -959,7 +1019,8 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   .fin-scroll { overflow-x: visible !important; }
 
   /* Sales CRM */
-  .sl-tabs { margin: 0 -12px 12px; }
+  .sl-tabs { margin: 0 -12px 12px; padding-right: 40px; }
+  .sl-tab { flex-shrink: 0; }
   .sl-head { align-items: flex-start; }
   .sl-col { flex: 0 0 82vw !important; width: 82vw !important; max-width: 300px; }
   .sl-ov-top { padding-top: calc(8px + var(--safe-top)) !important; top: calc(-12px - var(--safe-top)) !important; }
@@ -990,9 +1051,28 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
   .bills-balance-row { grid-template-columns: 1fr 1fr !important; }
   .bills-balance-row > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   .today-title { font-size: 22px; }
+  .sl-tabs { padding-right: 28px; }
+  .sl-tab { padding: 10px 6px !important; font-size: 13px !important; }
 }
 </style>
 <script>
+/* Track the visible viewport so sheets sit above the iOS Safari toolbar and keyboard. */
+(function () {
+  function setVVH() {
+    var vv = window.visualViewport;
+    var h = vv ? vv.height : window.innerHeight;
+    var offset = vv ? vv.offsetTop : 0;
+    document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+    document.documentElement.style.setProperty('--vv-offset', Math.round(offset) + 'px');
+  }
+  setVVH();
+  window.addEventListener('resize', setVVH);
+  window.addEventListener('orientationchange', setVVH);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', setVVH);
+    window.visualViewport.addEventListener('scroll', setVVH);
+  }
+})();
 /* Phones: keep the focused field above the on-screen keyboard (iOS does not resize the page). Layout only. */
 (function () {
   if (!window.matchMedia || !window.matchMedia('(max-width: 767px)').matches) return;
@@ -1959,7 +2039,7 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 <script src="scripts/sprays-ui.js?v=20261230a"></script>
 <script src="scripts/sprays-property-ui.js?v=20261230a"></script>
 <script src="scripts/schedule-model.js?v=20261218a"></script>
-<script src="scripts/app-core.js?v=20270101b"></script>
+<script src="scripts/app-core.js?v=20270101e"></script>
 <script src="scripts/lang-display.js?v=20270101d"></script>
 <script src="scripts/manager-session.js?v=20270101a"></script>
 <script src="scripts/route-stop-notes.js?v=20261229l"></script>
@@ -1978,9 +2058,9 @@ button.bills-budget{font-family:inherit;color:inherit;text-align:left;width:100%
 <script src="scripts/reports-ui.js?v=20261218a"></script>
 <script src="scripts/schedule-ui.js?v=20261218a"></script>
 <script src="scripts/calls-search.js?v=20261219a"></script>
-<script src="scripts/requests-ui.js?v=20261219a"></script>
+<script src="scripts/requests-ui.js?v=20270101d"></script>
 <script src="scripts/calendar-ui.js?v=20261218a"></script>
-<script src="scripts/communities-ui.js?v=20261218a"></script>
+<script src="scripts/communities-ui.js?v=20270101e"></script>
 <script src="scripts/wetchecks-ui.js?v=20261218a"></script>
 <script src="scripts/treatments-ui.js?v=20261218a"></script>
 <script src="scripts/workorders-archive.js?v=20261218b"></script>
