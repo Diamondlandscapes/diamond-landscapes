@@ -1789,10 +1789,18 @@ function crewWOAddPhoto(woId) {
     fi.remove();
     if (!file) return;
     readFileAsDataUrl(file, function(dataUrl) {
-      if (!dataUrl) { toast('Could not read photo'); return; }
+      if (!dataUrl) {
+        if (typeof showCrewWoError === 'function') showCrewWoError('Could not read that photo. Try taking a new one.', 'No se pudo leer esa foto. Tome una nueva.');
+        else toast('Could not read photo · No se pudo leer la foto');
+        return;
+      }
       compressPhoto(dataUrl, 1200, 0.90, function(compressed) {
         var wo = (state.workOrders||[]).find(function(w){return w.id===woId;});
         if (!wo) return;
+        if (!compressed) {
+          if (typeof showCrewWoError === 'function') showCrewWoError('The photo did not attach. Try again.', 'La foto no se adjuntó. Intente de nuevo.');
+          return;
+        }
         // Cache locally for instant display
         wo.completedPhoto = compressed;
         try {
@@ -1824,6 +1832,9 @@ function crewWOAddPhoto(woId) {
             if (_woPhotoGen[woId] !== gen) return;
             gsSave('workOrders', wo);
             queuePendingPhoto({ kind:'wo', dataUrl:compressed, path:storagePath, recordId:woId, gen:gen });
+            if (typeof showCrewWoError === 'function') {
+              showCrewWoError('The completion photo did not upload. It is saved on this phone and will retry.', 'La foto de terminado no se subió. Quedó guardada en este teléfono y se reintentará.');
+            }
           }
         );
       });
@@ -1883,10 +1894,10 @@ function openCrewWOComplete(woId) {
       '</div>' +
       (typeof woRefPhotosHtml === 'function' ? woRefPhotosHtml(wo, { manager: false, boxId: 'wo-ref-photos-complete' }) : '') +
       '<div style="font-size:12px;color:' + (state.role==='manager'?'var(--text3)':'var(--red)') + ';font-weight:700;letter-spacing:1px;margin-bottom:6px;">📷 PHOTO' + (state.role==='manager'?' (optional for managers)':' REQUIRED TO COMPLETE') + '</div>' +
-      '<label class="photo-zone" for="wo-photo-input" id="wo-photo-zone" style="margin-bottom:8px;padding:12px;">' +
+      '<label class="photo-zone" for="wo-photo-input" id="wo-photo-zone" style="margin-bottom:8px;padding:12px;position:relative;overflow:hidden;">' +
         '<div style="font-size:22px;margin-bottom:4px;">📷</div>' +
-        '<div style="font-size:12px;color:var(--text3);">Tap to take or choose a photo</div>' +
-        '<input type="file" id="wo-photo-input" accept="image/*" style="display:none;"/>' +
+        '<div id="wo-photo-zone-label" style="font-size:12px;color:var(--text3);">Tap to take or choose a photo · Toque para tomar o elegir una foto</div>' +
+        '<input type="file" id="wo-photo-input" accept="image/*" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;"/>' +
       '</label>' +
       '<img id="wo-photo-preview" style="display:none;width:100%;border-radius:10px;margin-bottom:8px;max-height:140px;object-fit:cover;"/>' +
       '<textarea id="wo-complete-notes" class="inp" rows="2" placeholder="Completion notes (optional)..." style="margin-bottom:10px;font-size:13px;"></textarea>' +
@@ -2020,13 +2031,26 @@ function openCrewWOComplete(woId) {
   document.getElementById('wo-photo-input').onchange = function() {
     var file = this.files[0];
     if (!file) return;
-    var reader = new FileReader();
+    var zoneLabel = document.getElementById('wo-photo-zone-label');
+    if (zoneLabel) zoneLabel.textContent = 'Preparing photo… · Preparando foto…';
+    function photoFail(en, es) {
+      if (zoneLabel) zoneLabel.textContent = 'Tap to take or choose a photo · Toque para tomar o elegir una foto';
+      if (typeof showCrewWoError === 'function') showCrewWoError(en, es);
+      else toast((en || '') + ' · ' + (es || ''));
+    }
     readFileAsDataUrl(file, function(dataUrl) {
-      if (!dataUrl) { toast('Could not read photo'); return; }
+      if (!dataUrl) {
+        photoFail('Could not read that photo. Try taking a new one.', 'No se pudo leer esa foto. Tome una nueva.');
+        return;
+      }
       compressPhoto(dataUrl, 1200, 0.9, function(compressed) {
         var preview = document.getElementById('wo-photo-preview');
         var zone = document.getElementById('wo-photo-zone');
         var btn = document.getElementById('wo-complete-btn');
+        if (!compressed || !preview || !zone || !btn) {
+          photoFail('The photo did not attach. Try again.', 'La foto no se adjuntó. Intente de nuevo.');
+          return;
+        }
         preview.src = compressed;
         preview.style.display = 'block';
         zone.style.display = 'none';
